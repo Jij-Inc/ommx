@@ -11,10 +11,6 @@ Python SDK と HiGHS、OpenJij、PySCIPOpt、Python-MIP の各アダプターは
 
 2.x から更新する場合は、[v2 から v3 への移行ガイド](../migration/python_sdk_v2_to_v3.md)を参照してください。
 
-**RC1 から更新する場合**は、変数と値のペアのリストを状態として渡すコード、
-具象アダプターを継承するコード、OpenJij アダプターが参照しているインスタンスを変更するコードを確認してください。
-以下に RC1 からの変更をまとめます。
-
 ### 🛠 MILP アダプターで二値変数の境界を保持 ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
 
 HiGHS、PySCIPOpt、Python-MIP で、上下限によって 0 または 1 に固定した二値変数が、

@@ -11,10 +11,6 @@ share version `3.0.0`. The SDK requires Python 3.11 or later.
 
 For upgrades from 2.x, see the [v2 to v3 migration guide](../migration/python_sdk_v2_to_v3.md).
 
-**Upgrading from RC1.** Check code that passes a list of pairs as a state,
-subclasses a concrete adapter, or edits an instance while an OpenJij
-adapter holds it. The changes since RC1 are listed below.
-
 ### 🛠 Preserve binary bounds in MILP adapters ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
 
 HiGHS, PySCIPOpt, and Python-MIP now respect binary variables fixed to 0 or 1
