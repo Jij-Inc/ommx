@@ -9,23 +9,7 @@
 The Python SDK and the HiGHS, OpenJij, PySCIPOpt, and Python-MIP adapters
 share version `3.0.0`. The SDK requires Python 3.11 or later.
 
-**Upgrading from 2.x.** Import modeling types from `ommx`. An `Instance`
-can now allocate variable and constraint IDs and keeps the information needed
-to interpret a solution after model transformations.
-The [v2 to v3 migration guide](../migration/python_sdk_v2_to_v3.md)
-walks through updating a model, preparing it for a solver, comparing results
-for the same candidate, and reading existing Artifacts.
-
-Highlights of the 3.0 release include the following workflows.
-
-- Model Indicator, OneHot, and SOS1 constraints directly. Each adapter declares
-  the formulations it accepts, so you can choose which transformations to apply
-  before solving. [Transform a problem and connect it to a solving method](../book/transform_and_solve.md)
-- Inspect each candidate's objective, constraint violations, and feasibility,
-  including the values of variables reconstructed after a transformation.
-  [Evaluate candidates and interpret results](../book/evaluate_and_interpret.md)
-- Record solver inputs, results, and diagnostics together in an Experiment
-  and share them as an Artifact. [Save and share problems, results, and trials](../book/record_and_share.md)
+For upgrades from 2.x, see the [v2 to v3 migration guide](../migration/python_sdk_v2_to_v3.md).
 
 **Upgrading from RC1.** Check code that passes a list of pairs as a state,
 subclasses a concrete adapter, or edits an instance while an OpenJij
