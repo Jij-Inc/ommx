@@ -1,30 +1,30 @@
 # Python SDKとAdapterのインストール
 
-**3.0.0 stable releaseまでは、BookとAPI Referenceはともに`main`の内容を説明します。** 導入方法は、公開済みの最新prereleaseと、`main`のソースから選べます。
+Python SDK の 3.x 正式版は PyPI からインストールできます。開発中の変更が必要な場合は、`main` のソースを使ってください。
 
 | 導入方法 | 選ぶ場面 |
 |---|---|
-| 最新prerelease | 公開パッケージですぐに使い始めたい場合。対応するwheelがあれば、SDKを手元でビルドする必要はありません。 |
-| `main` | 未リリースの変更が必要な場合や、現在のドキュメントと同じソースを使いたい場合。 |
+| 3.x 正式版 | 公開パッケージですぐに使い始めたい場合。対応するwheelがあれば、SDKを手元でビルドする必要はありません。 |
+| `main` | 開発ブランチで利用できる未リリースの変更が必要な場合。 |
 
-prereleaseには、ドキュメントに記載された変更がまだ含まれていない場合があります。必要なAPIが導入した版にない場合は、`main`を使ってください。まずSDKを用意し、ソルバーを使う場合だけ必要なAdapterを追加します。
+まず SDK を用意し、ソルバーを使うときに必要なアダプターを追加します。
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/)を用意してください。以下ではPython 3.12を使い、uvが必要に応じて用意します。
 
 (install-python-sdk)=
 ## 1. Python SDKをインストールする
 
-### 最新prerelease
+### 3.x 正式版
 
 OMMXリポジトリの外に作業用プロジェクトを作ります。
 
 ```sh
 uv init --bare --python 3.12 ommx-work
 cd ommx-work
-uv add --python 3.12 --prerelease=allow ommx
+uv add --python 3.12 "ommx>=3.0.0,<4"
 ```
 
-prereleaseを含む、互換性のある最新の公開版が選ばれ、依存関係は`pyproject.toml`と`uv.lock`に記録されます。こちらを選んだ場合、以降のコマンドは`ommx-work`で実行してください。
+互換性のある 3.x 正式版が選ばれ、依存関係は`pyproject.toml`と`uv.lock`に記録されます。こちらを選んだ場合、以降のコマンドは`ommx-work`で実行してください。
 
 ### main
 
@@ -51,15 +51,15 @@ uv run --no-sync python -c "from importlib.metadata import version; from ommx im
 (install-adapters)=
 ## 2. ソルバーを使う場合だけAdapterを追加する
 
-SDKと同じ導入方法のコマンドを使ってください。prereleaseでは、`uv add`が作業用プロジェクト内でSDKとAdapterの依存関係をまとめて解決します。`main`では、`--inexact`がすでに追加した別のAdapterやNotebook用パッケージを残します。
+SDKと同じ導入方法のコマンドを使ってください。PyPI から導入する場合は、`uv add`が作業用プロジェクト内でSDKとAdapterの依存関係をまとめて解決します。`main`では、`--inexact`がすでに追加した別のAdapterやNotebook用パッケージを残します。
 
 (install-pyscipopt-adapter)=
 ### PySCIPOpt Adapter
 
-最新prerelease：
+3.x 正式版：
 
 ```sh
-uv add --prerelease=allow ommx-pyscipopt-adapter
+uv add "ommx-pyscipopt-adapter>=3.0.0,<4"
 ```
 
 main：
@@ -73,10 +73,10 @@ uv sync --locked --package ommx-pyscipopt-adapter --no-default-groups --inexact
 (install-highs-adapter)=
 ### HiGHS Adapter
 
-最新prerelease：
+3.x 正式版：
 
 ```sh
-uv add --prerelease=allow ommx-highs-adapter
+uv add "ommx-highs-adapter>=3.0.0,<4"
 ```
 
 main：
@@ -90,10 +90,10 @@ uv sync --locked --package ommx-highs-adapter --no-default-groups --inexact
 (install-python-mip-adapter)=
 ### Python-MIP Adapter
 
-最新prerelease：
+3.x 正式版：
 
 ```sh
-uv add --prerelease=allow ommx-python-mip-adapter
+uv add "ommx-python-mip-adapter>=3.0.0,<4"
 ```
 
 main:
@@ -107,10 +107,10 @@ OMMXの問題を解く例は{class}`~ommx_python_mip_adapter.OMMXPythonMIPAdapte
 (install-openjij-adapter)=
 ### OpenJij Adapter
 
-最新prerelease：
+3.x 正式版：
 
 ```sh
-uv add --prerelease=allow ommx-openjij-adapter
+uv add "ommx-openjij-adapter>=3.0.0,<4"
 ```
 
 main：
@@ -123,7 +123,7 @@ OpenJij本体も依存関係として導入されます。ほかのAdapterやソ
 
 ## 3. 必要に応じてNotebook・描画用ツールを追加する
 
-prereleaseのプロジェクトでは、追加するツールも依存関係として記録します。
+PyPI から導入したプロジェクトでは、追加するツールも依存関係として記録します。
 
 ```sh
 uv add ipykernel
@@ -141,14 +141,14 @@ Jupyter対応エディターで、選んだ作業ディレクトリの`.venv`を
 uv run --no-sync python -m ipykernel install --user --name ommx-book --display-name "OMMX Book"
 ```
 
-グラフ描画には、prereleaseのプロジェクトでは`uv add matplotlib`、`main`のcheckoutでは`uv pip install matplotlib`を使います。
+グラフ描画には、PyPI から導入したプロジェクトでは`uv add matplotlib`、`main`のcheckoutでは`uv pip install matplotlib`を使います。
 
 ## 環境を更新する
 
-最新prereleaseでは、プロジェクトに記録したSDKとすべてのAdapterをまとめて更新します。
+PyPI から導入した場合は、プロジェクトに記録したSDKとすべてのAdapterをまとめて更新します。
 
 ```sh
-uv sync --upgrade --prerelease=allow
+uv sync --upgrade
 ```
 
 `main`では、次を実行します。
@@ -170,10 +170,10 @@ uv run --no-sync ommx --version
 uv run --no-sync ommx --help
 ```
 
-Python SDKを使わずCLIだけを導入する場合は、上記の手順で`main`のソースを取得し、checkoutのルートでRustからビルドします。
+3.0.0 の CLI だけを導入する場合は、Rust のツールチェーンで次のコマンドを実行します。
 
 ```sh
-cargo install --locked --path rust/ommx --features cli
+cargo install --locked --version 3.0.0 --features cli ommx
 ommx --version
 ommx --help
 ```

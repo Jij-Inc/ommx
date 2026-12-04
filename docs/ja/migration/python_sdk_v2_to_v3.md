@@ -1,7 +1,7 @@
 (python-sdk-v2-to-v3-migration-guide)=
 # Python SDK v2からv3への移行ガイド
 
-このガイドでは [OMMX 2.9.4](https://pypi.org/project/ommx/2.9.4/) のコードを `main` のv3 APIに移行します。v2環境を残し、[導入手順](../getting_started/install.md)に従って別の環境にv3を用意してください。コードを変更する前に、代表的なモデルと候補を一つ選び、アプリケーションで使っている結果を保存します。{ref}`第6節 <migration-verify>`で移行後の結果と比較します。
+このガイドでは [OMMX 2.9.4](https://pypi.org/project/ommx/2.9.4/) のコードを 3.0.0 の APIに移行します。v2環境を残し、[導入手順](../getting_started/install.md)に従って別の環境にv3を用意してください。コードを変更する前に、代表的なモデルと候補を一つ選び、アプリケーションで使っている結果を保存します。{ref}`第6節 <migration-verify>`で移行後の結果と比較します。
 
 **移行の最初に、手元のスクリプトを1本、型チェッカーにかけてください。** これまで使ったことがなくても、v3で書き換えが必要な呼び出しの多くをその場で見つけて直せます。まず{ref}`Pyrightを初めて実行する手順 <migration-first-type-check>`を試してください。指摘された旧API名は{ref}`巻末の索引 <migration-index>`から引けます。
 

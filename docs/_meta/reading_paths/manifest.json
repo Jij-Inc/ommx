@@ -3,7 +3,7 @@
   "title": "OMMX Book 概念とページの依存台帳",
   "created_at": "2026-10-26",
   "language": "ja",
-  "scope": "README、日本語Bookの主要概念とページ/節、日英Book入口、および日英から共有API Referenceへ移管したInstance・Solution・SampleSet・ParametricInstance・Function・NamedFunctionと名前付き操作の編集契約。日英の候補評価章と変換・解法選択章、変数復元・保持情報・特殊制約・InstanceClass・Preparation・Adapterの共有Reference移管を含む。日英の保存・共有章とArtifact/Experiment/MPSの共有Reference、日英のCLI/Registry運用Referenceへの移管を含む。日英の基本求解・特殊制約のnative実行・HiGHSの自動準備・OpenJijの小さなsampling例の共有Adapter Referenceへの移管を含む。その他の英語Book各章の網羅的な契約とQamomileは対象外。API全項目の網羅ではない。 3.0.0安定版のリリースまではBookとAPI Referenceがともにmainを説明し、導入方法として最新の公開prereleaseとmainの両方を案内する。 日英のAdapter比較手順は共通AdapterモジュールのReferenceへ統合する。 日英のAdapter診断手順・保存済み進捗図を共有Analyzer Referenceへ統合する。",
+  "scope": "README、日本語Bookの主要概念とページ/節、日英Book入口、および日英から共有API Referenceへ移管したInstance・Solution・SampleSet・ParametricInstance・Function・NamedFunctionと名前付き操作の編集契約。日英の候補評価章と変換・解法選択章、変数復元・保持情報・特殊制約・InstanceClass・Preparation・Adapterの共有Reference移管を含む。日英の保存・共有章とArtifact/Experiment/MPSの共有Reference、日英のCLI/Registry運用Referenceへの移管を含む。日英の基本求解・特殊制約のnative実行・HiGHSの自動準備・OpenJijの小さなsampling例の共有Adapter Referenceへの移管を含む。その他の英語Book各章の網羅的な契約とQamomileは対象外。API全項目の網羅ではない。 導入方法としてPyPIの3.x正式版と開発中のmainの両方を案内する。 日英のAdapter比較手順は共通AdapterモジュールのReferenceへ統合する。 日英のAdapter診断手順・保存済み進捗図を共有Analyzer Referenceへ統合する。",
   "baseline": {
     "repository": "Jij-Inc/ommx",
     "source_revision": "0e6c25fb78fa6ea2b78bc3084ef6ab674f52c0d2",
@@ -1366,11 +1366,11 @@
         "uv add",
         "uv pip",
         "main",
-        "prerelease",
+        "PyPI",
         "virtualenv",
         "venv"
       ],
-      "scope": "3.0.0安定版のリリースまではBookとAPI Referenceがmainを説明する。最新の公開prereleaseとmainからの導入を選び、必要なSDK・Adapterを同じ経路で揃える。未公開の機能はmainを使い、Notebookやスクリプトには選んだ環境を使う。環境構築は個別APIの意味・操作・数学的保証の習得を含まない。"
+      "scope": "PyPIの3.x正式版と開発中のmainから導入方法を選び、必要なSDK・Adapterを同じ経路で揃える。未公開の機能はmainを使い、Notebookやスクリプトには選んだ環境を使う。環境構築は個別APIの意味・操作・数学的保証の習得を含まない。"
     },
     {
       "id": "wire.serialization",
@@ -2330,7 +2330,7 @@
       ],
       "deferred": [],
       "parent_page": null,
-      "notes": "日英の同じ節構造で、3.0.0安定版まではBookとAPI Referenceがともにmainを説明することと、最新の公開prerelease・mainの導入経路の違いを入口で示す。prereleaseはリポジトリ外のuvプロジェクト、mainはcheckoutのルートで作業する。SDKと必要なAdapterを選んだ経路で揃え、未公開の機能を使う場合はmainを選ぶ。Notebookのカーネル設定と各経路の更新方法もここへ集約する。CLIはSDK同梱版とPython不要のRustからの導入を選べる。導入は個別APIの能力を付与せず、全Bookの実行確認を示すものでもない。source_urlsは日本語版の歴史的baselineであり、新しい英語版の現行本文はsource_pathsで追跡する。 各Adapterの導入節から、PySCIPOptの基本求解・HiGHSの自動準備・OpenJijの明示penalty sampling・Python-MIPの求解とモデル取り込みを所有する共有Referenceへ直接進める。",
+      "notes": "日英の同じ節構造で、PyPIの3.x正式版とmainの導入経路の違いを入口で示す。正式版はリポジトリ外のuvプロジェクト、mainはcheckoutのルートで作業する。SDKと必要なAdapterを選んだ経路で揃え、未公開の機能を使う場合はmainを選ぶ。Notebookのカーネル設定と各経路の更新方法もここへ集約する。CLIはSDK同梱版とPython不要のRustからの導入を選べる。導入は個別APIの能力を付与せず、全Bookの実行確認を示すものでもない。source_urlsは日本語版の歴史的baselineであり、新しい英語版の現行本文はsource_pathsで追跡する。 各Adapterの導入節から、PySCIPOptの基本求解・HiGHSの自動準備・OpenJijの明示penalty sampling・Python-MIPの求解とモデル取り込みを所有する共有Referenceへ直接進める。",
       "contract_status": "proposed",
       "implementation_verified": false,
       "source_paths_existing": [
@@ -2361,7 +2361,7 @@
       ],
       "deferred": [],
       "parent_page": "SETUP",
-      "notes": "Rust/他言語読者がPython環境構築を前提にしないための将来の独立案内。現在のBookとReferenceがmainを説明する方針はSETUPとREADMEの入口で明示する。最新の公開prereleaseも導入方法の選択肢として示すが、説明対象を別の公開版へ切り替える学習経路にはしない。",
+      "notes": "Rust/他言語読者がPython環境構築を前提にしないための将来の独立案内。SETUPとREADMEの入口では公開済みの正式版と開発中のmainを選べることを示す。",
       "contract_status": "proposed",
       "implementation_verified": false,
       "source_paths_existing": []
@@ -7860,11 +7860,11 @@
   "environment_requirements": [
     {
       "page": "SETUP",
-      "observed": "日英で最新の公開prereleaseとmainの導入経路を併記する。prereleaseはリポジトリ外のuvプロジェクトにuv addでSDKと必要なAdapterを追加し、mainはcheckoutでuv syncする。BookとAPI Referenceはともにmainを説明し、未公開の機能はmainで使う。NotebookやCLIには選択した環境を使う。"
+      "observed": "日英でPyPIの3.x正式版とmainの導入経路を併記する。正式版はリポジトリ外のuvプロジェクトにuv addでSDKと必要なAdapterを追加し、mainはcheckoutでuv syncする。未公開の機能はmainで使う。NotebookやCLIには選択した環境を使う。"
     },
     {
       "page": "P9",
-      "observed": "SETUPの任意CLI節からSDK同梱CLIを使う。Python SDKの導入経路に対応する環境でuv run --no-sync ommxを実行し、Python不要の場合はmainのcheckoutからRust CLIをcargo installで導入する。"
+      "observed": "SETUPの任意CLI節からSDK同梱CLIを使う。Python SDKの導入経路に対応する環境でuv run --no-sync ommxを実行し、Python不要の場合はcrates.ioから3.0.0のRust CLIをcargo installで導入する。"
     },
     {
       "page": "R_API.adapter.initial.named",
