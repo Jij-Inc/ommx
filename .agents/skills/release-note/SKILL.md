@@ -87,16 +87,8 @@ Do NOT include:
    For Rust SDK changes, also check `rust/ommx/doc/` and prefer concise links to
    existing Rust docs such as the migration guide when appropriate.
 
-8. Append Python SDK entries to both language files following the existing format:
-   - Use `###` headings with PR link: `### Feature name ([#NNN](https://github.com/Jij-Inc/ommx/pull/NNN))`
-   - Place under appropriate `##` section (New Features, Bug Fixes, Breaking Changes, etc.)
-   - Within each version section, order entries by user impact: Bug Fixes,
-     Breaking Changes, then New Features. Place other categories after these
-     unless the existing release section requires a more specific grouping.
-   - Within each category, use merge order by default, with the most recently
-     merged change first.
-   - Include code examples if the change adds new API
-   - English first, then write the Japanese version as a natural translation (not machine-translated tone)
+8. Write the English and Japanese entries using the [Python SDK entry format](#python-sdk-entry-format).
+   Include a code example for new APIs. Write the English entry first, then translate it naturally into Japanese.
 
 9. Update the selected Rust SDK release-line page following its existing
    lifecycle structure:
@@ -116,21 +108,39 @@ Do NOT include:
 
 10. Show the user the diff of what was added for review.
 
-## Format reference
+## Python SDK entry format
 
-Python English:
+Under `## Unreleased` or the target `## <version>`, give each entry a `###`
+heading with its emoji, title, and PR link. The emoji and the order of the
+entries convey the category. Keep entries directly under the version heading
+without separate category headings.
+
+1. 🛠 Bug fixes
+2. ⚠ Breaking changes
+3. 🆕 New features
+
+Within each category, put the most recently merged PR first. Use merge order
+even when PR numbers suggest a different order. Insert an open PR at the top
+of its category and check the order when preparing the release. For a change
+with multiple markers, list them in category order and sort by the first one
+(e.g. `🛠 ⚠` for a fix that breaks compatibility). Place other categories used
+by the release line after these three.
+
+Use the same markers, PR links, and entry order in English and Japanese, as
+in the [English](../../../docs/en/release_note/ommx-3.0.md) and
+[Japanese](../../../docs/ja/release_note/ommx-3.0.md) 3.0.0 notes.
+
+English and Japanese examples for the same feature:
+
 ```markdown
-### Feature name ([#123](https://github.com/Jij-Inc/ommx/pull/123))
-
-Description of the change from the user's perspective. Include code examples for new API.
+### 🆕 Construct a Polynomial from a coefficient mapping ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
 ```
 
-Python Japanese:
 ```markdown
-### 機能名 ([#123](https://github.com/Jij-Inc/ommx/pull/123))
-
-ユーザー視点での変更の説明。新しいAPIにはコード例を含める。
+### 🆕 係数のマッピングから Polynomial を構築 ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
 ```
+
+## Rust SDK format reference
 
 Rust after the stable release, nested under `## 3.0.x updates`:
 ```markdown

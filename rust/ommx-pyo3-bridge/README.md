@@ -9,7 +9,7 @@ The default `sender` feature provides Rust SDK v3 conversions and
 `pyo3-stub-gen` return types. A receiving Python SDK disables it:
 
 ```toml
-ommx-pyo3-bridge = { version = "=3.0.0-beta.6", default-features = false }
+ommx-pyo3-bridge = { version = "=3.0.0", default-features = false }
 ```
 
 Without `sender`, the crate depends only on PyO3: protocol IDs, receiver

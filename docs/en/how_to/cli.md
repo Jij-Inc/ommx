@@ -4,9 +4,7 @@ The `ommx` command lets you inspect and exchange Artifacts, manage the Local
 Registry, and obtain bundled agent plugins and skills. You can run it as a
 standalone executable or from the OMMX Python package.
 
-Until the 3.0.0 stable release, this Book and the API Reference describe `main`.
-Use the [installation guide](../getting_started/install.md)
-to choose the latest prerelease or a Python SDK environment built from `main`.
+To use the CLI included in the stable Python SDK, follow the [installation guide](../getting_started/install.md).
 
 ## Use the CLI included in the Python package
 
@@ -20,18 +18,16 @@ uv run --no-sync ommx --help
 The command uses the same installed SDK as your Python code. No separate CLI
 installation is needed.
 
-## Install the standalone executable from main
+## Install the standalone executable
 
-To use the CLI without a Python environment, install the Rust toolchain and
-get the `main` source as described in the installation guide. Run this from the repository root:
+With the Rust toolchain installed, run
 
 ```bash
-cargo install --locked --path rust/ommx --features cli
+cargo install --locked --features cli ommx
 ommx --help
 ```
 
-The standalone executable provides the same commands as the Python package's
-CLI built from that revision.
+To build an unreleased revision, run `cargo install --locked --path rust/ommx --features cli` from the checkout root.
 
 ## Check the version and available commands
 
