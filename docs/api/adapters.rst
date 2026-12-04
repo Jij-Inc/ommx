@@ -30,8 +30,8 @@ duration of the call.
 Packages developed in this repository
 -------------------------------------
 
-Follow the :doc:`installation guide </getting_started/install>` to install the
-3.x SDK and adapters from PyPI. For unreleased features, install the SDK and
+Follow the :doc:`installation guide </getting_started/install>` to install the latest
+stable SDK and adapters from PyPI. For unreleased features, install the SDK and
 adapters from the same ``main`` checkout.
 
 .. list-table::

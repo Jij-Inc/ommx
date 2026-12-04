@@ -23,7 +23,7 @@ installation is needed.
 With the Rust toolchain installed, run
 
 ```bash
-cargo install --locked --version 3.0.0 --features cli ommx
+cargo install --locked --features cli ommx
 ommx --help
 ```
 

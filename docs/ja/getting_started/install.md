@@ -1,10 +1,10 @@
 # Python SDKとAdapterのインストール
 
-Python SDK の 3.x 正式版は PyPI からインストールできます。開発中の変更が必要な場合は、`main` のソースを使ってください。
+Python SDK は PyPI から最新の安定版をインストールできます。開発中の変更が必要な場合は、`main` のソースを使ってください。
 
 | 導入方法 | 選ぶ場面 |
 |---|---|
-| 3.x 正式版 | 公開パッケージですぐに使い始めたい場合。対応するwheelがあれば、SDKを手元でビルドする必要はありません。 |
+| 最新の安定版 | 公開パッケージですぐに使い始めたい場合。対応するwheelがあれば、SDKを手元でビルドする必要はありません。 |
 | `main` | 開発ブランチで利用できる未リリースの変更が必要な場合。 |
 
 まず SDK を用意し、ソルバーを使うときに必要なアダプターを追加します。
@@ -14,17 +14,17 @@ Python SDK の 3.x 正式版は PyPI からインストールできます。開�
 (install-python-sdk)=
 ## 1. Python SDKをインストールする
 
-### 3.x 正式版
+### 最新の安定版
 
 OMMXリポジトリの外に作業用プロジェクトを作ります。
 
 ```sh
 uv init --bare --python 3.12 ommx-work
 cd ommx-work
-uv add --python 3.12 "ommx>=3.0.0,<4"
+uv add --python 3.12 ommx
 ```
 
-互換性のある 3.x 正式版が選ばれ、依存関係は`pyproject.toml`と`uv.lock`に記録されます。こちらを選んだ場合、以降のコマンドは`ommx-work`で実行してください。
+利用環境に対応する最新の安定版が選ばれ、依存関係は`pyproject.toml`と`uv.lock`に記録されます。こちらを選んだ場合、以降のコマンドは`ommx-work`で実行してください。
 
 ### main
 
@@ -56,10 +56,10 @@ SDKと同じ導入方法のコマンドを使ってください。PyPI から導
 (install-pyscipopt-adapter)=
 ### PySCIPOpt Adapter
 
-3.x 正式版：
+最新の安定版：
 
 ```sh
-uv add "ommx-pyscipopt-adapter>=3.0.0,<4"
+uv add ommx-pyscipopt-adapter
 ```
 
 main：
@@ -73,10 +73,10 @@ uv sync --locked --package ommx-pyscipopt-adapter --no-default-groups --inexact
 (install-highs-adapter)=
 ### HiGHS Adapter
 
-3.x 正式版：
+最新の安定版：
 
 ```sh
-uv add "ommx-highs-adapter>=3.0.0,<4"
+uv add ommx-highs-adapter
 ```
 
 main：
@@ -90,10 +90,10 @@ uv sync --locked --package ommx-highs-adapter --no-default-groups --inexact
 (install-python-mip-adapter)=
 ### Python-MIP Adapter
 
-3.x 正式版：
+最新の安定版：
 
 ```sh
-uv add "ommx-python-mip-adapter>=3.0.0,<4"
+uv add ommx-python-mip-adapter
 ```
 
 main:
@@ -107,10 +107,10 @@ OMMXの問題を解く例は{class}`~ommx_python_mip_adapter.OMMXPythonMIPAdapte
 (install-openjij-adapter)=
 ### OpenJij Adapter
 
-3.x 正式版：
+最新の安定版：
 
 ```sh
-uv add "ommx-openjij-adapter>=3.0.0,<4"
+uv add ommx-openjij-adapter
 ```
 
 main：
@@ -170,10 +170,10 @@ uv run --no-sync ommx --version
 uv run --no-sync ommx --help
 ```
 
-3.0.0 の CLI だけを導入する場合は、Rust のツールチェーンで次のコマンドを実行します。
+CLI の最新の安定版だけを導入する場合は、Rust のツールチェーンで次のコマンドを実行します。
 
 ```sh
-cargo install --locked --version 3.0.0 --features cli ommx
+cargo install --locked --features cli ommx
 ommx --version
 ommx --help
 ```

@@ -1,10 +1,10 @@
 # Install the Python SDK and adapters
 
-Install the Python SDK from PyPI to use the stable 3.x release. Choose the source checkout if you need an unreleased change.
+Install the Python SDK from PyPI to use the latest stable release. Choose the source checkout if you need an unreleased change.
 
 | Installation | Choose it when |
 |---|---|
-| Stable 3.x release | You want to start with published packages. A compatible wheel avoids building the SDK locally. |
+| Latest stable release | You want to start with published packages. A compatible wheel avoids building the SDK locally. |
 | `main` | You need a change that is available on the development branch. |
 
 Start with the SDK and add an adapter when you need a solver.
@@ -14,17 +14,17 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/). These ins
 (install-python-sdk)=
 ## 1. Install the Python SDK
 
-### Stable 3.x release
+### Latest stable release
 
 Create a working project outside the OMMX repository:
 
 ```sh
 uv init --bare --python 3.12 ommx-work
 cd ommx-work
-uv add --python 3.12 "ommx>=3.0.0,<4"
+uv add --python 3.12 ommx
 ```
 
-This selects a compatible 3.x release and records the dependencies in `pyproject.toml` and `uv.lock`. Run subsequent commands for this route from `ommx-work`.
+This selects the latest stable release compatible with your environment and records the dependencies in `pyproject.toml` and `uv.lock`. Run subsequent commands for this route from `ommx-work`.
 
 ### main
 
@@ -56,10 +56,10 @@ Use the commands for the same installation route as your SDK. For published pack
 (install-pyscipopt-adapter)=
 ### PySCIPOpt Adapter
 
-Stable 3.x release:
+Latest stable release:
 
 ```sh
-uv add "ommx-pyscipopt-adapter>=3.0.0,<4"
+uv add ommx-pyscipopt-adapter
 ```
 
 main:
@@ -73,10 +73,10 @@ The {class}`~ommx_pyscipopt_adapter.OMMXPySCIPOptAdapter` Reference contains com
 (install-highs-adapter)=
 ### HiGHS Adapter
 
-Stable 3.x release:
+Latest stable release:
 
 ```sh
-uv add "ommx-highs-adapter>=3.0.0,<4"
+uv add ommx-highs-adapter
 ```
 
 main:
@@ -90,10 +90,10 @@ The {class}`~ommx_highs_adapter.OMMXHighsAdapter` Reference includes a complete 
 (install-python-mip-adapter)=
 ### Python-MIP Adapter
 
-Stable 3.x release:
+Latest stable release:
 
 ```sh
-uv add "ommx-python-mip-adapter>=3.0.0,<4"
+uv add ommx-python-mip-adapter
 ```
 
 main:
@@ -107,10 +107,10 @@ Use {class}`~ommx_python_mip_adapter.OMMXPythonMIPAdapter` to solve an OMMX prob
 (install-openjij-adapter)=
 ### OpenJij Adapter
 
-Stable 3.x release:
+Latest stable release:
 
 ```sh
-uv add "ommx-openjij-adapter>=3.0.0,<4"
+uv add ommx-openjij-adapter
 ```
 
 main:
@@ -170,10 +170,10 @@ uv run --no-sync ommx --version
 uv run --no-sync ommx --help
 ```
 
-To install the standalone 3.0.0 CLI with the Rust toolchain, run
+To install the latest stable standalone CLI with the Rust toolchain, run
 
 ```sh
-cargo install --locked --version 3.0.0 --features cli ommx
+cargo install --locked --features cli ommx
 ommx --version
 ommx --help
 ```

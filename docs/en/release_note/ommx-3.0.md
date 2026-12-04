@@ -31,34 +31,32 @@ Highlights of the 3.0 release include the following workflows.
 subclasses a concrete adapter, or edits an instance while an OpenJij
 adapter holds it. The changes since RC1 are listed below.
 
-### Fixes since RC1
-
-#### Preserve binary bounds in MILP adapters ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
+### 🛠 Preserve binary bounds in MILP adapters ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
 
 HiGHS, PySCIPOpt, and Python-MIP now respect binary variables fixed to 0 or 1
 by their bounds. Previously, a solver could return the opposite value.
 Importing a Python-MIP model with `model_to_instance()` also preserves these bounds.
 
-#### Preserve sample IDs in mapping inputs ([#1415](https://github.com/Jij-Inc/ommx/pull/1415))
+### 🛠 Preserve sample IDs in mapping inputs ([#1415](https://github.com/Jij-Inc/ommx/pull/1415))
 
 `Samples` accepts mapping types such as `collections.UserDict`.
 For example, `Samples(UserDict({7: {0: 37}}))` assigns value 37 to variable 0
 in sample 7. A nonempty mapping of variable IDs to numbers describes a
 single assignment with sample ID 0.
 
-#### Read state entries in variable ID order ([#1412](https://github.com/Jij-Inc/ommx/pull/1412))
+### 🛠 Read state entries in variable ID order ([#1412](https://github.com/Jij-Inc/ommx/pull/1412))
 
 `State.keys()`, `values()`, `items()`, and the printed representation follow
 ascending variable ID order. Keys and values now correspond even when read
 from separate accesses to `solution.state`.
 
-#### Reject unregistered variable IDs in `Instance.substitute` ([#1414](https://github.com/Jij-Inc/ommx/pull/1414))
+### 🛠 Reject unregistered variable IDs in `Instance.substitute` ([#1414](https://github.com/Jij-Inc/ommx/pull/1414))
 
 Register each target and every variable in its replacement expression with the
 instance before calling `substitute`. An unknown ID now raises `ValueError`
 and leaves the instance unchanged, so it can still generate and evaluate states.
 
-#### Preserve constraint identity in method chains ([#1406](https://github.com/Jij-Inc/ommx/pull/1406))
+### 🛠 Preserve constraint identity in method chains ([#1406](https://github.com/Jij-Inc/ommx/pull/1406))
 
 Metadata setters on standalone `Constraint`, `IndicatorConstraint`,
 `OneHotConstraint`, and `Sos1Constraint` now return the same Python object.
@@ -66,7 +64,7 @@ Calling `c.set_name("limit").set_subscripts([1])` updates both fields on `c`,
 even when the return value is not assigned. The same correction applies to
 `Constraint`'s metadata append methods and `partial_evaluate()`.
 
-#### Generate test states for unbounded and large variable domains ([#1403](https://github.com/Jij-Inc/ommx/pull/1403))
+### 🛠 Generate test states for unbounded and large variable domains ([#1403](https://github.com/Jij-Inc/ommx/pull/1403))
 
 `Instance.random_state` and `random_samples` remain public test and debugging
 utilities, including for solver adapters. They now generate finite values within
@@ -83,7 +81,7 @@ These utilities do not guarantee uniform distributions, stable sequences across
 versions, constraint feasibility, or successful function evaluation. Infeasible
 instances can still be sampled, and different sample groups can have equal states.
 
-#### Report invalid variable references as ValueError ([#1400](https://github.com/Jij-Inc/ommx/pull/1400))
+### 🛠 Report invalid variable references as ValueError ([#1400](https://github.com/Jij-Inc/ommx/pull/1400))
 
 `Instance` and `ParametricInstance` now raise `ValueError` for undefined variable
 references when constructing a model or adding constraints. Setting an
@@ -92,7 +90,7 @@ in active objectives or constraints, and parameters used as Indicator controls
 or OneHot/SOS1 members, also raise `ValueError`. Diagnostics list the offending
 IDs for the checked reference set, and failed setters leave the model unchanged.
 
-#### Keep the SampleSet summary schema consistent for empty results ([#1401](https://github.com/Jij-Inc/ommx/pull/1401))
+### 🛠 Keep the SampleSet summary schema consistent for empty results ([#1401](https://github.com/Jij-Inc/ommx/pull/1401))
 
 `SampleSet.summary` always returns `objective` (`float64`) and `feasible`
 (`bool`) columns, in that order, with a `uint64` index named `sample_id`.
@@ -101,7 +99,7 @@ and concatenation work without a special empty-result branch. Non-empty
 summaries also use `uint64` for small sample IDs previously inferred as `int64`.
 Candidates tied on feasibility and objective are ordered by ascending sample ID.
 
-#### Preserve finite bounds in the HiGHS adapter ([#1395](https://github.com/Jij-Inc/ommx/pull/1395))
+### 🛠 Preserve finite bounds in the HiGHS adapter ([#1395](https://github.com/Jij-Inc/ommx/pull/1395))
 
 The HiGHS adapter now preserves finite variable and constraint bounds throughout
 model construction and solving, including values at or above `1e20`. Only
@@ -115,15 +113,13 @@ Failed solver calls and model error statuses raise `OMMXHighsAdapterError`
 without decoding a solution. Large finite bounds can still cause numerical
 failures; these are not reported as `InfeasibleDetected`.
 
-### Breaking changes since RC1
-
-#### Concrete adapter classes are final ([#1419](https://github.com/Jij-Inc/ommx/pull/1419))
+### ⚠ Concrete adapter classes are final ([#1419](https://github.com/Jij-Inc/ommx/pull/1419))
 
 Type checkers now report an error when a class inherits from the HiGHS,
 OpenJij SA, PySCIPOpt, or Python-MIP adapter. To implement a custom adapter,
 subclass `ommx.adapter.SolverAdapter` or `ommx.adapter.SamplerAdapter`.
 
-#### OpenJij retains the supplied Instance by reference ([#1418](https://github.com/Jij-Inc/ommx/pull/1418))
+### ⚠ OpenJij retains the supplied Instance by reference ([#1418](https://github.com/Jij-Inc/ommx/pull/1418))
 
 When constructing `OMMXOpenJijSAAdapter(instance)` directly, keep `instance`
 unchanged until you finish using the adapter, including decoding its results.
@@ -131,16 +127,14 @@ If you need to edit the original during sampling, pass `copy.copy(instance)`
 to the constructor. The `sample` and `solve` class methods still prepare their
 own copy.
 
-#### Pass a State or mapping for one candidate assignment ([#1413](https://github.com/Jij-Inc/ommx/pull/1413))
+### ⚠ Pass a State or mapping for one candidate assignment ([#1413](https://github.com/Jij-Inc/ommx/pull/1413))
 
 APIs accepting a single assignment now require a `State` or a
 `Mapping[int, float]`. Convert a list or generator of variable-value pairs
 with `State(dict(pairs))`. Tuple keys raise `TypeError`. To supply multiple
 candidates, `Samples` still accepts an iterable of assignments.
 
-### New features since RC1
-
-#### Construct a Polynomial from a coefficient mapping ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
+### 🆕 Construct a Polynomial from a coefficient mapping ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
 
 `Polynomial(terms={(0, 1): 2.0, (): 1.0})` represents `2 x₀ x₁ + 1`.
 The keys contain the variable IDs in each monomial, with `()` for the

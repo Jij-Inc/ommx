@@ -35,7 +35,7 @@ The **Book** explains when to use each capability and how to interpret the resul
 | Install the Python SDK and an optional adapter | [Installation guide](https://jij-inc-ommx.readthedocs-hosted.com/en/latest/getting_started/install.html) · [日本語](https://jij-inc-ommx.readthedocs-hosted.com/ja/latest/getting_started/install.html) |
 | Inspect and exchange saved data from the command line | [OMMX CLI](https://jij-inc-ommx.readthedocs-hosted.com/en/latest/how_to/cli.html) |
 
-The installation guide covers the stable Python SDK 3.x packages on PyPI and installation from `main` for unreleased features. Rust and Python SDK versions are managed independently.
+The installation guide covers the latest stable Python SDK and adapters on PyPI and installation from `main` for unreleased features. Rust and Python SDK versions are managed independently.
 
 | SDK | Package | API Reference |
 |:----|:--------|:--------------|
