@@ -1,6 +1,12 @@
 # OMMX Python SDK 3.0.x
 
-## Unreleased
+## 3.0.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
+
+### 🛠 Python 3.15 での重複 `Py_tp_repr` スロット警告を解消 ([#1450](https://github.com/Jij-Inc/ommx/pull/1450))
+
+列挙型（`DecisionVariableRole`、`Sense`、`Equality`、`Optimality`、`Relaxation`）の重複していた `__repr__` 定義を削除し、Python 3.15 で `ommx` をインポートした際の `Py_tp_repr` スロット重複に関する非推奨警告を解消しました。`repr()` の出力は変わりません。
 
 ## 3.0.0
 
