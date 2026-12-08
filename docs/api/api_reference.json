@@ -8895,22 +8895,6 @@
               "deprecated": null
             },
             {
-              "name": "__repr__",
-              "doc": "",
-              "signatures": [
-                {
-                  "parameters": [],
-                  "return_type": {
-                    "display": "str",
-                    "link_target": null,
-                    "children": []
-                  }
-                }
-              ],
-              "is_async": false,
-              "deprecated": null
-            },
-            {
               "name": "__str__",
               "doc": "",
               "signatures": [
@@ -8965,22 +8949,6 @@
                   "parameters": [],
                   "return_type": {
                     "display": "int",
-                    "link_target": null,
-                    "children": []
-                  }
-                }
-              ],
-              "is_async": false,
-              "deprecated": null
-            },
-            {
-              "name": "__repr__",
-              "doc": "",
-              "signatures": [
-                {
-                  "parameters": [],
-                  "return_type": {
-                    "display": "str",
                     "link_target": null,
                     "children": []
                   }
@@ -26219,22 +26187,6 @@
           "bases": [],
           "methods": [
             {
-              "name": "__repr__",
-              "doc": "",
-              "signatures": [
-                {
-                  "parameters": [],
-                  "return_type": {
-                    "display": "str",
-                    "link_target": null,
-                    "children": []
-                  }
-                }
-              ],
-              "is_async": false,
-              "deprecated": null
-            },
-            {
               "name": "__str__",
               "doc": "",
               "signatures": [
@@ -33514,22 +33466,6 @@
           "bases": [],
           "methods": [
             {
-              "name": "__repr__",
-              "doc": "",
-              "signatures": [
-                {
-                  "parameters": [],
-                  "return_type": {
-                    "display": "str",
-                    "link_target": null,
-                    "children": []
-                  }
-                }
-              ],
-              "is_async": false,
-              "deprecated": null
-            },
-            {
               "name": "__str__",
               "doc": "",
               "signatures": [
@@ -37973,22 +37909,6 @@
                   "parameters": [],
                   "return_type": {
                     "display": "int",
-                    "link_target": null,
-                    "children": []
-                  }
-                }
-              ],
-              "is_async": false,
-              "deprecated": null
-            },
-            {
-              "name": "__repr__",
-              "doc": "",
-              "signatures": [
-                {
-                  "parameters": [],
-                  "return_type": {
-                    "display": "str",
                     "link_target": null,
                     "children": []
                   }
