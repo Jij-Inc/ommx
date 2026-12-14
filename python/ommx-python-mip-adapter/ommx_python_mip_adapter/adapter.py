@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import copy
-from typing import ClassVar, Optional
+from typing import ClassVar, Optional, final
 
 import mip
 from opentelemetry import trace
@@ -40,6 +40,7 @@ _LINEAR_CONSTRAINT_POLYNOMIAL_REQUIREMENTS = {
 }
 
 
+@final
 class OMMXPythonMIPAdapter(SolverAdapter):
     INPUT_CLASS: ClassVar[InstanceClass] = InstanceClass(
         [
@@ -157,7 +158,7 @@ class OMMXPythonMIPAdapter(SolverAdapter):
             >>> instance = Instance.from_components(
             ...     decision_variables=x,
             ...     objective=sum(p[i] * x[i] for i in range(6)),
-            ...     constraints={0: sum(w[i] * x[i] for i in range(6)) <= 47},
+            ...     active_constraints={0: sum(w[i] * x[i] for i in range(6)) <= 47},
             ...     sense=Sense.Maximize,
             ... )
 
@@ -192,7 +193,7 @@ class OMMXPythonMIPAdapter(SolverAdapter):
                 >>> instance = Instance.from_components(
                 ...     decision_variables=[x],
                 ...     objective=x,
-                ...     constraints={0: x >= 4},
+                ...     active_constraints={0: x >= 4},
                 ...     sense=Sense.Maximize,
                 ... )
 
@@ -212,7 +213,7 @@ class OMMXPythonMIPAdapter(SolverAdapter):
                 >>> instance = Instance.from_components(
                 ...     decision_variables=[x],
                 ...     objective=x,
-                ...     constraints={},
+                ...     active_constraints={},
                 ...     sense=Sense.Maximize,
                 ... )
 
@@ -233,7 +234,7 @@ class OMMXPythonMIPAdapter(SolverAdapter):
                 >>> instance = Instance.from_components(
                 ...     decision_variables=[x, y],
                 ...     objective=x + y,
-                ...     constraints={0: x + y <= 1},
+                ...     active_constraints={0: x + y <= 1},
                 ...     sense=Sense.Maximize,
                 ... )
 
@@ -313,7 +314,7 @@ class OMMXPythonMIPAdapter(SolverAdapter):
             >>> instance = Instance.from_components(
             ...     decision_variables=x,
             ...     objective=sum(p[i] * x[i] for i in range(6)),
-            ...     constraints={0: sum(w[i] * x[i] for i in range(6)) <= 47},
+            ...     active_constraints={0: sum(w[i] * x[i] for i in range(6)) <= 47},
             ...     sense=Sense.Maximize,
             ... )
 
@@ -367,7 +368,7 @@ class OMMXPythonMIPAdapter(SolverAdapter):
             >>> ommx_instance = Instance.from_components(
             ...     decision_variables=[x1],
             ...     objective=x1,
-            ...     constraints={},
+            ...     active_constraints={},
             ...     sense=Sense.Minimize,
             ... )
             >>> adapter = OMMXPythonMIPAdapter(ommx_instance)
@@ -405,36 +406,29 @@ class OMMXPythonMIPAdapter(SolverAdapter):
         return State(
             entries={
                 var.id: data.var_by_name(str(var.id)).x  # type: ignore
-                for var in self.instance.used_decision_variables
+                for var in self.instance.active_decision_variables
             }
         )
 
     def _set_decision_variables(self):
-        for var in self.instance.used_decision_variables:
+        for var in self.instance.active_decision_variables:
             if var.kind == Kind.Binary:
-                self.model.add_var(
-                    name=str(var.id),
-                    var_type=mip.BINARY,
-                )
+                var_type = mip.BINARY
             elif var.kind == Kind.Integer:
-                self.model.add_var(
-                    name=str(var.id),
-                    var_type=mip.INTEGER,
-                    lb=var.bound.lower,  # type: ignore
-                    ub=var.bound.upper,  # type: ignore
-                )
+                var_type = mip.INTEGER
             elif var.kind == Kind.Continuous:
-                self.model.add_var(
-                    name=str(var.id),
-                    var_type=mip.CONTINUOUS,
-                    lb=var.bound.lower,  # type: ignore
-                    ub=var.bound.upper,  # type: ignore
-                )
+                var_type = mip.CONTINUOUS
             else:
                 raise OMMXPythonMIPAdapterError(
                     f"Not supported decision variable kind: "
                     f"id: {var.id}, kind: {var.kind}"
                 )
+            self.model.add_var(
+                name=str(var.id),
+                var_type=var_type,
+                lb=var.bound.lower,  # type: ignore
+                ub=var.bound.upper,  # type: ignore
+            )
 
     def _as_lin_expr(
         self,
@@ -471,12 +465,12 @@ class OMMXPythonMIPAdapter(SolverAdapter):
 
     def _set_constraints(self):
         self._constraint_names: dict[ConstraintID, str] = {}
-        for cid in self.instance.constraints:
+        for cid in self.instance.active_constraints:
             if not isinstance(cid, ConstraintID):
                 raise OMMXPythonMIPAdapterError(
                     f"Unsupported constraint family: {type(cid).__name__} (id: {cid})"
                 )
-            constraint = self.instance.constraints[cid]
+            constraint = self.instance.active_constraints[cid]
             lin_expr = self._as_lin_expr(constraint.function)
             if constraint.equality == Equality.EqualToZero:
                 constr_expr = lin_expr == 0

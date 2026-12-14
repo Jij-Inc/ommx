@@ -1,12 +1,15 @@
-use crate::SampledConstraintData;
+use crate::constraint_collection::traverse::{for_each_constraint_collection, SampledCollections};
+use crate::SampledConstraintView;
+mod constraints;
 mod extract;
+mod extract_collections;
 mod parse;
 mod serialize;
 
 use crate::{
-    constraint_type::{ConstraintType, EvaluatedCollection, SampledCollection},
+    constraint_collection::{EvaluatedCollection, SampledCollection},
     indicator_constraint::IndicatorConstraint,
-    ATol, Constraint, ConstraintID, EvaluatedConstraint, EvaluatedDecisionVariable,
+    ATol, Constraint, ConstraintID, ConstraintType, EvaluatedDecisionVariable,
     EvaluatedNamedFunction, NamedFunctionID, NamedFunctionTable, SampleID, SampleIDSet, Sampled,
     SampledConstraint, SampledDecisionVariable, SampledNamedFunction, Sense, Solution, VariableID,
 };
@@ -122,7 +125,7 @@ pub enum SampleSetError {
 ///
 /// Invariants
 /// -----------
-/// - Constraint numbers are unique across all families, including removed rows.
+/// - Constraint numbers are unique across all families, including inactive rows.
 /// - [`Self::decision_variables`] owns a
 ///   [`SampledDecisionVariableTable`](crate::SampledDecisionVariableTable);
 ///   table keys own [`VariableID`] and sampled decision-variable rows do not
@@ -139,16 +142,18 @@ pub enum SampleSetError {
 /// - Sampled special-constraint structural variables are defined in
 ///   [`Self::decision_variables`]. Indicator variables and one-hot variables
 ///   must be binary; one-hot and SOS1 variable sets must be non-empty, and
-///   `active_variable` values must belong to their structural variable set.
+///   `selected_variable` values must belong to their structural variable set.
 /// - Sampled special-constraint stage fields are consistent with
-///   [`Self::decision_variables`]: `indicator_active` reflects the indicator
-///   variable values, and one-hot/SOS1 `active_variable` plus scalar violation
+///   [`Self::decision_variables`]: `indicator_on` reflects the indicator
+///   variable values, and one-hot/SOS1 `selected_variable` plus scalar violation
 ///   reflect the structural variable values under `feasibility_atol`.
 /// - [`Self::feasible`] and [`Self::feasible_relaxed`] require every sampled
 ///   variable to satisfy its bounds and kind, just as the extracted [`Solution`].
 ///   They also check all sampled constraint collections:
-///   - `feasible`: all constraints must be satisfied for that sample.
-///   - `feasible_relaxed`: all non-removed constraints must be satisfied.
+///   - `feasible`: all `FeasibilityCheck` and `Active` constraints must be satisfied.
+///   - `feasible_relaxed`: all active constraints must be satisfied.
+///
+///   Stored canonical judgments use `FeasibilityCheck` and `Active`, respectively.
 /// - `feasibility_atol` is the absolute tolerance used to validate
 ///   serialized per-constraint feasibility columns and to interpret per-sample
 ///   [`Solution`] values extracted from this sample set.
@@ -183,7 +188,6 @@ pub struct SampleSet {
 }
 
 fn validate_sampled_constraint_used_ids<T: ConstraintType>(
-    constraint_family: &'static str,
     constraints: &SampledCollection<T>,
     decision_variable_ids: &BTreeSet<VariableID>,
 ) -> Result<(), SampleSetError> {
@@ -192,7 +196,7 @@ fn validate_sampled_constraint_used_ids<T: ConstraintType>(
         .map_err(
             |(constraint_id, var_id)| SampleSetError::UndefinedVariableInConstraint {
                 id: var_id,
-                constraint_family,
+                constraint_family: T::KIND.as_str(),
                 constraint_id: format!("{constraint_id:?}"),
             },
         )
@@ -309,34 +313,7 @@ impl SampleSet {
             decision_variables.insert(*variable_id, evaluated_dv);
         }
 
-        // Get evaluated constraints
-        let mut evaluated_constraints: BTreeMap<ConstraintID, EvaluatedConstraint> =
-            BTreeMap::default();
-        for (constraint_id, constraint) in self.constraints.iter() {
-            let evaluated_constraint = constraint.get(sample_id)?;
-            evaluated_constraints.insert(*constraint_id, evaluated_constraint);
-        }
-
-        // Get evaluated indicator constraints
-        let mut evaluated_indicator_constraints = BTreeMap::default();
-        for (constraint_id, constraint) in self.indicator_constraints.iter() {
-            let evaluated = constraint.get(sample_id)?;
-            evaluated_indicator_constraints.insert(*constraint_id, evaluated);
-        }
-
-        // Get evaluated one-hot constraints
-        let mut evaluated_one_hot_constraints = BTreeMap::default();
-        for (constraint_id, constraint) in self.one_hot_constraints.iter() {
-            let evaluated = constraint.get(sample_id)?;
-            evaluated_one_hot_constraints.insert(*constraint_id, evaluated);
-        }
-
-        // Get evaluated SOS1 constraints
-        let mut evaluated_sos1_constraints = BTreeMap::default();
-        for (constraint_id, constraint) in self.sos1_constraints.iter() {
-            let evaluated = constraint.get(sample_id)?;
-            evaluated_sos1_constraints.insert(*constraint_id, evaluated);
-        }
+        let builder = extract_collections::extract_collections(self, sample_id)?;
 
         // Get evaluated named functions
         let mut evaluated_named_functions: BTreeMap<NamedFunctionID, EvaluatedNamedFunction> =
@@ -353,39 +330,7 @@ impl SampleSet {
         // SampledCollection so per-sample Solutions retain modeling labels and
         // transformation lineage attached at the SampleSet level.
         Some(unsafe {
-            Solution::builder()
-                .evaluated_constraints_collection(
-                    EvaluatedCollection::with_context(
-                        evaluated_constraints,
-                        self.constraints.removed_reasons().clone(),
-                        self.constraints.context().clone(),
-                    )
-                    .expect("SampleSet sidecars must reference constraints present in this sample"),
-                )
-                .evaluated_indicator_constraints_collection(
-                    EvaluatedCollection::with_context(
-                        evaluated_indicator_constraints,
-                        self.indicator_constraints.removed_reasons().clone(),
-                        self.indicator_constraints.context().clone(),
-                    )
-                    .expect("SampleSet sidecars must reference constraints present in this sample"),
-                )
-                .evaluated_one_hot_constraints_collection(
-                    EvaluatedCollection::with_context(
-                        evaluated_one_hot_constraints,
-                        self.one_hot_constraints.removed_reasons().clone(),
-                        self.one_hot_constraints.context().clone(),
-                    )
-                    .expect("SampleSet sidecars must reference constraints present in this sample"),
-                )
-                .evaluated_sos1_constraints_collection(
-                    EvaluatedCollection::with_context(
-                        evaluated_sos1_constraints,
-                        self.sos1_constraints.removed_reasons().clone(),
-                        self.sos1_constraints.context().clone(),
-                    )
-                    .expect("SampleSet sidecars must reference constraints present in this sample"),
-                )
+            builder
                 .objective(objective)
                 .evaluated_named_functions(evaluated_named_functions)
                 .decision_variables(decision_variables)
@@ -400,10 +345,9 @@ impl SampleSet {
 
     pub fn best_feasible_id(&self) -> Result<SampleID, SampleSetError> {
         let mut feasible_objectives: Vec<(SampleID, f64)> = self
-            .feasible
-            .iter()
-            .filter_map(|(k, v)| if *v { Some(k) } else { None })
-            .map(|id| (*id, *self.objectives.get(*id).unwrap())) // safe unwrap since the IDs are consistent
+            .feasible_ids()
+            .into_iter()
+            .map(|id| (id, *self.objectives.get(id).unwrap())) // safe unwrap since the IDs are consistent
             .collect();
         if feasible_objectives.is_empty() {
             return Err(SampleSetError::NoFeasibleSolution);
@@ -569,12 +513,12 @@ fn validate_sampled_special_constraint_structure(
                 });
             }
         }
-        for active_variable in constraint.stage.active_variable.values().flatten() {
-            if !constraint.variables.contains(active_variable) {
+        for selected_variable in constraint.stage.selected_variable.values().flatten() {
+            if !constraint.variables.contains(selected_variable) {
                 return Err(SampleSetError::InvalidConstraintStructure {
                     constraint_family: "one-hot",
                     constraint_id: format!("{id:?}"),
-                    message: "active_variable must be a member of variables".to_string(),
+                    message: "selected_variable must be a member of variables".to_string(),
                 });
             }
         }
@@ -597,12 +541,12 @@ fn validate_sampled_special_constraint_structure(
                 });
             }
         }
-        for active_variable in constraint.stage.active_variable.values().flatten() {
-            if !constraint.variables.contains(active_variable) {
+        for selected_variable in constraint.stage.selected_variable.values().flatten() {
+            if !constraint.variables.contains(selected_variable) {
                 return Err(SampleSetError::InvalidConstraintStructure {
                     constraint_family: "SOS1",
                     constraint_id: format!("{id:?}"),
-                    message: "active_variable must be a member of variables".to_string(),
+                    message: "selected_variable must be a member of variables".to_string(),
                 });
             }
         }
@@ -637,25 +581,26 @@ fn validate_sampled_indicator_stage_values(
         let variable = decision_variables
             .get(&constraint.indicator_variable)
             .expect("indicator structural variables must be validated first");
-        for (sample_id, provided_indicator_active) in &constraint.stage.indicator_active {
+        for (sample_id, provided_indicator_on) in &constraint.stage.indicator_on {
             let value = *variable
                 .samples()
                 .get(*sample_id)
                 .expect("sample IDs must be validated first");
-            let computed_indicator_active =
-                expected_binary_activity(constraint.indicator_variable, value, atol, "indicator")
-                    .map_err(|message| SampleSetError::InvalidConstraintStructure {
+            expected_binary_activity(constraint.indicator_variable, value, atol, "indicator")
+                .map_err(|message| SampleSetError::InvalidConstraintStructure {
                     constraint_family: "indicator",
                     constraint_id: format!("{id:?}"),
                     message: format!("{message} at sample {sample_id:?}"),
                 })?;
-            if *provided_indicator_active != computed_indicator_active {
+            let computed_indicator_on =
+                atol.approx_eq(value, f64::from(u8::from(constraint.trigger_value)));
+            if *provided_indicator_on != computed_indicator_on {
                 return Err(SampleSetError::InvalidConstraintStructure {
                     constraint_family: "indicator",
                     constraint_id: format!("{id:?}"),
                     message: format!(
-                        "indicator_active={} at sample {sample_id:?} does not match indicator variable {:?} value {value}",
-                        provided_indicator_active,
+                        "indicator_on={} at sample {sample_id:?} does not match indicator variable {:?} value {value}",
+                        provided_indicator_on,
                         constraint.indicator_variable,
                     ),
                 });
@@ -671,8 +616,15 @@ fn validate_sampled_one_hot_stage_values(
     atol: ATol,
 ) -> Result<(), SampleSetError> {
     for (id, constraint) in one_hot_constraints.inner() {
+        crate::one_hot_constraint::validate_atol(atol).map_err(|error| {
+            SampleSetError::InvalidConstraintStructure {
+                constraint_family: "one-hot",
+                constraint_id: format!("{id:?}"),
+                message: error.to_string(),
+            }
+        })?;
         for (sample_id, &provided_violation) in constraint.stage.violations.iter() {
-            let (computed_violation, computed_active_variable) = constraint
+            let (computed_violation, computed_selected_variable) = constraint
                 .evaluate_members(
                     |variable_id| {
                         decision_variables
@@ -692,16 +644,16 @@ fn validate_sampled_one_hot_stage_values(
                 message: format!("violation={provided_violation} does not match decision-variable values; computed={computed_violation}"),
             });
             }
-            let provided_active_variable = constraint
+            let provided_selected_variable = constraint
                 .stage
-                .active_variable
+                .selected_variable
                 .get(sample_id)
                 .copied()
                 .flatten();
-            if provided_active_variable != computed_active_variable {
+            if provided_selected_variable != computed_selected_variable {
                 return Err(SampleSetError::InvalidConstraintStructure {
                 constraint_family: "one-hot", constraint_id: format!("{id:?}"),
-                message: format!("active_variable={provided_active_variable:?} does not match decision-variable values; computed={computed_active_variable:?}"),
+                message: format!("selected_variable={provided_selected_variable:?} does not match decision-variable values; computed={computed_selected_variable:?}"),
             });
             }
         }
@@ -716,7 +668,7 @@ fn validate_sampled_sos1_stage_values(
 ) -> Result<(), SampleSetError> {
     for (id, constraint) in sos1_constraints.inner() {
         for (sample_id, &provided_violation) in constraint.stage.violations.iter() {
-            let (computed_violation, computed_active_variable) = constraint
+            let (computed_violation, computed_selected_variable) = constraint
                 .evaluate_members(
                     |variable_id| {
                         decision_variables
@@ -736,16 +688,16 @@ fn validate_sampled_sos1_stage_values(
                 message: format!("violation={provided_violation} does not match decision-variable values; computed={computed_violation}"),
             });
             }
-            let provided_active_variable = constraint
+            let provided_selected_variable = constraint
                 .stage
-                .active_variable
+                .selected_variable
                 .get(sample_id)
                 .copied()
                 .flatten();
-            if provided_active_variable != computed_active_variable {
+            if provided_selected_variable != computed_selected_variable {
                 return Err(SampleSetError::InvalidConstraintStructure {
                 constraint_family: "SOS1", constraint_id: format!("{id:?}"),
-                message: format!("active_variable={provided_active_variable:?} does not match decision-variable values; computed={computed_active_variable:?}"),
+                message: format!("selected_variable={provided_selected_variable:?} does not match decision-variable values; computed={computed_selected_variable:?}"),
             });
             }
         }
@@ -799,12 +751,12 @@ impl SampleSetBuilder {
     pub fn constraints(mut self, constraints: BTreeMap<ConstraintID, SampledConstraint>) -> Self {
         self.constraints = Some(
             SampledCollection::new(constraints, BTreeMap::new())
-                .expect("empty removed reasons cannot reference unknown constraints"),
+                .expect("empty inactive metadata cannot reference unknown constraints"),
         );
         self
     }
 
-    /// Sets the constraints with a full `SampledCollection` (including removed reasons).
+    /// Sets the constraints with a full `SampledCollection` (including inactive metadata).
     pub fn constraints_collection(mut self, constraints: SampledCollection<Constraint>) -> Self {
         self.constraints = Some(constraints);
         self
@@ -819,11 +771,11 @@ impl SampleSetBuilder {
         >,
     ) -> Self {
         self.indicator_constraints = SampledCollection::new(indicator_constraints, BTreeMap::new())
-            .expect("empty removed reasons cannot reference unknown constraints");
+            .expect("empty inactive metadata cannot reference unknown constraints");
         self
     }
 
-    /// Sets the indicator constraints with a full `SampledCollection` (including removed reasons).
+    /// Sets the indicator constraints with a full `SampledCollection` (including inactive metadata).
     pub fn indicator_constraints_collection(
         mut self,
         indicator_constraints: SampledCollection<IndicatorConstraint>,
@@ -841,11 +793,11 @@ impl SampleSetBuilder {
         >,
     ) -> Self {
         self.one_hot_constraints = SampledCollection::new(one_hot_constraints, BTreeMap::new())
-            .expect("empty removed reasons cannot reference unknown constraints");
+            .expect("empty inactive metadata cannot reference unknown constraints");
         self
     }
 
-    /// Sets the one-hot constraints with a full `SampledCollection` (including removed reasons).
+    /// Sets the one-hot constraints with a full `SampledCollection` (including inactive metadata).
     pub fn one_hot_constraints_collection(
         mut self,
         one_hot_constraints: SampledCollection<crate::OneHotConstraint>,
@@ -863,11 +815,11 @@ impl SampleSetBuilder {
         >,
     ) -> Self {
         self.sos1_constraints = SampledCollection::new(sos1_constraints, BTreeMap::new())
-            .expect("empty removed reasons cannot reference unknown constraints");
+            .expect("empty inactive metadata cannot reference unknown constraints");
         self
     }
 
-    /// Sets the SOS1 constraints with a full `SampledCollection` (including removed reasons).
+    /// Sets the SOS1 constraints with a full `SampledCollection` (including inactive metadata).
     pub fn sos1_constraints_collection(
         mut self,
         sos1_constraints: SampledCollection<crate::Sos1Constraint>,
@@ -958,38 +910,31 @@ impl SampleSetBuilder {
                     message: e.to_string(),
                 })?,
         };
+        let collections = SampledCollections {
+            constraints: &constraints,
+            indicator_constraints: &self.indicator_constraints,
+            one_hot_constraints: &self.one_hot_constraints,
+            sos1_constraints: &self.sos1_constraints,
+        };
         let mut ids = crate::constraint_ids::ConstraintIds::default();
-        ids.sampled("regular", &constraints)
-            .and_then(|()| ids.sampled("indicator", &self.indicator_constraints))
-            .and_then(|()| ids.sampled("one-hot", &self.one_hot_constraints))
-            .and_then(|()| ids.sampled("SOS1", &self.sos1_constraints))
-            .map_err(|error| SampleSetError::ConflictingConstraintNumber {
-                number: error.number,
-                first_family: error.first_family,
-                first_state: error.first_state,
-                second_family: error.second_family,
-                second_state: error.second_state,
+        for_each_constraint_collection!(sampled, collections, |_, collection| {
+            ids.sampled(collection).map_err(|error| {
+                SampleSetError::ConflictingConstraintNumber {
+                    number: error.number,
+                    first_family: error.first_family,
+                    first_state: error.first_state,
+                    second_family: error.second_family,
+                    second_state: error.second_state,
+                }
             })?;
-        constraints
-            .validate_context_ids()
-            .map_err(|e| SampleSetError::InvalidSidecar {
-                message: e.to_string(),
-            })?;
-        self.indicator_constraints
-            .validate_context_ids()
-            .map_err(|e| SampleSetError::InvalidSidecar {
-                message: e.to_string(),
-            })?;
-        self.one_hot_constraints
-            .validate_context_ids()
-            .map_err(|e| SampleSetError::InvalidSidecar {
-                message: e.to_string(),
-            })?;
-        self.sos1_constraints.validate_context_ids().map_err(|e| {
-            SampleSetError::InvalidSidecar {
-                message: e.to_string(),
-            }
-        })?;
+        });
+        for_each_constraint_collection!(sampled, collections, |_, collection| {
+            collection
+                .validate_context_ids()
+                .map_err(|e| SampleSetError::InvalidSidecar {
+                    message: e.to_string(),
+                })?;
+        });
 
         // Validate sample ID consistency
         let objective_sample_ids = objectives.ids();
@@ -1003,30 +948,14 @@ impl SampleSetBuilder {
             }
         }
 
-        constraints
-            .validate_sample_ids(&objective_sample_ids)
-            .map_err(|found| SampleSetError::InconsistentSampleIDs {
-                expected: objective_sample_ids.clone(),
-                found,
-            })?;
-        self.indicator_constraints
-            .validate_sample_ids(&objective_sample_ids)
-            .map_err(|found| SampleSetError::InconsistentSampleIDs {
-                expected: objective_sample_ids.clone(),
-                found,
-            })?;
-        self.one_hot_constraints
-            .validate_sample_ids(&objective_sample_ids)
-            .map_err(|found| SampleSetError::InconsistentSampleIDs {
-                expected: objective_sample_ids.clone(),
-                found,
-            })?;
-        self.sos1_constraints
-            .validate_sample_ids(&objective_sample_ids)
-            .map_err(|found| SampleSetError::InconsistentSampleIDs {
-                expected: objective_sample_ids.clone(),
-                found,
-            })?;
+        for_each_constraint_collection!(sampled, collections, |_, collection| {
+            collection
+                .validate_sample_ids(&objective_sample_ids)
+                .map_err(|found| SampleSetError::InconsistentSampleIDs {
+                    expected: objective_sample_ids.clone(),
+                    found,
+                })?;
+        });
         validate_sampled_activation_tolerances(
             &self.indicator_constraints,
             &self.one_hot_constraints,
@@ -1047,22 +976,9 @@ impl SampleSetBuilder {
             self.feasibility_atol,
         )?;
 
-        validate_sampled_constraint_used_ids("regular", &constraints, &decision_variable_ids)?;
-        validate_sampled_constraint_used_ids(
-            "indicator",
-            &self.indicator_constraints,
-            &decision_variable_ids,
-        )?;
-        validate_sampled_constraint_used_ids(
-            "one-hot",
-            &self.one_hot_constraints,
-            &decision_variable_ids,
-        )?;
-        validate_sampled_constraint_used_ids(
-            "SOS1",
-            &self.sos1_constraints,
-            &decision_variable_ids,
-        )?;
+        for_each_constraint_collection!(sampled, collections, |_, collection| {
+            validate_sampled_constraint_used_ids(collection, &decision_variable_ids)?;
+        });
 
         for (named_function_id, sampled_named_function) in named_functions.iter() {
             if !sampled_named_function
@@ -1087,10 +1003,7 @@ impl SampleSetBuilder {
         // Derive feasibility from variables and every constraint family.
         let (feasible, feasible_relaxed) = Self::compute_feasibility(
             &decision_variables,
-            &constraints,
-            &self.indicator_constraints,
-            &self.one_hot_constraints,
-            &self.sos1_constraints,
+            &collections,
             &objective_sample_ids,
             self.feasibility_atol,
         );
@@ -1120,12 +1033,12 @@ impl SampleSetBuilder {
     /// existing table rows are enforced. It does not revalidate host-level
     /// cross references or sample-ID consistency. The caller must ensure:
     /// - `decision_variables` is keyed by the intended [`VariableID`] for each row
-    /// - Constraint numbers are unique across all families, including removed rows
+    /// - Constraint numbers are unique across all families, including inactive rows
     /// - All `used_decision_variable_ids` in sampled constraints and sampled
     ///   named functions exist in `decision_variables`
     /// - Sample IDs are consistent across all components
     /// - Special-constraint violations and activation decisions are consistent
-    ///   with `decision_variables`; their `activation_atol` equals `feasibility_atol`
+    ///   with `decision_variables`; their retained evaluation tolerance equals `feasibility_atol`
     ///
     /// Use [`Self::build`] for validated construction.
     /// This method is useful when invariants are guaranteed by construction,
@@ -1162,10 +1075,12 @@ impl SampleSetBuilder {
         let objective_sample_ids = objectives.ids();
         let (feasible, feasible_relaxed) = Self::compute_feasibility(
             &decision_variables,
-            &constraints,
-            &self.indicator_constraints,
-            &self.one_hot_constraints,
-            &self.sos1_constraints,
+            &SampledCollections {
+                constraints: &constraints,
+                indicator_constraints: &self.indicator_constraints,
+                one_hot_constraints: &self.one_hot_constraints,
+                sos1_constraints: &self.sos1_constraints,
+            },
             &objective_sample_ids,
             self.feasibility_atol,
         );
@@ -1197,10 +1112,7 @@ impl SampleSetBuilder {
 
     fn compute_feasibility(
         decision_variables: &crate::SampledDecisionVariableTable,
-        constraints: &SampledCollection<Constraint>,
-        indicator_constraints: &SampledCollection<IndicatorConstraint>,
-        one_hot_constraints: &SampledCollection<crate::OneHotConstraint>,
-        sos1_constraints: &SampledCollection<crate::Sos1Constraint>,
+        collections: &SampledCollections<'_>,
         sample_ids: &SampleIDSet,
         atol: ATol,
     ) -> (BTreeMap<SampleID, bool>, BTreeMap<SampleID, bool>) {
@@ -1211,16 +1123,12 @@ impl SampleSetBuilder {
             let variables_feasible = decision_variables
                 .iter()
                 .all(|(id, variable)| variable.is_valid_for(*id, *sample_id, atol));
-            let f = variables_feasible
-                && constraints.is_feasible_for(*sample_id, atol)
-                && indicator_constraints.is_feasible_for(*sample_id, atol)
-                && one_hot_constraints.is_feasible_for(*sample_id, atol)
-                && sos1_constraints.is_feasible_for(*sample_id, atol);
-            let fr = variables_feasible
-                && constraints.is_feasible_relaxed_for(*sample_id, atol)
-                && indicator_constraints.is_feasible_relaxed_for(*sample_id, atol)
-                && one_hot_constraints.is_feasible_relaxed_for(*sample_id, atol)
-                && sos1_constraints.is_feasible_relaxed_for(*sample_id, atol);
+            let mut f = variables_feasible;
+            let mut fr = variables_feasible;
+            for_each_constraint_collection!(sampled, collections, |_, collection| {
+                f = f && collection.is_feasible_for(*sample_id, atol);
+                fr = fr && collection.is_feasible_relaxed_for(*sample_id, atol);
+            });
 
             feasible.insert(*sample_id, f);
             feasible_relaxed.insert(*sample_id, fr);
@@ -1298,7 +1206,7 @@ mod tests {
             stage: crate::OneHotSampledData {
                 activation_atol: crate::ATol::default(),
                 violations: crate::Sampled::from((sample_id, 0.0)),
-                active_variable: BTreeMap::from([(unexpected_sample_id, Some(var_id))]),
+                selected_variable: BTreeMap::from([(unexpected_sample_id, Some(var_id))]),
                 used_decision_variable_ids: [var_id].into_iter().collect(),
             },
         };
@@ -1371,7 +1279,13 @@ mod tests {
             let restored = SampleSet::from_v2_bytes(&result.to_v2_bytes()).unwrap();
             for result in [result, restored] {
                 assert_eq!(result.is_sample_feasible(sample_id), Some(expected));
-                assert_eq!(result.get(sample_id).unwrap().total_violation(), 0.0625);
+                assert_eq!(
+                    result
+                        .get(sample_id)
+                        .unwrap()
+                        .total_violation(Default::default()),
+                    0.0625
+                );
                 assert_eq!(result.feasibility_atol(), atol);
             }
         }
@@ -1386,7 +1300,7 @@ mod tests {
             stage: crate::one_hot_constraint::OneHotSampledData {
                 activation_atol: crate::ATol::default(),
                 violations: crate::Sampled::from((sample_id, 1.0)),
-                active_variable: BTreeMap::from([(sample_id, None)]),
+                selected_variable: BTreeMap::from([(sample_id, None)]),
                 used_decision_variable_ids: BTreeSet::new(),
             },
         };
@@ -1562,7 +1476,7 @@ mod tests {
     }
 
     /// Regression: `SampleSet::get(sid)` must propagate variable modeling
-    /// labels, constraint label/provenance sidecars, and removed reasons into
+    /// labels, constraint label/provenance sidecars, and inactive metadata into
     /// the returned per-sample `Solution`. A previous version threaded
     /// `variable_labels` only and rebuilt the constraint collections via
     /// `EvaluatedCollection::new(map, BTreeMap::new())`, silently discarding
@@ -1615,13 +1529,14 @@ mod tests {
         let mut constraint_context = crate::ConstraintContextStore::<ConstraintID>::default();
         constraint_context.set_name(cid, "balance");
         constraint_context.set_description(cid, "demand-balance row");
-        let removed_reason = crate::RemovedReason {
+        let inactive_metadata = crate::InactiveConstraintMetadata {
+            skip_feasibility_check: false,
             reason: "relaxed for test".to_string(),
             parameters: Default::default(),
         };
-        let constraints = crate::constraint_type::SampledCollection::with_context(
+        let constraints = crate::constraint_collection::SampledCollection::with_context(
             constraints_map,
-            BTreeMap::from([(cid, removed_reason)]),
+            BTreeMap::from([(cid, inactive_metadata)]),
             constraint_context,
         )
         .unwrap();
@@ -1644,7 +1559,7 @@ mod tests {
         let solution = sample_set.get(sample_id).unwrap();
         assert!(!solution.feasible());
         assert!(solution.feasible_relaxed());
-        assert!(solution.evaluated_constraints().is_removed(&cid));
+        assert!(solution.evaluated_constraints().is_inactive(&cid));
         assert_eq!(solution.variable_labels().name(var_id), Some("x"));
         assert_eq!(solution.variable_labels().subscripts(var_id), &[0]);
         let constraint_meta = solution.evaluated_constraints().context();

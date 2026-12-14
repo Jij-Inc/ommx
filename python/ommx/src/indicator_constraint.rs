@@ -26,13 +26,15 @@ impl IndicatorConstraint {
 impl IndicatorConstraint {
     /// Create a new indicator constraint.
     ///
-    /// An indicator constraint is: `indicator_variable = 1 → f(x) <= 0` (or `f(x) = 0`).
+    /// By default, `indicator_variable = 1 → f(x) <= 0` (or `f(x) = 0`).
+    /// Set `trigger_value=0` to enforce the body at zero instead.
     ///
     /// **Args:**
     ///
     /// - `indicator_variable`: A variable ID or decision-variable object that
-    ///   activates this constraint. Only its ID is stored; the enclosing host
+    ///   controls this constraint. Only its ID is stored; the enclosing host
     ///   requires the referenced variable to be binary when the constraint is inserted.
+    /// - `trigger_value`: Binary value (0 or 1) at which the body is enforced (default 1).
     /// - `function`: The constraint function
     /// - `equality`: The equality type (EqualToZero or LessThanOrEqualToZero)
     /// - `name`: Optional name for the constraint
@@ -40,17 +42,23 @@ impl IndicatorConstraint {
     /// - `description`: Optional description
     /// - `parameters`: Optional key-value parameters
     #[new]
-    #[pyo3(signature = (*, indicator_variable, function, equality, name=None, subscripts=Vec::new(), description=None, parameters=HashMap::default()))]
+    #[pyo3(signature = (*, indicator_variable, function, equality, trigger_value=1, name=None, subscripts=Vec::new(), description=None, parameters=HashMap::default()))]
     fn new(
         indicator_variable: VariableIDInput,
         function: Function,
         equality: Equality,
+        trigger_value: u32,
         name: Option<String>,
         subscripts: Vec<i64>,
         description: Option<String>,
         parameters: HashMap<String, String>,
-    ) -> PyResult<Self> {
-        let ic = ommx::IndicatorConstraint::new(indicator_variable.0, equality.into(), function.0);
+    ) -> crate::error::OmmxPyResult<Self> {
+        let ic = ommx::IndicatorConstraint::new(
+            indicator_variable.0,
+            equality.into(),
+            function.0,
+            trigger_value.try_into()?,
+        );
         let context = ommx::ConstraintContext {
             label: ommx::ModelingLabel {
                 name,
@@ -66,6 +74,12 @@ impl IndicatorConstraint {
     #[getter]
     pub fn indicator_variable_id(&self) -> u64 {
         self.0.indicator_variable.into_inner()
+    }
+
+    /// Binary value (0 or 1) at which the body is enforced.
+    #[getter]
+    pub fn trigger_value(&self) -> u8 {
+        self.0.trigger_value.into()
     }
 
     #[getter]
@@ -99,27 +113,30 @@ impl IndicatorConstraint {
     }
 
     /// Set the name. Returns self for method chaining (snapshot mutation).
-    pub fn set_name(&mut self, name: String) -> Self {
-        self.1.label.name = Some(name);
-        self.clone()
+    pub fn set_name(mut slf: PyRefMut<'_, Self>, name: String) -> PyRefMut<'_, Self> {
+        slf.1.label.name = Some(name);
+        slf
     }
 
     /// Set the subscripts. Returns self for method chaining (snapshot mutation).
-    pub fn set_subscripts(&mut self, subscripts: Vec<i64>) -> Self {
-        self.1.label.subscripts = subscripts;
-        self.clone()
+    pub fn set_subscripts(mut slf: PyRefMut<'_, Self>, subscripts: Vec<i64>) -> PyRefMut<'_, Self> {
+        slf.1.label.subscripts = subscripts;
+        slf
     }
 
     /// Set the description. Returns self for method chaining (snapshot mutation).
-    pub fn set_description(&mut self, description: String) -> Self {
-        self.1.label.description = Some(description);
-        self.clone()
+    pub fn set_description(mut slf: PyRefMut<'_, Self>, description: String) -> PyRefMut<'_, Self> {
+        slf.1.label.description = Some(description);
+        slf
     }
 
     /// Replace all parameters. Returns self for method chaining (snapshot mutation).
-    pub fn set_parameters(&mut self, parameters: HashMap<String, String>) -> Self {
-        self.1.label.parameters = parameters.into_iter().collect();
-        self.clone()
+    pub fn set_parameters(
+        mut slf: PyRefMut<'_, Self>,
+        parameters: HashMap<String, String>,
+    ) -> PyRefMut<'_, Self> {
+        slf.1.label.parameters = parameters.into_iter().collect();
+        slf
     }
 
     fn __repr__(&self) -> String {
@@ -135,37 +152,59 @@ impl IndicatorConstraint {
     }
 }
 
-/// A removed indicator constraint together with the reason it was removed.
+/// An inactive indicator constraint together with the reason it was deactivated.
 #[gen_stub_pyclass]
 #[pyclass(from_py_object, eq, extends = ConstraintView)]
 #[derive(Clone, PartialEq)]
-pub struct RemovedIndicatorConstraint {
+pub struct InactiveIndicatorConstraint {
     pub constraint: ommx::IndicatorConstraint,
     pub context: ommx::ConstraintContext,
-    pub removed_reason: ommx::RemovedReason,
+    pub inactive_reason: ommx::InactiveConstraintMetadata,
 }
 crate::constraint_base::constraint_subclass!(
-    RemovedIndicatorConstraint,
+    InactiveIndicatorConstraint,
     crate::constraint_base::ConstraintView
 );
 
-impl RemovedIndicatorConstraint {
+impl InactiveIndicatorConstraint {
     pub fn from_parts(
         constraint: ommx::IndicatorConstraint,
         context: ommx::ConstraintContext,
-        removed_reason: ommx::RemovedReason,
+        inactive_reason: ommx::InactiveConstraintMetadata,
     ) -> Self {
         Self {
             constraint,
             context,
-            removed_reason,
+            inactive_reason,
         }
     }
 }
 
 #[gen_stub_pymethods]
 #[pymethods]
-impl RemovedIndicatorConstraint {
+impl InactiveIndicatorConstraint {
+    #[new]
+    #[pyo3(signature = (constraint, inactive_reason, inactive_reason_parameters=None, *, skip_feasibility_check=false))]
+    pub fn new(
+        constraint: IndicatorConstraint,
+        inactive_reason: String,
+        inactive_reason_parameters: Option<HashMap<String, String>>,
+        skip_feasibility_check: bool,
+    ) -> Self {
+        Self::from_parts(
+            constraint.0,
+            constraint.1,
+            ommx::InactiveConstraintMetadata {
+                reason: inactive_reason,
+                parameters: inactive_reason_parameters
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect(),
+                skip_feasibility_check,
+            },
+        )
+    }
+
     #[getter]
     pub fn name(&self) -> Option<String> {
         self.context.label.name.clone()
@@ -206,6 +245,12 @@ impl RemovedIndicatorConstraint {
         self.constraint.indicator_variable.into_inner()
     }
 
+    /// Binary value (0 or 1) at which the body is enforced.
+    #[getter]
+    pub fn trigger_value(&self) -> u8 {
+        self.constraint.trigger_value.into()
+    }
+
     #[getter]
     pub fn equality(&self) -> Equality {
         self.constraint.equality.into()
@@ -217,13 +262,23 @@ impl RemovedIndicatorConstraint {
     }
 
     #[getter]
-    pub fn removed_reason(&self) -> String {
-        self.removed_reason.reason.clone()
+    pub fn role(&self) -> crate::ConstraintRole {
+        self.inactive_reason.role().into()
     }
 
     #[getter]
-    pub fn removed_reason_parameters(&self) -> HashMap<String, String> {
-        self.removed_reason
+    pub fn skip_feasibility_check(&self) -> bool {
+        self.inactive_reason.skip_feasibility_check
+    }
+
+    #[getter]
+    pub fn inactive_reason(&self) -> String {
+        self.inactive_reason.reason.clone()
+    }
+
+    #[getter]
+    pub fn inactive_reason_parameters(&self) -> HashMap<String, String> {
+        self.inactive_reason
             .parameters
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
@@ -232,18 +287,21 @@ impl RemovedIndicatorConstraint {
 
     fn __repr__(&self) -> String {
         let mut extras: Vec<String> = self
-            .removed_reason
+            .inactive_reason
             .parameters
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
             .collect();
         extras.sort();
-        let mut head = format!("{}, reason={}", self.constraint, self.removed_reason.reason);
+        let mut head = format!(
+            "{}, reason={}",
+            self.constraint, self.inactive_reason.reason
+        );
         if !extras.is_empty() {
             head.push_str(", ");
             head.push_str(&extras.join(", "));
         }
-        format!("RemovedIndicatorConstraint({head})")
+        format!("InactiveIndicatorConstraint({head})")
     }
 }
 
@@ -288,10 +346,10 @@ fn lookup_indicator(
     inst: &ommx::Instance,
     id: ommx::IndicatorConstraintID,
 ) -> PyResult<&ommx::IndicatorConstraint> {
-    inst.indicator_constraints()
+    inst.active_indicator_constraints()
         .get(&id)
         .or_else(|| {
-            inst.removed_indicator_constraints()
+            inst.inactive_indicator_constraints()
                 .get(&id)
                 .map(|(c, _)| c)
         })
@@ -307,10 +365,10 @@ fn lookup_indicator_parametric(
     inst: &ommx::ParametricInstance,
     id: ommx::IndicatorConstraintID,
 ) -> PyResult<&ommx::IndicatorConstraint> {
-    inst.indicator_constraints()
+    inst.active_indicator_constraints()
         .get(&id)
         .or_else(|| {
-            inst.removed_indicator_constraints()
+            inst.inactive_indicator_constraints()
                 .get(&id)
                 .map(|(c, _)| c)
         })
@@ -361,6 +419,21 @@ impl AttachedIndicatorConstraint {
                     .indicator_constraint_context()
                     .collect_for(self.id);
                 Ok(IndicatorConstraint::from_parts(c, context))
+            }
+        }
+    }
+
+    /// Binary value (0 or 1) at which the body is enforced.
+    #[getter]
+    pub fn trigger_value(&self, py: Python<'_>) -> PyResult<u8> {
+        match &self.host {
+            ConstraintHost::Instance(p) => Ok(lookup_indicator(&p.borrow(py).inner, self.id)?
+                .trigger_value
+                .into()),
+            ConstraintHost::Parametric(p) => {
+                Ok(lookup_indicator_parametric(&p.borrow(py).inner, self.id)?
+                    .trigger_value
+                    .into())
             }
         }
     }
@@ -460,5 +533,7 @@ crate::attached_constraint_context_methods!(
     AttachedIndicatorConstraint,
     ommx::IndicatorConstraintID,
     indicator_constraint_context,
-    set_indicator_constraint_context
+    set_indicator_constraint_context,
+    active_indicator_constraints,
+    indicator_constraint_collection
 );

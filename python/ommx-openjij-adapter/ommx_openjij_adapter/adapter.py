@@ -55,14 +55,14 @@ class OMMXOpenJijSAAdapter(SamplerAdapter):
         The recommendation lowers every special-constraint family, converts the
         active objective to minimization, adds Integer slack while permitting an
         inequality to remain when exact equality conversion is unavailable,
-        and log-encodes every used Integer variable. Both Integer slack ranges
+        and log-encodes every active Integer variable. Both Integer slack ranges
         use 32.
 
         Fixed penalty magnitudes remain explicit caller parameters because
         sufficient values depend on the application. The shared ``Instance``
         owner operation validates their nonnegative-with-tolerance domain. Set
         ``fixed_penalty`` on the fresh returned policy when active constraints
-        must be removed.
+        must be deactivated.
         """
         return PreparationPolicy(
             special_constraints=SpecialConstraintPreparation.lower_special_constraints(
@@ -77,13 +77,11 @@ class OMMXOpenJijSAAdapter(SamplerAdapter):
                 max_integer_range=32,
                 slack_upper_bound=32,
             ),
-            integer_encoding=IntegerEncodingPreparation.log_encode_all_used_integers(),
+            integer_encoding=IntegerEncodingPreparation.log_encode_all_active_integers(),
         )
 
     ommx_instance: Instance
-    """
-    Isolated copy of the exact Adapter input used to evaluate returned samples.
-    """
+    """Instance supplied to the constructor, used to encode and evaluate samples."""
 
     beta_min: float | None = None
     """ minimal value of inverse temperature """
@@ -129,7 +127,7 @@ class OMMXOpenJijSAAdapter(SamplerAdapter):
         if not isinstance(ommx_instance, Instance):
             raise TypeError("ommx_instance must be an Instance")
         self.require_applicable(ommx_instance)
-        self.ommx_instance = copy.copy(ommx_instance)
+        self.ommx_instance = ommx_instance
         self.beta_min = beta_min
         self.beta_max = beta_max
         self.num_sweeps = num_sweeps
@@ -388,7 +386,7 @@ class OMMXOpenJijSAAdapter(SamplerAdapter):
         with _tracer.start_as_current_span("convert"):
             out_of_range_ids = sorted(
                 variable.id
-                for variable in self.ommx_instance.used_decision_variables
+                for variable in self.ommx_instance.active_decision_variables
                 if variable.id > self.MAX_OPENJIJ_VARIABLE_ID
             )
             if out_of_range_ids:

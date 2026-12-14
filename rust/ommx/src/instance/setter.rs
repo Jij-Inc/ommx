@@ -19,7 +19,7 @@ fn validate_sos1_non_empty(constraint: &crate::Sos1Constraint) -> crate::Result<
 impl Instance {
     /// Internal helper to validate required IDs against precomputed sets.
     ///
-    /// Mirrors the `used / fixed / dependent` disjointness invariant the
+    /// Mirrors the `active / fixed / dependent` disjointness invariant the
     /// builder enforces (`builder.rs`): a constraint or objective cannot
     /// reference a variable whose value has been pinned via
     /// a table-owned fixed value (`fixed`), nor a variable
@@ -30,29 +30,8 @@ impl Instance {
         dependency_keys: &VariableIDSet,
         fixed_ids: &VariableIDSet,
     ) -> crate::Result<()> {
-        // Check if all required IDs are defined
-        if !required_ids.is_subset(variable_ids) {
-            let id = *required_ids.difference(variable_ids).next().unwrap();
-            crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-        }
-
-        // Check if any required ID is a dependent variable (used as a key in decision_variable_dependency)
-        if let Some(&id) = required_ids.intersection(dependency_keys).next() {
-            crate::bail!(
-                { ?id },
-                "Dependent variable cannot be used in objectives or constraints: {id:?}",
-            );
-        }
-
-        // Check if any required ID is a fixed variable.
-        if let Some(&id) = required_ids.intersection(fixed_ids).next() {
-            crate::bail!(
-                { ?id },
-                "Fixed variable {id:?} cannot be used in objectives or constraints",
-            );
-        }
-
-        Ok(())
+        validate_defined_ids(required_ids, variable_ids)?;
+        validate_active_ids(required_ids, dependency_keys, fixed_ids)
     }
 
     /// Validate that all required variable IDs are defined in the instance
@@ -93,7 +72,7 @@ impl Instance {
     ///     .sense(Sense::Maximize)
     ///     .objective(Function::from(linear!(1)))
     ///     .decision_variables(BTreeMap::from([(variable, DecisionVariable::binary())]))
-    ///     .constraints(BTreeMap::new())
+    ///     .active_constraints(BTreeMap::new())
     ///     .build()
     ///     .unwrap();
     /// assert!(instance.convert_active_objective(Sense::Minimize));
@@ -108,6 +87,9 @@ impl Instance {
     /// assert_eq!(*solution.sense(), Some(Sense::Minimize));
     /// assert_eq!(*solution.objective(), 2.0);
     /// ```
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn set_objective(&mut self, objective: Function) -> crate::Result<()> {
         // Validate that all variables in the objective are defined
         self.validate_required_ids(objective.required_ids())?;
@@ -126,6 +108,9 @@ impl Instance {
     /// present in `decision_variables` and must not be substitution-
     /// dependency keys, matching the validation enforced by
     /// [`Self::insert_constraint`].
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_constraint(
         &mut self,
         constraint: Constraint,
@@ -144,10 +129,12 @@ impl Instance {
     /// where the [`Instance`] builder enforces `Kind::Binary` and the same
     /// invariant must hold for the post-construction `add_*` setters.
     fn require_binary_variable(&self, id: VariableID) -> crate::Result<()> {
-        let dv = self
-            .decision_variables
-            .get(&id)
-            .ok_or_else(|| crate::error!("Variable {id:?} is not defined in decision_variables"))?;
+        let dv =
+            self.decision_variables
+                .get(&id)
+                .ok_or_else(|| VariableReferenceError::Undefined {
+                    ids: BTreeSet::from([id]),
+                })?;
         if dv.kind() != crate::decision_variable::Kind::Binary {
             crate::bail!({ ?id }, "Variable {id:?} must be binary");
         }
@@ -162,6 +149,9 @@ impl Instance {
     ///   indicator variable) must be present in `decision_variables` and must
     ///   not be substitution-dependency keys.
     /// - The indicator variable must have [`Kind::Binary`](crate::decision_variable::Kind).
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_indicator_constraint(
         &mut self,
         constraint: crate::IndicatorConstraint,
@@ -181,6 +171,9 @@ impl Instance {
     /// the [`Instance`] builder's invariants: the one-hot set must be
     /// non-empty and every variable in it must be defined and have
     /// [`Kind::Binary`](crate::decision_variable::Kind).
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_one_hot_constraint(
         &mut self,
         constraint: crate::OneHotConstraint,
@@ -202,6 +195,9 @@ impl Instance {
     /// Returns the newly assigned [`crate::Sos1ConstraintID`]. Enforces the
     /// [`Instance`] builder's invariants: the variable set must be non-empty
     /// and every variable must be defined in `decision_variables`.
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_sos1_constraint(
         &mut self,
         constraint: crate::Sos1Constraint,
@@ -251,7 +247,7 @@ impl Instance {
         constraint: Constraint,
     ) -> crate::Result<Option<Constraint>> {
         if self.constraint_collection.active().contains_key(&id)
-            || self.constraint_collection.removed().contains_key(&id)
+            || self.constraint_collection.inactive().contains_key(&id)
         {
             let old = self
                 .constraint_collection
@@ -271,9 +267,12 @@ impl Instance {
     /// Insert a constraint into the instance under the given [`ConstraintID`].
     ///
     /// - If the constraint already exists, it will be replaced.
-    /// - If the ID is in the removed constraints, it replaces it.
+    /// - If the ID is in the inactive constraints, it replaces it.
     /// - Otherwise, it adds the constraint to the instance.
     ///
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn insert_constraint(
         &mut self,
         id: ConstraintID,
@@ -293,7 +292,7 @@ impl Instance {
     ///
     /// The behavior for each constraint follows the same rules as [`Self::insert_constraint`]:
     /// - If the constraint already exists, it will be replaced.
-    /// - If the ID is in the removed constraints, it replaces it.
+    /// - If the ID is in the inactive constraints, it replaces it.
     /// - Otherwise, it adds the constraint to the instance.
     ///
     /// # Atomicity
@@ -301,6 +300,9 @@ impl Instance {
     /// This method is atomic: all constraints are validated before any insertion occurs.
     /// If any constraint fails validation, no constraints are inserted and an error is returned.
     ///
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn insert_constraints(
         &mut self,
         constraints: Vec<(ConstraintID, Constraint)>,
@@ -339,7 +341,7 @@ impl Instance {
 
     /// Return the next regular constraint ID from the instance-wide number space.
     ///
-    /// Includes active and removed constraints of every family. This does not
+    /// Includes active and inactive constraints of every family. This does not
     /// reserve the number: repeated calls return the same ID until insertion.
     ///
     /// # Panics
@@ -372,23 +374,8 @@ impl ParametricInstance {
             .copied()
             .collect();
 
-        if !required_ids.is_subset(&known_ids) {
-            let id = *required_ids.difference(&known_ids).next().unwrap();
-            crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-        }
-        if let Some(&id) = required_ids.intersection(&dependency_keys).next() {
-            crate::bail!(
-                { ?id },
-                "Dependent variable cannot be used in objectives or constraints: {id:?}",
-            );
-        }
-        if let Some(&id) = required_ids.intersection(&fixed_ids).next() {
-            crate::bail!(
-                { ?id },
-                "Fixed variable {id:?} cannot be used in objectives or constraints",
-            );
-        }
-        Ok(())
+        validate_defined_ids(&required_ids, &known_ids)?;
+        validate_active_ids(&required_ids, &dependency_keys, &fixed_ids)
     }
 
     /// Insert a new constraint with its context, picking an unused id.
@@ -402,6 +389,9 @@ impl ParametricInstance {
     /// All IDs referenced by the constraint must already be present in either
     /// `decision_variables` or `parameters`, and must not be substitution-
     /// dependency keys.
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_constraint(
         &mut self,
         constraint: Constraint,
@@ -421,21 +411,12 @@ impl ParametricInstance {
     /// would not be substitutable in a way that preserves the constraint's
     /// semantics. Function-body ids continue to be validated through
     /// [`Self::validate_required_ids`], which permits parameters.
-    fn require_decision_variables(&self, ids: VariableIDSet) -> crate::Result<()> {
-        let variable_ids: VariableIDSet = self.decision_variables().keys().cloned().collect();
-        if !ids.is_subset(&variable_ids) {
-            let id = *ids.difference(&variable_ids).next().unwrap();
-            if self.parameters().contains_key(&id) {
-                crate::bail!(
-                    { ?id },
-                    "Parameter id {id:?} cannot occupy a structural variable position; \
-                     structural variables in indicator / one-hot / SOS1 constraints \
-                     must be decision variables",
-                );
-            }
-            crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-        }
-        Ok(())
+    fn require_decision_variables(&self, ids: &BTreeSet<VariableID>) -> crate::Result<()> {
+        validate_structural_ids(
+            ids,
+            |id| self.decision_variables().contains_key(id),
+            |id| self.parameters().contains_key(id),
+        )
     }
 
     /// Verify that the given id is a binary decision variable. Mirrors
@@ -446,13 +427,11 @@ impl ParametricInstance {
     /// [`Self::require_decision_variables`].
     fn require_binary_variable(&self, id: VariableID) -> crate::Result<()> {
         let dv = self.decision_variables().get(&id).ok_or_else(|| {
+            let ids = BTreeSet::from([id]);
             if self.parameters().contains_key(&id) {
-                crate::error!(
-                    "Parameter id {id:?} cannot occupy a structural variable position; \
-                     it must be a binary decision variable",
-                )
+                VariableReferenceError::ParameterInStructuralPosition { ids }
             } else {
-                crate::error!("Variable {id:?} is not defined in decision_variables")
+                VariableReferenceError::Undefined { ids }
             }
         })?;
         if dv.kind() != crate::decision_variable::Kind::Binary {
@@ -468,20 +447,16 @@ impl ParametricInstance {
     /// or parameters, but the indicator variable itself must be a binary
     /// decision variable — substitution cannot replace a structural variable
     /// position, and the indicator semantics require `Kind::Binary`.
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_indicator_constraint(
         &mut self,
         constraint: crate::IndicatorConstraint,
         context: crate::ConstraintContext,
     ) -> crate::Result<crate::IndicatorConstraintID> {
-        // Structural position: the indicator variable must be a binary
-        // decision variable, not a parameter or a non-binary variable.
-        self.require_binary_variable(constraint.indicator_variable)?;
-        // `validate_required_ids` (variables ∪ parameters minus dependency
-        // keys) is allowed to see the indicator variable here too: the
-        // variable-vs-parameter axis is already enforced above, so this
-        // call's only added contribution for the indicator variable is the
-        // dependency-key check.
         self.validate_required_ids(constraint.required_ids())?;
+        self.require_binary_variable(constraint.indicator_variable)?;
         let id = self.next_constraint_number()?.into();
         self.indicator_constraint_collection
             .insert_active_with_context(id, constraint, context)?;
@@ -493,16 +468,20 @@ impl ParametricInstance {
     /// The one-hot set must be non-empty. All variables in the set are
     /// structural and must be binary decision variables (parameter ids and
     /// non-binary kinds are rejected). Dependency keys are also rejected.
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_one_hot_constraint(
         &mut self,
         constraint: crate::OneHotConstraint,
         context: crate::ConstraintContext,
     ) -> crate::Result<crate::OneHotConstraintID> {
         validate_one_hot_non_empty(&constraint)?;
+        self.require_decision_variables(&constraint.variables)?;
+        self.validate_required_ids(constraint.required_ids())?;
         for var_id in &constraint.variables {
             self.require_binary_variable(*var_id)?;
         }
-        self.validate_required_ids(constraint.required_ids())?;
         let id = self.next_constraint_number()?.into();
         self.one_hot_constraint_collection
             .insert_active_with_context(id, constraint, context)?;
@@ -515,15 +494,17 @@ impl ParametricInstance {
     /// variables (parameter ids are rejected). The set must be non-empty.
     /// Dependency keys are also rejected. Unlike one-hot, SOS1 does not
     /// require `Kind::Binary`.
+    ///
+    /// Invalid variable references return [`VariableReferenceError`] in the
+    /// error chain, before changing this instance.
     pub fn add_sos1_constraint(
         &mut self,
         constraint: crate::Sos1Constraint,
         context: crate::ConstraintContext,
     ) -> crate::Result<crate::Sos1ConstraintID> {
         validate_sos1_non_empty(&constraint)?;
-        let required_ids = constraint.required_ids();
-        self.require_decision_variables(required_ids.clone())?;
-        self.validate_required_ids(required_ids)?;
+        self.require_decision_variables(&constraint.variables)?;
+        self.validate_required_ids(constraint.required_ids())?;
         let id = self.next_constraint_number()?.into();
         self.sos1_constraint_collection
             .insert_active_with_context(id, constraint, context)?;
@@ -708,9 +689,9 @@ mod tests {
 
         // Should return None since no constraint with ID 10 existed before
         assert!(result.is_none());
-        assert_eq!(instance.constraints().len(), 1);
+        assert_eq!(instance.active_constraints().len(), 1);
         assert_eq!(
-            instance.constraints().get(&ConstraintID::from(10)),
+            instance.active_constraints().get(&ConstraintID::from(10)),
             Some(&constraint)
         );
     }
@@ -742,9 +723,9 @@ mod tests {
 
         // Should return the old constraint that was replaced
         assert_eq!(result, Some(original_constraint));
-        assert_eq!(instance.constraints().len(), 1);
+        assert_eq!(instance.active_constraints().len(), 1);
         assert_eq!(
-            instance.constraints().get(&ConstraintID::from(5)),
+            instance.active_constraints().get(&ConstraintID::from(5)),
             Some(&new_constraint)
         );
     }
@@ -778,10 +759,10 @@ mod tests {
         let err = result.unwrap_err();
         assert_eq!(
             err.to_string(),
-            "Undefined variable ID is used: VariableID(999)"
+            "Undefined variable IDs are used: {VariableID(999)}"
         );
         // Ensure no constraint was added
-        assert_eq!(instance.constraints().len(), 0);
+        assert_eq!(instance.active_constraints().len(), 0);
     }
 
     #[test]
@@ -822,7 +803,7 @@ mod tests {
             .insert_constraint(ConstraintID::from(3), constraint3.clone())
             .unwrap()
             .is_none());
-        assert_eq!(instance.constraints().len(), 3);
+        assert_eq!(instance.active_constraints().len(), 3);
 
         // Replace constraint 2 with new one
         let new_constraint2 = Constraint::equal_to_zero((linear!(1) + coeff!(1.0)).into());
@@ -830,9 +811,9 @@ mod tests {
             .insert_constraint(ConstraintID::from(2), new_constraint2.clone())
             .unwrap();
         assert_eq!(replaced, Some(constraint2));
-        assert_eq!(instance.constraints().len(), 3);
+        assert_eq!(instance.active_constraints().len(), 3);
         assert_eq!(
-            instance.constraints().get(&ConstraintID::from(2)),
+            instance.active_constraints().get(&ConstraintID::from(2)),
             Some(&new_constraint2)
         );
     }
@@ -864,10 +845,10 @@ mod tests {
         let result = instance.insert_constraint(ConstraintID::from(1), constraint);
         assert_eq!(
             result.unwrap_err().to_string(),
-            "Dependent variable cannot be used in objectives or constraints: VariableID(2)"
+            "Dependent variables cannot be used in objectives or constraints: {VariableID(2)}"
         );
         // Ensure no constraint was added
-        assert_eq!(instance.constraints().len(), 0);
+        assert_eq!(instance.active_constraints().len(), 0);
     }
 
     #[test]
@@ -887,7 +868,7 @@ mod tests {
             .fixed_decision_variable_values(btreemap! {
                 VariableID::from(2) => 0.0,
             })
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap();
 
@@ -899,7 +880,7 @@ mod tests {
             err.to_string().contains("Fixed variable") && err.to_string().contains("VariableID(2)"),
             "unexpected error: {err}"
         );
-        assert!(instance.constraints().is_empty());
+        assert!(instance.active_constraints().is_empty());
     }
 
     #[test]
@@ -927,7 +908,7 @@ mod tests {
             err.to_string().contains("at least one variable"),
             "unexpected error: {err}"
         );
-        assert!(instance.one_hot_constraints().is_empty());
+        assert!(instance.active_one_hot_constraints().is_empty());
     }
 
     #[test]
@@ -956,7 +937,7 @@ mod tests {
             err.to_string().contains("at least one variable"),
             "unexpected error: {err}"
         );
-        assert!(instance.one_hot_constraints().is_empty());
+        assert!(instance.active_one_hot_constraints().is_empty());
     }
 
     #[test]
@@ -977,7 +958,7 @@ mod tests {
             err.downcast_ref::<crate::Sos1ConstraintError>(),
             Some(crate::Sos1ConstraintError::EmptyVariables)
         ));
-        assert!(instance.sos1_constraints().is_empty());
+        assert!(instance.active_sos1_constraints().is_empty());
     }
 
     #[test]
@@ -999,7 +980,7 @@ mod tests {
             err.downcast_ref::<crate::Sos1ConstraintError>(),
             Some(crate::Sos1ConstraintError::EmptyVariables)
         ));
-        assert!(instance.sos1_constraints().is_empty());
+        assert!(instance.active_sos1_constraints().is_empty());
     }
 
     #[test]
@@ -1030,15 +1011,15 @@ mod tests {
         // Should fail with DependentVariableUsed error
         assert_eq!(
             result.unwrap_err().to_string(),
-            "Dependent variable cannot be used in objectives or constraints: VariableID(2)"
+            "Dependent variables cannot be used in objectives or constraints: {VariableID(2)}"
         );
         // Ensure objective was not changed
         assert_eq!(instance.objective, Function::from(linear!(1) + coeff!(1.0)));
     }
 
     #[test]
-    fn test_insert_constraint_replace_removed_constraint() {
-        // Create instance with one active constraint and one removed constraint
+    fn test_insert_constraint_replace_inactive_constraint() {
+        // Create instance with one active constraint and one inactive constraint
         let decision_variables = btreemap! {
             VariableID::from(1) => DecisionVariable::binary(),
             VariableID::from(2) => DecisionVariable::binary(),
@@ -1055,14 +1036,14 @@ mod tests {
         let mut instance =
             Instance::new(Sense::Minimize, objective, decision_variables, constraints).unwrap();
         instance
-            .relax_constraint(ConstraintID::from(2), "test".to_string(), [])
+            .deactivate_constraint(ConstraintID::from(2), "test".to_string(), [], false)
             .unwrap();
 
         // Verify initial state
-        assert_eq!(instance.constraints().len(), 1);
-        assert_eq!(instance.removed_constraints().len(), 1);
+        assert_eq!(instance.active_constraints().len(), 1);
+        assert_eq!(instance.inactive_constraints().len(), 1);
 
-        // Insert a new constraint with the same ID as the removed constraint
+        // Insert a new constraint with the same ID as the inactive constraint
         let new_constraint = Constraint::equal_to_zero(
             ((linear!(1) + linear!(2)).unwrap() + coeff!(3.0))
                 .unwrap()
@@ -1072,20 +1053,20 @@ mod tests {
             .insert_constraint(ConstraintID::from(2), new_constraint.clone())
             .unwrap();
 
-        // Should return the old removed constraint
+        // Should return the old inactive constraint
         assert_eq!(
             result,
             Some(Constraint::equal_to_zero((linear!(2) + coeff!(2.0)).into(),))
         );
 
-        assert_eq!(instance.constraints().len(), 1);
-        assert_eq!(instance.removed_constraints().len(), 1);
-        let (removed, _reason) = instance
-            .removed_constraints()
+        assert_eq!(instance.active_constraints().len(), 1);
+        assert_eq!(instance.inactive_constraints().len(), 1);
+        let (inactive, _reason) = instance
+            .inactive_constraints()
             .get(&ConstraintID::from(2))
             .unwrap();
-        assert_eq!(removed.equality, new_constraint.equality);
-        assert_eq!(removed.stage.function, new_constraint.stage.function);
+        assert_eq!(inactive.equality, new_constraint.equality);
+        assert_eq!(inactive.stage.function, new_constraint.stage.function);
     }
 
     #[test]
@@ -1125,11 +1106,11 @@ mod tests {
 
         // No constraints were replaced since none existed before
         assert!(replaced.is_empty());
-        assert_eq!(instance.constraints().len(), 3);
+        assert_eq!(instance.active_constraints().len(), 3);
 
         // Verify constraints were inserted correctly
         for (id, constraint) in &constraints {
-            assert_eq!(instance.constraints().get(id), Some(constraint));
+            assert_eq!(instance.active_constraints().get(id), Some(constraint));
         }
     }
 
@@ -1171,10 +1152,10 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(
             result.unwrap_err().to_string(),
-            "Undefined variable ID is used: VariableID(999)"
+            "Undefined variable IDs are used: {VariableID(999)}"
         );
         // Ensure no constraints were added (atomic operation)
-        assert_eq!(instance.constraints().len(), 0);
+        assert_eq!(instance.active_constraints().len(), 0);
     }
 
     #[test]
@@ -1218,12 +1199,12 @@ mod tests {
         // Should have replaced constraint 1
         assert_eq!(replaced.len(), 1);
         assert!(replaced.contains_key(&ConstraintID::from(1)));
-        assert_eq!(instance.constraints().len(), 3);
+        assert_eq!(instance.active_constraints().len(), 3);
     }
 
     #[test]
-    fn test_insert_constraints_bulk_replace_removed() {
-        // Create instance with a removed constraint
+    fn test_insert_constraints_bulk_replace_inactive() {
+        // Create instance with an inactive constraint
         let decision_variables = btreemap! {
             VariableID::from(1) => DecisionVariable::binary(),
             VariableID::from(2) => DecisionVariable::binary(),
@@ -1243,12 +1224,12 @@ mod tests {
 
         // Remove constraint 1
         instance
-            .relax_constraint(ConstraintID::from(1), "test".to_string(), [])
+            .deactivate_constraint(ConstraintID::from(1), "test".to_string(), [], false)
             .unwrap();
-        assert_eq!(instance.constraints().len(), 0);
-        assert_eq!(instance.removed_constraints().len(), 1);
+        assert_eq!(instance.active_constraints().len(), 0);
+        assert_eq!(instance.inactive_constraints().len(), 1);
 
-        // Replace the removed constraint
+        // Replace the inactive constraint
         let new_constraints = vec![(
             ConstraintID::from(1),
             Constraint::equal_to_zero((linear!(2) + coeff!(10.0)).into()),
@@ -1256,11 +1237,11 @@ mod tests {
 
         let replaced = instance.insert_constraints(new_constraints).unwrap();
 
-        // Should have replaced the removed constraint
+        // Should have replaced the inactive constraint
         assert_eq!(replaced.len(), 1);
         assert!(replaced.contains_key(&ConstraintID::from(1)));
-        // Constraint is still in removed_constraints (with updated content)
-        assert_eq!(instance.removed_constraints().len(), 1);
+        // Constraint is still in inactive_constraints (with updated content)
+        assert_eq!(instance.inactive_constraints().len(), 1);
     }
 
     #[test]
@@ -1303,10 +1284,10 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(
             result.unwrap_err().to_string(),
-            "Dependent variable cannot be used in objectives or constraints: VariableID(2)"
+            "Dependent variables cannot be used in objectives or constraints: {VariableID(2)}"
         );
         // Ensure no constraints were added (atomic operation)
-        assert_eq!(instance.constraints().len(), 0);
+        assert_eq!(instance.active_constraints().len(), 0);
     }
 
     #[test]
@@ -1325,7 +1306,7 @@ mod tests {
         .unwrap();
         assert_eq!(instance.next_constraint_id(), ConstraintID::from(0));
 
-        // Test considering both active and removed constraints
+        // Test considering both active and inactive constraints
         let decision_variables = btreemap! {
             VariableID::from(1) => DecisionVariable::binary(),
         };
@@ -1339,7 +1320,7 @@ mod tests {
         let mut instance =
             Instance::new(Sense::Minimize, objective, decision_variables, constraints).unwrap();
         instance
-            .relax_constraint(ConstraintID::from(15), "test".to_string(), [])
+            .deactivate_constraint(ConstraintID::from(15), "test".to_string(), [], false)
             .unwrap();
 
         // Should return 16 (max(3, 15) + 1)

@@ -1,15 +1,29 @@
+mod diagnostics;
+pub use diagnostics::OneHotViolationDiagnostics;
 mod evaluate;
 
 use crate::{
     constraint::{stage, Created, Evaluated, Stage},
     constraint_type::{
-        sample_ids_from_map, ConstraintType, EvaluatedConstraintBehavior, EvaluatedConstraintData,
-        SampledConstraintBehavior, SampledConstraintData,
+        sample_ids_from_map, ConstraintType, EvaluatedConstraintBehavior, EvaluatedConstraintView,
+        SampledConstraintBehavior, SampledConstraintView,
     },
     ATol, Parse, ParseError, SampleID, SampleIDSet, VariableID, VariableIDSet,
 };
 use derive_more::{Deref, From};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Shared by OneHot evaluation, propagation, wire restoration, and SampleSet
+/// validation (including rows with no samples). The restriction belongs to
+/// OneHot's discrete interpretation, not to the general ATol scalar.
+pub(crate) fn validate_atol(atol: ATol) -> crate::Result<()> {
+    crate::ensure!(
+        atol < 0.5,
+        "OneHot evaluation and propagation require atol < 0.5: got {}",
+        atol.into_inner()
+    );
+    Ok(())
+}
 
 /// Validation failures for one-hot constraints.
 #[non_exhaustive]
@@ -22,7 +36,7 @@ pub enum OneHotConstraintError {
 
 /// Family-specific ID for one-hot constraints.
 /// Its numeric value is unique across every constraint family in an instance,
-/// including removed constraints.
+/// including inactive constraints.
 #[derive(
     Clone,
     Copy,
@@ -69,6 +83,10 @@ impl From<OneHotConstraintID> for u64 {
 /// This is a structural constraint — no explicit function or equality is stored.
 /// The implicit constraint is `sum(x_i) = 1` where all `x_i` are binary.
 ///
+/// Evaluation and propagation require `0 < atol < 0.5`, so the tolerated
+/// neighborhoods of zero and one do not overlap. This also applies when
+/// restoring evaluated or sampled OneHot rows from stored result values.
+///
 /// The constraint's [`OneHotConstraintID`] is not stored in this struct — it is held
 /// by the enclosing collection. Modeling labels and provenance live on the
 /// enclosing collection's [`ConstraintContextStore`](crate::ConstraintContextStore).
@@ -93,7 +111,7 @@ pub struct OneHotCreatedData;
 ///
 /// `violation` must be nonnegative and not NaN. Feasibility is derived from
 /// `violation` and the query tolerance. Evaluation computes these values; Solution validates
-/// the metric and active-variable diagnostic against its decision-variable values.
+/// the metric and selected-variable diagnostic against its decision-variable values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OneHotEvaluatedData {
     /// Tolerance used to determine the retained activation diagnostic.
@@ -101,13 +119,13 @@ pub struct OneHotEvaluatedData {
     pub activation_atol: ATol,
     pub violation: f64,
     /// Selected variable at `activation_atol`; None if infeasible at that tolerance.
-    pub active_variable: Option<VariableID>,
+    pub selected_variable: Option<VariableID>,
     pub used_decision_variable_ids: VariableIDSet,
 }
 
 /// Data carried by a one-hot constraint in the Sampled stage.
 ///
-/// Each violation is nonnegative and not NaN. The violation and active-variable
+/// Each violation is nonnegative and not NaN. The violation and selected-variable
 /// maps must have the same sample IDs. Evaluation constructs this data and
 /// SampleSet validates the metrics and diagnostics against its sampled variables.
 #[derive(Debug, Clone, PartialEq)]
@@ -117,7 +135,7 @@ pub struct OneHotSampledData {
     pub activation_atol: ATol,
     pub violations: crate::Sampled<f64>,
     /// Selected variable at `activation_atol`; None if infeasible at that tolerance.
-    pub active_variable: BTreeMap<SampleID, Option<VariableID>>,
+    pub selected_variable: BTreeMap<SampleID, Option<VariableID>>,
     pub used_decision_variable_ids: VariableIDSet,
 }
 
@@ -140,9 +158,9 @@ impl Stage<OneHotConstraint<stage::Sampled>> for stage::Sampled {
 pub type EvaluatedOneHotConstraint = OneHotConstraint<Evaluated>;
 pub type SampledOneHotConstraint = OneHotConstraint<stage::Sampled>;
 
-// ===== EvaluatedConstraintBehavior / SampledConstraintBehavior =====
+// ===== EvaluatedConstraintView / SampledConstraintView =====
 
-impl EvaluatedConstraintData for EvaluatedOneHotConstraint {
+impl EvaluatedConstraintView for EvaluatedOneHotConstraint {
     type ID = OneHotConstraintID;
     fn violation(&self) -> f64 {
         self.stage.violation
@@ -153,10 +171,9 @@ impl EvaluatedConstraintData for EvaluatedOneHotConstraint {
     }
 }
 
-impl SampledConstraintData for SampledOneHotConstraint {
+impl SampledConstraintView for SampledOneHotConstraint {
     type ID = OneHotConstraintID;
     type Evaluated = EvaluatedOneHotConstraint;
-
     fn violation_for(&self, sample_id: SampleID) -> Option<f64> {
         self.stage.violations.get(sample_id).copied()
     }
@@ -165,9 +182,9 @@ impl SampledConstraintData for SampledOneHotConstraint {
         if !self.stage.violations.has_same_ids(expected) {
             return Err(self.stage.violations.ids());
         }
-        let active_variable_ids = sample_ids_from_map(&self.stage.active_variable);
-        if &active_variable_ids != expected {
-            return Err(active_variable_ids);
+        let selected_variable_ids = sample_ids_from_map(&self.stage.selected_variable);
+        if &selected_variable_ids != expected {
+            return Err(selected_variable_ids);
         }
         Ok(())
     }
@@ -178,14 +195,14 @@ impl SampledConstraintData for SampledOneHotConstraint {
 
     fn get(&self, sample_id: SampleID) -> Option<Self::Evaluated> {
         let violation = *self.stage.violations.get(sample_id)?;
-        let active_variable = *self.stage.active_variable.get(&sample_id)?;
+        let selected_variable = *self.stage.selected_variable.get(&sample_id)?;
 
         Some(OneHotConstraint {
             variables: self.variables.clone(),
             stage: OneHotEvaluatedData {
                 activation_atol: self.stage.activation_atol,
                 violation,
-                active_variable,
+                selected_variable,
                 used_decision_variable_ids: self.stage.used_decision_variable_ids.clone(),
             },
         })
@@ -195,7 +212,9 @@ impl SampledConstraintData for SampledOneHotConstraint {
 // ===== ConstraintType =====
 
 impl ConstraintType for OneHotConstraint {
+    const KIND: crate::ConstraintKind = crate::ConstraintKind::OneHot;
     type ID = OneHotConstraintID;
+    type ViolationDiagnostics = crate::OneHotViolationDiagnostics;
     type Created = OneHotConstraint;
     type Evaluated = EvaluatedOneHotConstraint;
     type Sampled = SampledOneHotConstraint;
@@ -258,7 +277,7 @@ impl EvaluatedOneHotConstraint {
                 .map(|id| id.into_inner())
                 .collect(),
             feasible,
-            active_variable: constraint.stage.active_variable.map(|id| id.into_inner()),
+            selected_variable: constraint.stage.selected_variable.map(|id| id.into_inner()),
             used_decision_variable_ids: constraint
                 .stage
                 .used_decision_variable_ids
@@ -277,6 +296,7 @@ impl crate::v2::EvaluatedOneHotConstraint {
         value_of: impl FnMut(VariableID) -> Option<f64>,
         atol: ATol,
     ) -> Result<EvaluatedOneHotConstraint, ParseError> {
+        validate_atol(atol).map_err(ParseError::new)?;
         let message = "ommx.v2.EvaluatedOneHotConstraint";
         let variables =
             crate::v2_io::variable_id_set_from_v2(self.variables, message, "variables")?;
@@ -284,18 +304,18 @@ impl crate::v2::EvaluatedOneHotConstraint {
             return Err(ParseError::new(OneHotConstraintError::EmptyVariables)
                 .context(message, "variables"));
         }
-        let active_variable = self.active_variable.map(VariableID::from);
-        if active_variable.is_some_and(|id| !variables.contains(&id)) {
+        let selected_variable = self.selected_variable.map(VariableID::from);
+        if selected_variable.is_some_and(|id| !variables.contains(&id)) {
             return Err(ParseError::new(crate::error!(
-                "One-hot active_variable must be a member of variables"
+                "One-hot selected_variable must be a member of variables"
             ))
-            .context(message, "active_variable"));
+            .context(message, "selected_variable"));
         }
-        if self.feasible != active_variable.is_some() {
+        if self.feasible != selected_variable.is_some() {
             return Err(ParseError::new(crate::error!(
-                "One-hot feasible must be true exactly when active_variable is set"
+                "One-hot feasible must be true exactly when selected_variable is set"
             ))
-            .context(message, "active_variable"));
+            .context(message, "selected_variable"));
         }
         let constraint = OneHotConstraint::new(variables)
             .map_err(|error| ParseError::new(error).context(message, "variables"))?;
@@ -308,7 +328,7 @@ impl crate::v2::EvaluatedOneHotConstraint {
             stage: OneHotEvaluatedData {
                 activation_atol: atol,
                 violation,
-                active_variable,
+                selected_variable,
                 used_decision_variable_ids: crate::v2_io::variable_id_set_from_v2(
                     self.used_decision_variable_ids,
                     message,
@@ -343,14 +363,14 @@ impl SampledOneHotConstraint {
                 .map(|id| id.into_inner())
                 .collect(),
             feasible,
-            active_variable: constraint
+            selected_variable: constraint
                 .stage
-                .active_variable
+                .selected_variable
                 .into_iter()
                 .map(|(id, variable_id)| {
                     (
                         id.into_inner(),
-                        crate::v2::SampledActiveVariable {
+                        crate::v2::SampledSelectedVariable {
                             variable_id: variable_id.map(|id| id.into_inner()),
                         },
                     )
@@ -375,37 +395,38 @@ impl crate::v2::SampledOneHotConstraint {
         atol: ATol,
     ) -> Result<SampledOneHotConstraint, ParseError> {
         let message = "ommx.v2.SampledOneHotConstraint";
+        validate_atol(atol).map_err(ParseError::new)?;
         let variables =
             crate::v2_io::variable_id_set_from_v2(self.variables, message, "variables")?;
         if variables.is_empty() {
             return Err(ParseError::new(OneHotConstraintError::EmptyVariables)
                 .context(message, "variables"));
         }
-        let active_variable =
-            crate::v2_io::sampled_active_variable_map_from_v2(self.active_variable);
-        if active_variable
+        let selected_variable =
+            crate::v2_io::sampled_selected_variable_map_from_v2(self.selected_variable);
+        if selected_variable
             .values()
             .flatten()
             .any(|id| !variables.contains(id))
         {
             return Err(ParseError::new(crate::error!(
-                "One-hot active_variable values must be members of variables"
+                "One-hot selected_variable values must be members of variables"
             ))
-            .context(message, "active_variable"));
+            .context(message, "selected_variable"));
         }
         let feasible = crate::v2_io::sample_bool_map_from_v2(self.feasible);
-        if sample_ids_from_map(&feasible) != sample_ids_from_map(&active_variable) {
+        if sample_ids_from_map(&feasible) != sample_ids_from_map(&selected_variable) {
             return Err(ParseError::new(crate::error!(
-                "feasible and active_variable sample IDs must match"
+                "feasible and selected_variable sample IDs must match"
             ))
             .context(message, "feasible"));
         }
         for id in feasible.keys() {
-            if feasible[id] != active_variable[id].is_some() {
+            if feasible[id] != selected_variable[id].is_some() {
                 return Err(ParseError::new(crate::error!(
-                    "One-hot feasible must be true exactly when active_variable is set"
+                    "One-hot feasible must be true exactly when selected_variable is set"
                 ))
-                .context(message, "active_variable"));
+                .context(message, "selected_variable"));
             }
         }
         let constraint = OneHotConstraint::new(variables)
@@ -430,7 +451,7 @@ impl crate::v2::SampledOneHotConstraint {
             stage: OneHotSampledData {
                 activation_atol: atol,
                 violations,
-                active_variable,
+                selected_variable,
                 used_decision_variable_ids: crate::v2_io::variable_id_set_from_v2(
                     self.used_decision_variable_ids,
                     message,
@@ -456,15 +477,35 @@ impl std::fmt::Display for OneHotConstraint<Created> {
     }
 }
 
+/// Select a member to set to one in a closest OneHot assignment.
+/// Shared with result diagnostics so evaluation and repair use the same tie rule.
+/// Callers supply finite values; numerically equal values, including signed zeros,
+/// are resolved by the largest variable ID.
+fn select_one_hot_member(
+    values: impl IntoIterator<Item = (VariableID, f64)>,
+) -> Option<VariableID> {
+    values
+        .into_iter()
+        .max_by(|(id_a, a), (id_b, b)| {
+            if a == b {
+                id_a.cmp(id_b)
+            } else {
+                a.total_cmp(b)
+            }
+        })
+        .map(|(id, _)| id)
+}
+
 impl<S: Stage<Self>> OneHotConstraint<S> {
     /// Evaluate structural member values supplied by a state or a validated host.
-    /// The constraint owns both its metric and the active-variable diagnostic;
+    /// The constraint owns both its metric and the selected-variable diagnostic;
     /// Solution and SampleSet use this same operation when validating restored rows.
     pub(crate) fn evaluate_members(
         &self,
         mut value_of: impl FnMut(VariableID) -> Option<f64>,
         atol: ATol,
     ) -> crate::Result<(f64, Option<VariableID>)> {
+        validate_atol(atol)?;
         let mut values = Vec::with_capacity(self.variables.len());
         for &id in &self.variables {
             let value = value_of(id).ok_or_else(|| {
@@ -476,13 +517,10 @@ impl<S: Stage<Self>> OneHotConstraint<S> {
             );
             values.push((id, value));
         }
-        let &(selected, _selected_value) = values
-            .iter()
-            .max_by(|(_, a), (_, b)| a.total_cmp(b))
-            .ok_or_else(|| {
-                crate::error!("one-hot constraints must contain at least one variable")
-            })?;
-        // Sum nonnegative terms directly: sum-minus-maximum can erase small violations.
+        let selected = select_one_hot_member(values.iter().copied()).ok_or_else(|| {
+            crate::error!("one-hot constraints must contain at least one variable")
+        })?;
+        // Largest absolute adjustment for the repair that minimizes this maximum.
         let violation = values
             .iter()
             .map(|&(id, value)| {
@@ -492,20 +530,25 @@ impl<S: Stage<Self>> OneHotConstraint<S> {
                     value.abs()
                 }
             })
-            .fold(0.0, |total, value| total + value);
-        let active_variable = if crate::constraint_type::violation_is_feasible(violation, atol) {
+            .fold(0.0, f64::max);
+        let selected_variable = if crate::constraint_type::violation_is_feasible(violation, atol) {
             Some(selected)
         } else {
             None
         };
-        Ok((violation, active_variable))
+        Ok((violation, selected_variable))
     }
 }
 
 impl EvaluatedOneHotConstraint {
-    /// Minimum sum of absolute member changes needed to satisfy this constraint.
+    /// Largest variable adjustment needed to satisfy this constraint.
+    ///
+    /// Choose the repair that makes this largest absolute adjustment as small as
+    /// possible. For `(0.9, 0.2, 0)`, repairing to `(1, 0, 0)` requires adjustments
+    /// `(0.1, 0.2, 0)`, giving violation `0.2`. Mathematically, this is the L∞
+    /// distance to a one-hot assignment; variable bounds and kinds are checked separately.
     pub fn violation(&self) -> f64 {
-        EvaluatedConstraintData::violation(self)
+        EvaluatedConstraintView::violation(self)
     }
 }
 
@@ -579,11 +622,11 @@ mod tests {
     }
 
     #[test]
-    fn parse_v2_evaluated_invalid_active_variable_is_an_ordinary_error() {
+    fn parse_v2_evaluated_invalid_selected_variable_is_an_ordinary_error() {
         let proto = crate::v2::EvaluatedOneHotConstraint {
             variables: vec![1],
             feasible: true,
-            active_variable: Some(2),
+            selected_variable: Some(2),
             used_decision_variable_ids: vec![],
         };
 
@@ -595,7 +638,7 @@ mod tests {
         assert!(!error_chain_contains::<OneHotConstraintError>(&err));
         assert!(err
             .to_string()
-            .contains("active_variable must be a member of variables"));
+            .contains("selected_variable must be a member of variables"));
     }
 
     #[test]
@@ -607,12 +650,5 @@ mod tests {
         assert!(s.contains("x1"));
         assert!(s.contains("x2"));
         assert!(s.contains("x3"));
-    }
-
-    #[test]
-    fn test_constraint_type_impl() {
-        let vars: BTreeSet<_> = [1, 2].into_iter().map(VariableID::from).collect();
-        let c = OneHotConstraint::new(vars).unwrap();
-        let _: <OneHotConstraint as ConstraintType>::Created = c;
     }
 }

@@ -1,10 +1,13 @@
 mod evaluate;
 
+mod diagnostics;
+pub use diagnostics::Sos1ViolationDiagnostics;
+
 use crate::{
     constraint::{stage, Created, Evaluated, Stage},
     constraint_type::{
-        sample_ids_from_map, ConstraintType, EvaluatedConstraintBehavior, EvaluatedConstraintData,
-        SampledConstraintBehavior, SampledConstraintData,
+        sample_ids_from_map, ConstraintType, EvaluatedConstraintBehavior, EvaluatedConstraintView,
+        SampledConstraintBehavior, SampledConstraintView,
     },
     ATol, Parse, ParseError, SampleID, SampleIDSet, VariableID, VariableIDSet,
 };
@@ -22,7 +25,7 @@ pub enum Sos1ConstraintError {
 
 /// Family-specific ID for SOS1 constraints.
 /// Its numeric value is unique across every constraint family in an instance,
-/// including removed constraints.
+/// including inactive constraints.
 #[derive(
     Clone,
     Copy,
@@ -93,7 +96,7 @@ pub struct Sos1CreatedData;
 ///
 /// `violation` must be nonnegative and not NaN. Feasibility is derived from
 /// `violation` and the query tolerance. Evaluation computes these values; Solution validates
-/// the metric and active-variable diagnostic against its decision-variable values.
+/// the metric and selected-variable diagnostic against its decision-variable values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sos1EvaluatedData {
     /// Tolerance used to determine the retained activation diagnostic.
@@ -102,13 +105,13 @@ pub struct Sos1EvaluatedData {
     pub violation: f64,
     /// Retained member at `activation_atol`; None when infeasible at that
     /// tolerance or all members are approximately zero under it.
-    pub active_variable: Option<VariableID>,
+    pub selected_variable: Option<VariableID>,
     pub used_decision_variable_ids: VariableIDSet,
 }
 
 /// Data carried by a SOS1 constraint in the Sampled stage.
 ///
-/// Each violation is nonnegative and not NaN. The violation and active-variable
+/// Each violation is nonnegative and not NaN. The violation and selected-variable
 /// maps must have the same sample IDs. Evaluation constructs this data and
 /// SampleSet validates the metrics and diagnostics against its sampled variables.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,7 +121,7 @@ pub struct Sos1SampledData {
     pub activation_atol: ATol,
     pub violations: crate::Sampled<f64>,
     /// Retained member for each sample, with the same meaning as the evaluated stage.
-    pub active_variable: BTreeMap<SampleID, Option<VariableID>>,
+    pub selected_variable: BTreeMap<SampleID, Option<VariableID>>,
     pub used_decision_variable_ids: VariableIDSet,
 }
 
@@ -141,9 +144,9 @@ impl Stage<Sos1Constraint<stage::Sampled>> for stage::Sampled {
 pub type EvaluatedSos1Constraint = Sos1Constraint<Evaluated>;
 pub type SampledSos1Constraint = Sos1Constraint<stage::Sampled>;
 
-// ===== EvaluatedConstraintBehavior / SampledConstraintBehavior =====
+// ===== EvaluatedConstraintView / SampledConstraintView =====
 
-impl EvaluatedConstraintData for EvaluatedSos1Constraint {
+impl EvaluatedConstraintView for EvaluatedSos1Constraint {
     type ID = Sos1ConstraintID;
     fn violation(&self) -> f64 {
         self.stage.violation
@@ -154,10 +157,9 @@ impl EvaluatedConstraintData for EvaluatedSos1Constraint {
     }
 }
 
-impl SampledConstraintData for SampledSos1Constraint {
+impl SampledConstraintView for SampledSos1Constraint {
     type ID = Sos1ConstraintID;
     type Evaluated = EvaluatedSos1Constraint;
-
     fn violation_for(&self, sample_id: SampleID) -> Option<f64> {
         self.stage.violations.get(sample_id).copied()
     }
@@ -166,9 +168,9 @@ impl SampledConstraintData for SampledSos1Constraint {
         if !self.stage.violations.has_same_ids(expected) {
             return Err(self.stage.violations.ids());
         }
-        let active_variable_ids = sample_ids_from_map(&self.stage.active_variable);
-        if &active_variable_ids != expected {
-            return Err(active_variable_ids);
+        let selected_variable_ids = sample_ids_from_map(&self.stage.selected_variable);
+        if &selected_variable_ids != expected {
+            return Err(selected_variable_ids);
         }
         Ok(())
     }
@@ -179,14 +181,14 @@ impl SampledConstraintData for SampledSos1Constraint {
 
     fn get(&self, sample_id: SampleID) -> Option<Self::Evaluated> {
         let violation = *self.stage.violations.get(sample_id)?;
-        let active_variable = *self.stage.active_variable.get(&sample_id)?;
+        let selected_variable = *self.stage.selected_variable.get(&sample_id)?;
 
         Some(Sos1Constraint {
             variables: self.variables.clone(),
             stage: Sos1EvaluatedData {
                 activation_atol: self.stage.activation_atol,
                 violation,
-                active_variable,
+                selected_variable,
                 used_decision_variable_ids: self.stage.used_decision_variable_ids.clone(),
             },
         })
@@ -196,7 +198,9 @@ impl SampledConstraintData for SampledSos1Constraint {
 // ===== ConstraintType =====
 
 impl ConstraintType for Sos1Constraint {
+    const KIND: crate::ConstraintKind = crate::ConstraintKind::Sos1;
     type ID = Sos1ConstraintID;
+    type ViolationDiagnostics = Sos1ViolationDiagnostics;
     type Created = Sos1Constraint;
     type Evaluated = EvaluatedSos1Constraint;
     type Sampled = SampledSos1Constraint;
@@ -259,7 +263,7 @@ impl EvaluatedSos1Constraint {
                 .map(|id| id.into_inner())
                 .collect(),
             feasible,
-            active_variable: constraint.stage.active_variable.map(|id| id.into_inner()),
+            selected_variable: constraint.stage.selected_variable.map(|id| id.into_inner()),
             used_decision_variable_ids: constraint
                 .stage
                 .used_decision_variable_ids
@@ -286,18 +290,18 @@ impl crate::v2::EvaluatedSos1Constraint {
                 ParseError::new(Sos1ConstraintError::EmptyVariables).context(message, "variables")
             );
         }
-        let active_variable = self.active_variable.map(VariableID::from);
-        if active_variable.is_some_and(|id| !variables.contains(&id)) {
+        let selected_variable = self.selected_variable.map(VariableID::from);
+        if selected_variable.is_some_and(|id| !variables.contains(&id)) {
             return Err(ParseError::new(crate::error!(
-                "SOS1 active_variable must be a member of variables"
+                "SOS1 selected_variable must be a member of variables"
             ))
-            .context(message, "active_variable"));
+            .context(message, "selected_variable"));
         }
-        if active_variable.is_some() && !self.feasible {
+        if selected_variable.is_some() && !self.feasible {
             return Err(ParseError::new(crate::error!(
-                "SOS1 active_variable must be unset when feasible is false"
+                "SOS1 selected_variable must be unset when feasible is false"
             ))
-            .context(message, "active_variable"));
+            .context(message, "selected_variable"));
         }
         let constraint = Sos1Constraint::new(variables)
             .map_err(|error| ParseError::new(error).context(message, "variables"))?;
@@ -310,7 +314,7 @@ impl crate::v2::EvaluatedSos1Constraint {
             stage: Sos1EvaluatedData {
                 activation_atol: atol,
                 violation,
-                active_variable,
+                selected_variable,
                 used_decision_variable_ids: crate::v2_io::variable_id_set_from_v2(
                     self.used_decision_variable_ids,
                     message,
@@ -345,14 +349,14 @@ impl SampledSos1Constraint {
                 .map(|id| id.into_inner())
                 .collect(),
             feasible,
-            active_variable: constraint
+            selected_variable: constraint
                 .stage
-                .active_variable
+                .selected_variable
                 .into_iter()
                 .map(|(id, variable_id)| {
                     (
                         id.into_inner(),
-                        crate::v2::SampledActiveVariable {
+                        crate::v2::SampledSelectedVariable {
                             variable_id: variable_id.map(|id| id.into_inner()),
                         },
                     )
@@ -384,31 +388,31 @@ impl crate::v2::SampledSos1Constraint {
                 ParseError::new(Sos1ConstraintError::EmptyVariables).context(message, "variables")
             );
         }
-        let active_variable =
-            crate::v2_io::sampled_active_variable_map_from_v2(self.active_variable);
-        if active_variable
+        let selected_variable =
+            crate::v2_io::sampled_selected_variable_map_from_v2(self.selected_variable);
+        if selected_variable
             .values()
             .flatten()
             .any(|id| !variables.contains(id))
         {
             return Err(ParseError::new(crate::error!(
-                "SOS1 active_variable values must be members of variables"
+                "SOS1 selected_variable values must be members of variables"
             ))
-            .context(message, "active_variable"));
+            .context(message, "selected_variable"));
         }
         let feasible = crate::v2_io::sample_bool_map_from_v2(self.feasible);
-        if sample_ids_from_map(&feasible) != sample_ids_from_map(&active_variable) {
+        if sample_ids_from_map(&feasible) != sample_ids_from_map(&selected_variable) {
             return Err(ParseError::new(crate::error!(
-                "feasible and active_variable sample IDs must match"
+                "feasible and selected_variable sample IDs must match"
             ))
             .context(message, "feasible"));
         }
         for id in feasible.keys() {
-            if active_variable[id].is_some() && !feasible[id] {
+            if selected_variable[id].is_some() && !feasible[id] {
                 return Err(ParseError::new(crate::error!(
-                    "SOS1 active_variable must be unset when feasible is false"
+                    "SOS1 selected_variable must be unset when feasible is false"
                 ))
-                .context(message, "active_variable"));
+                .context(message, "selected_variable"));
             }
         }
         let constraint = Sos1Constraint::new(variables)
@@ -433,7 +437,7 @@ impl crate::v2::SampledSos1Constraint {
             stage: Sos1SampledData {
                 activation_atol: atol,
                 violations,
-                active_variable,
+                selected_variable,
                 used_decision_variable_ids: crate::v2_io::variable_id_set_from_v2(
                     self.used_decision_variable_ids,
                     message,
@@ -461,7 +465,7 @@ impl std::fmt::Display for Sos1Constraint<Created> {
 
 impl<S: Stage<Self>> Sos1Constraint<S> {
     /// Evaluate structural member values supplied by a state or a validated host.
-    /// The constraint owns both its metric and the active-variable diagnostic;
+    /// The constraint owns both its metric and the selected-variable diagnostic;
     /// Solution and SampleSet use this same operation when validating restored rows.
     pub(crate) fn evaluate_members(
         &self,
@@ -483,7 +487,7 @@ impl<S: Stage<Self>> Sos1Constraint<S> {
             .iter()
             .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
             .ok_or_else(|| crate::error!("SOS1 constraints must contain at least one variable"))?;
-        // Sum nonnegative terms directly: sum-minus-maximum can erase small violations.
+        // Largest absolute adjustment after retaining a largest-magnitude member.
         let violation = values
             .iter()
             .map(
@@ -495,20 +499,27 @@ impl<S: Stage<Self>> Sos1Constraint<S> {
                     }
                 },
             )
-            .fold(0.0, |total, value| total + value);
-        let active_variable = if crate::constraint_type::violation_is_feasible(violation, atol) {
+            .fold(0.0, f64::max);
+        let selected_variable = if crate::constraint_type::violation_is_feasible(violation, atol) {
             (!atol.approx_is_zero(selected_value)).then_some(selected)
         } else {
             None
         };
-        Ok((violation, active_variable))
+        Ok((violation, selected_variable))
     }
 }
 
 impl EvaluatedSos1Constraint {
-    /// Minimum sum of absolute member changes needed to satisfy this constraint.
+    /// Largest variable adjustment needed to satisfy this constraint.
+    ///
+    /// Retain one member of largest absolute value and set the others to zero.
+    /// This repair minimizes the largest absolute adjustment: it is the
+    /// second-largest absolute member value, or zero for a singleton. For
+    /// `(1, 0.00006, 0.00006)`, the violation is `0.00006`.
+    /// Mathematically, this is the L∞ distance to an SOS1 assignment;
+    /// variable bounds and kinds are checked separately.
     pub fn violation(&self) -> f64 {
-        EvaluatedConstraintData::violation(self)
+        EvaluatedConstraintView::violation(self)
     }
 }
 
@@ -582,11 +593,11 @@ mod tests {
     }
 
     #[test]
-    fn parse_v2_evaluated_rejects_infeasible_active_variable() {
+    fn parse_v2_evaluated_rejects_infeasible_selected_variable() {
         let proto = crate::v2::EvaluatedSos1Constraint {
             variables: vec![1],
             feasible: false,
-            active_variable: Some(1),
+            selected_variable: Some(1),
             used_decision_variable_ids: vec![],
         };
 
@@ -598,19 +609,19 @@ mod tests {
         assert!(!error_chain_contains::<Sos1ConstraintError>(&err));
         assert!(
             err.to_string()
-                .contains("active_variable must be unset when feasible is false"),
+                .contains("selected_variable must be unset when feasible is false"),
             "unexpected error: {err}"
         );
     }
 
     #[test]
-    fn parse_v2_sampled_rejects_infeasible_active_variable() {
+    fn parse_v2_sampled_rejects_infeasible_selected_variable() {
         let proto = crate::v2::SampledSos1Constraint {
             variables: vec![1],
             feasible: BTreeMap::from([(0, false)]),
-            active_variable: BTreeMap::from([(
+            selected_variable: BTreeMap::from([(
                 0,
-                crate::v2::SampledActiveVariable {
+                crate::v2::SampledSelectedVariable {
                     variable_id: Some(1),
                 },
             )]),
@@ -625,7 +636,7 @@ mod tests {
         assert!(!error_chain_contains::<Sos1ConstraintError>(&err));
         assert!(
             err.to_string()
-                .contains("active_variable must be unset when feasible is false"),
+                .contains("selected_variable must be unset when feasible is false"),
             "unexpected error: {err}"
         );
     }
@@ -637,12 +648,5 @@ mod tests {
         let s = format!("{}", c);
         assert!(s.contains("Sos1Constraint"));
         assert!(s.contains("x1"));
-    }
-
-    #[test]
-    fn test_constraint_type_impl() {
-        let vars: BTreeSet<_> = [1, 2].into_iter().map(VariableID::from).collect();
-        let c = Sos1Constraint::new(vars).unwrap();
-        let _: <Sos1Constraint as ConstraintType>::Created = c;
     }
 }

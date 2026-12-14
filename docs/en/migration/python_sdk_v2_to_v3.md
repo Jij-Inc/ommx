@@ -1,7 +1,7 @@
 (python-sdk-v2-to-v3-migration-guide)=
 # Migrate from Python SDK v2 to v3
 
-This guide takes code written for [OMMX 2.9.4](https://pypi.org/project/ommx/2.9.4/) to the v3 API on `main`. Keep the v2 environment and set up a separate v3 environment using the [installation guide](../getting_started/install.md). Before changing the code, save one model, a candidate, and the results your application actually uses. You will compare them in {ref}`section 6 <migration-verify>`.
+This guide takes code written for [OMMX 2.9.4](https://pypi.org/project/ommx/2.9.4/) to the 3.0.0 API. Keep the v2 environment and set up a separate v3 environment using the [installation guide](../getting_started/install.md). Before changing the code, save one model, a candidate, and the results your application actually uses. You will compare them in {ref}`section 6 <migration-verify>`.
 
 **Start by running a type checker on one of your existing scripts.** Even if you have never used one, you can use its diagnostics to fix many incompatible calls immediately. {ref}`Run Pyright for the first time <migration-first-type-check>`, then use the {ref}`old API index <migration-index>` to look up a name in its diagnostics.
 
@@ -54,20 +54,20 @@ x = model.new_binary("x")
 y = model.new_binary("y")
 model.objective = x + y
 limit = model.add_constraint(x + y <= 1, "limit")
-assert model.constraints[limit.constraint_id].name == "limit"
+assert model.active_constraints[limit.constraint_id].name == "limit"
 ```
 
 `new_integer`, `new_continuous`, `new_semi_integer`, `new_semi_continuous`, and `new_finite_domain` also allocate variable IDs. On both `Instance` and `ParametricInstance`, `add_constraint`, `add_indicator_constraint`, `add_one_hot_constraint`, and `add_sos1_constraint` allocate constraint numbers.
 
-If an external consumer requires the model itself to keep variable 0 or constraint 7, **preserve those numbers**. Keep the ID when constructing the variable. Replace v2's `constraints=[(x <= 1).set_id(7)]` with `constraints={7: x <= 1}` in {meth}`~ommx.Instance.from_components`. A detached constraint has no ID. All constraint families share one number space per model, including removed constraints. Construction and loading reject collisions.
+If an external consumer requires the model itself to keep variable 0 or constraint 7, **preserve those numbers**. Keep the ID when constructing the variable. Replace v2's `constraints=[(x <= 1).set_id(7)]` with `active_constraints={7: x <= 1}` in {meth}`~ommx.Instance.from_components`. A detached constraint has no ID. All constraint families share one number space per model, including inactive constraints. Construction and loading reject collisions.
 
 (42-constraint-accessors-on-instance--parametricinstance--solution-return-dicts)=
 (typed-constraint-ids-and-live-collections)=
 ### Find the row you intend to edit
 
-Look up a regular constraint as `model.constraints[ConstraintID(7)]`. The collection contains all families, so a bare integer cannot identify the family for lookup. In a family-specific view, `model.constraints.of_kind(ConstraintKind.Regular)[7]` also works. Iteration yields typed IDs. Use `.items()` for ID/row pairs.
+Look up a regular constraint as `model.active_constraints[ConstraintID(7)]`. The collection contains all families, so a bare integer cannot identify the family for lookup. In a family-specific view, `model.active_constraints.of_kind(ConstraintKind.Regular)[7]` also works. Iteration yields typed IDs. Use `.items()` for ID/row pairs.
 
-On a model, an active row is an attached handle. Calling `row.set_name("limit")` updates the model. Call `row.detach()` to keep an independent copy. Replace v2's `add_name` and `add_description` with `set_name` and `set_description`. Use `set_parameters` to replace the whole mapping and `add_parameters` to merge entries. Read fixed variable values from `model.fixed_decision_variables()`. The model owns that state even when a variable definition has been detached. See {class}`~ommx.ConstraintCollection` and {class}`~ommx.DecisionVariable`.
+On a model, an active row is an attached handle. Calling `row.set_name("limit")` updates the model. Call `row.detach()` to keep an independent copy. Replace v2's `add_name` and `add_description` with `set_name` and `set_description`. Use `set_parameters` to replace the whole mapping and `add_parameters` to merge entries. Read fixed variable values from `model.fixed_decision_variables()`. The model owns that state even when a variable definition has been detached. See {class}`~ommx.ActiveConstraintCollection` and {class}`~ommx.DecisionVariable`.
 
 (migration-constraint-metadata)=
 ### Check where a metadata edit lands
@@ -85,16 +85,30 @@ x = model.new_binary("x")
 live = model.add_constraint(x <= 1, "original")
 local = live.detach()
 local.set_name("display")
-assert model.constraints[live.constraint_id].name == "original"
+assert model.active_constraints[live.constraint_id].name == "original"
 live.set_name("capacity")
-assert model.constraints[live.constraint_id].name == "capacity"
+assert model.active_constraints[live.constraint_id].name == "capacity"
 ```
 
-A dictionary made with `dict(model.constraints)` still holds attached rows. Detach each active row you want to copy. On a detached constraint, a setter changes the receiver and returns a clone. To apply several edits to the same detached object, call its setters separately.
+A dictionary made with `dict(model.active_constraints)` still holds attached rows. Detach each active row you want to copy. On a detached constraint, metadata setters change and return the same Python object, so chained calls all update that object. Assigning the return value to another variable creates an alias. Use `copy.copy` or `copy.deepcopy` when you need an independent constraint.
+
+```python
+from copy import copy
+
+alias = local.set_name("display").set_description("For display")
+assert alias is local
+independent = copy(local)
+independent.set_name("independent")
+assert local.name == "display"
+```
 
 ### Replace a variable analysis query
 
-For one variable, use {meth}`~ommx.Instance.decision_variable_role`. For a report over many variables, use `decision_variables_df()` and its `state_role` and `substituted_value` columns. If your adapter only needs variables sent to the solver, use `used_decision_variables`. These queries answer different questions when fixed or dependent variables remain available for evaluating candidates.
+For one variable, use {meth}`~ommx.Instance.decision_variable_role`. For a report over many variables, use `decision_variables_df()` and its `state_role` and `substituted_value` columns. If your adapter only needs variables sent to the solver, use `active_decision_variables`. These queries answer different questions when fixed or dependent variables remain available for evaluating candidates.
+
+Replace `used_decision_variables` with `active_decision_variables` and `DecisionVariableRole.Used` with `DecisionVariableRole.Active`; the `state_role` value is now `"active"`. Adapters use the Instance's active variables and active constraints as its Active Formulation. The Instance derives the active variable set from its current objective and active constraints. Row-level `used_decision_variable_ids` and DataFrame `used_ids` still describe references within that row, including inactive rows.
+
+The Preparation selector is also named `IntegerEncodingPreparation.log_encode_all_active_integers()`, replacing `log_encode_all_used_integers()`.
 
 ### Carry over the mathematical structure
 
@@ -154,6 +168,45 @@ Declare the accepted input as `INPUT_CLASS` and implement `solve_without_prepara
 (migration-results)=
 ## 4. Evaluate candidates and read results
 
+### Pass variable assignments as mappings
+
+In v3, APIs that take one candidate accept a {class}`~ommx.State` or a
+`Mapping[int, float]` from variable IDs to values. Replace `State(pairs)` with
+`State(dict(pairs))` for a list, `zip`, or generator of pairs. If you already
+have a mapping, pass it directly, for example `instance.evaluate(entries)`.
+For multiple candidates, `Samples(dict(pairs) for pairs in candidates)` assigns
+sample IDs in iteration order.
+
+### Select constraints by role
+
+Replace `relax_constraint` / `restore_constraint` with `deactivate_constraint` / `activate_constraint`, and `RemovedConstraint` with `InactiveConstraint`. The same naming applies to indicator, OneHot, and SOS1 families. Deactivation retains the row and its reason; `skip_feasibility_check=False` is the default. A row with `skip_feasibility_check=True` is still numerically evaluated, and evaluation errors still propagate.
+
+`Instance.constraints` and `ParametricInstance.constraints` now include every role. A typed ID identifies the family, not the role: lookup returns the common `ConstraintView`, whose concrete runtime type depends on the row's current active/inactive membership. Use `active_constraints` for typed attached handles and `inactive_constraints` for inactive snapshots. `Solution.constraints` and `SampleSet.constraints` continue to contain all evaluated rows.
+
+On `Instance` and `ParametricInstance`, rename `constraint_names` to `active_constraint_names` and `extract_constraints(name)` to `extract_active_constraints(name)`. Both queries still select only active constraints, and their return types are unchanged. `Solution` and `SampleSet` keep `constraint_names` and `extract_constraints`.
+
+For `from_components`, rename `constraints=` to `active_constraints=`, and similarly use `active_indicator_constraints=`, `active_one_hot_constraints=`, and `active_sos1_constraints=`. Initial inactive rows use the corresponding `inactive_*` arguments and `Inactive*Constraint` wrappers.
+
+Each row's `role` property is a `ConstraintRole`: `EVALUATION_ONLY` uses the row for numerical evaluation, `FEASIBILITY_CHECK` additionally uses it for normal feasibility, and `ACTIVE` additionally includes it in the Active Formulation. These roles describe participation, not whether evaluation has already occurred. **Inactive** is the umbrella term for the first two roles; `inactive_constraints` contains both. An inactive row has role `FEASIBILITY_CHECK` when `skip_feasibility_check=False`, and `EVALUATION_ONLY` when it is `True`.
+
+Indicator result properties and DataFrame columns use `indicator_on` to report whether the indicator variable matches the configured `trigger_value` within the evaluation tolerance. The trigger value is 0 or 1, with a default of 1. This describes the evaluated candidate, independently of the constraint's role.
+
+OneHot and SOS1 result properties rename `active_variable` to `selected_variable`, including per-sample mappings. DataFrame columns become `selected_variable` and `selected_variable.<sample_id>`. This diagnostic describes selection at the evaluated candidate, independently of variable or constraint membership in the Active Formulation. Evaluation behavior is unchanged.
+
+The `min_role` selector for `total_violation()` and `constraints_df` is an ordered minimum, so it can include more than one role:
+
+| `min_role` | Included constraints |
+| --- | --- |
+| `ConstraintRole.ACTIVE` | Active only |
+| `ConstraintRole.FEASIBILITY_CHECK` | Active and inactive with `skip_feasibility_check=False` |
+| `ConstraintRole.EVALUATION_ONLY` | Every retained constraint |
+
+The order is `EVALUATION_ONLY < FEASIBILITY_CHECK < ACTIVE`; a query includes rows whose role is at least the minimum. It cannot include `EVALUATION_ONLY` rows while excluding `FEASIBILITY_CHECK` rows.
+
+Read `solution.feasible` and `samples.feasible` as properties. They check constraints with the `FEASIBILITY_CHECK` or `ACTIVE` role; `feasible_relaxed` checks active constraints only. SampleSet's `best_feasible` and `best_feasible_id` remain properties, while `feasible_ids()` remains a method without arguments. Feasibility and sample selection do not accept `min_role`. The default `total_violation()` uses `FEASIBILITY_CHECK`, matching the constraints checked by `feasible`; selecting `ACTIVE` matches `feasible_relaxed`. `constraints_df` defaults to `EVALUATION_ONLY`. Feasibility applies each row's tolerance and checks variable domains; do not infer it from an exact-zero test of the total.
+
+The v1 wire schema is unchanged. Export to v1 fails if any retained row has `skip_feasibility_check=True`; use v2 to preserve this state. Existing restrictions on v1 exports still apply.
+
 (migration-compare-model)=
 (constraint-violation-migration)=
 ### Does your report need the signed value or the violation?
@@ -190,11 +243,11 @@ assert result.get_constraint_value(limit.constraint_id) == -1.0
 
 {meth}`~ommx.Solution.extract_constraints` now searches all families and returns nonnegative violations keyed by subscript tuple. Duplicate subscripts for a name are ambiguous, even across families. If you relied on the sign or slack of a regular row, use `get_constraint_value` as above. For a violation by typed ID use `constraint_violation`. When reading a single evaluated row, use `row.is_feasible(atol=result.feasibility_atol)` to apply the result's tolerance. Overall feasibility also checks variable domains. A zero total constraint violation alone is insufficient.
 
-For a regular equality, the violation is the absolute residual. For an inequality it is the excess above the limit. Special constraints have family-specific metrics. `total_violation()` adds these values, including retained removed rows. Adding rows during transformation can therefore change the total. See {meth}`~ommx.Solution.total_violation` for definitions and tolerances. Update error handling for a missing required variable in `evaluate()` to catch `ValueError`. Partial assignments remain valid inputs to `partial_evaluate()`.
+For a regular equality, the violation is the absolute residual. For an inequality it is the excess above the limit. Special constraints have family-specific metrics. `total_violation()` adds these values for the constraints checked by `feasible`; pass `min_role=ConstraintRole.ACTIVE` to use the constraints checked by `feasible_relaxed`. Adding rows during transformation can therefore change the total. See {meth}`~ommx.Solution.total_violation` for definitions and tolerances. Update error handling for a missing required variable in `evaluate()` to catch `ValueError`. Partial assignments remain valid inputs to `partial_evaluate()`.
 
 ### Update tables and sample aggregation
 
-Call the `*_df` methods. In particular, replace `solution.constraints_df` with `solution.constraints_df(kind=ConstraintKind.Regular)`. Constraint indexes contain family-specific ID objects. Update joins that expected integers. For a model, `removed=True` includes both active and retained removed rows. Results already include retained removed constraints and return snapshots on lookup. The constraint metadata tables for context, parameters, provenance, and removal reasons also require `kind=`.
+Call the `*_df` methods. In particular, replace `solution.constraints_df` with `solution.constraints_df(kind=ConstraintKind.Regular)`. Constraint indexes contain family-specific ID objects. Update joins that expected integers. On models and results, `constraints_df(kind=...)` includes rows of every role by default. Pass `min_role=ConstraintRole.ACTIVE` for active rows only. Result collections return snapshots on lookup. The constraint metadata tables for context, parameters, provenance, and inactivation reasons also require `kind=`.
 
 For multiple samples, use `samples.summary` for objectives and overall feasibility, and `samples.constraints_df(kind=...)` for per-constraint results. `samples.sample_ids()` returns a set. Use `samples.sample_ids_list` when the consumer needs a list. See {class}`~ommx.Solution` and {class}`~ommx.SampleSet` for complete examples.
 
@@ -222,11 +275,19 @@ report = rows.join(owners.rename(index=id_map))
 assert report.loc[limit.constraint_id, "owner"] == "planning"
 ```
 
-Use `include=["label", "parameters"]` for a wide table with metadata. For a join with one row per key/value, use `constraint_parameters_df(kind=...)`. Transformation history is in `constraint_provenance_df(kind=...)`, with one row per provenance step. For a model, `removed=True` includes active rows as well: filter the non-null `removed_reason` values if your old report contained only removed rows.
+Use `include=["label", "parameters"]` for a wide table with metadata. For a join with one row per key/value, use `constraint_parameters_df(kind=...)`. Transformation history is in `constraint_provenance_df(kind=...)`, with one row per provenance step. The `role` column is always present. Filter out `ConstraintRole.ACTIVE` if your old report contained only removed rows. Request `include=["inactive_reason"]` to add the reason and its parameters, or use `constraint_inactive_reasons_df(kind=...)` for a long table.
 
 ### Compare feasibility near the tolerance
 
-A threshold is applied to each constraint's violation. For SOS1, leaving at most one nonzero value in `(1, 0.00006, 0.00006)` takes total absolute change `0.00012`. At a tolerance of `0.0001` the row fails, even though each of the two small values is below that threshold. When reconciling reports, use the stored evaluation tolerance and compare the same constraint family. A new query tolerance does not rerun discrete-value canonicalization. See {meth}`~ommx.Solution.total_violation`.
+A threshold is applied to each constraint's violation. For OneHot and SOS1, the violation is the **largest variable adjustment needed to satisfy the constraint**. Choose the repair that makes this largest adjustment as small as possible. For example, repairing OneHot values `(0.9, 0.2, 0)` to `(1, 0, 0)` changes the variables by `(0.1, 0.2, 0)`, so the violation is `0.2`. An all-zero OneHot candidate needs one variable changed to `1`, giving violation `1`.
+
+This replaces the earlier prerelease sum of adjustments. SOS1 values `(1, 0.00006, 0.00006)` need the two small values changed to zero; the largest adjustment is `0.00006`, so the constraint passes at `atol=0.0001`. Mathematically, this measure is the L∞ distance to a satisfying assignment. When reconciling reports, use the stored evaluation tolerance and compare the same constraint family. A new query tolerance does not rerun discrete-value canonicalization. See {meth}`~ommx.Solution.total_violation`.
+
+OneHot evaluation and propagation now require `0 < atol < 0.5` so the zero and
+one neighborhoods do not overlap. This also applies to sample evaluation and
+loading saved results containing OneHot rows. Results saved with a OneHot
+evaluation tolerance of `0.5` or greater are rejected. The general absolute
+tolerance remains unchanged.
 
 (migration-storage)=
 ## 5. Bring saved models and Artifacts forward
@@ -235,9 +296,15 @@ A threshold is applied to each constraint's violation. For SOS1, leaving at most
 
 The SDK version and the protobuf version are separate. A payload written by `Instance.to_bytes()` in **SDK 2.9.4** uses the **v1 wire format**. Read it with `Instance.from_v1_bytes(data)` in v3. The same naming applies to `ParametricInstance`, `Solution`, and `SampleSet`. For new files use `to_v2_bytes()` and the matching `from_v2_bytes()` on the owning object. To persist a variable, expression, or constraint with its context, serialize the enclosing model or result.
 
+`from_v1_bytes()` is the compatibility import for reusing data saved by older SDKs. Its policy is to recover as much existing data as possible through legacy defaults, normalization, and reconstruction of derived values, while preserving mathematical meaning. Missing source data must not be invented, and ambiguous mathematical content remains an error.
+
+Current recovery is limited to implemented rules. For example, `Solution` can restore a missing state value from a saved variable value, and `SampleSet` reconstructs omitted root feasibility maps. However, both still reject saved feasibility judgments that disagree with recomputation at the SDK default tolerance. V1 does not record the producer's tolerance. Further healing is tracked in [issue #1381](https://github.com/Jij-Inc/ommx/issues/1381); the documentation of this policy does not change parsing behavior.
+
 Version 2.9.4 already preserves annotations in root payloads. In v3, set typed metadata through properties such as `title` and use `add_user_annotation` for extension keys. Update any direct edits to the `annotations` dictionary.
 
-If a 2.x program must still consume your output, check that it supports the representation as well as the wire format. For example, 2.9.4's schema includes finite-domain variables but its SDK rejects them when loading a model. An explicit output objective cannot be written with `to_v1_bytes()`. Use the v2 wire format to preserve native special constraints and a result's feasibility tolerance.
+Use `to_v1_bytes()` when you need to send data to an older OMMX SDK, such as SDK 2.x. It is a compatibility serialization format: only data representable in v1 can be exported. V3 features such as native Indicator, OneHot, and SOS1 constraints cannot be represented, so serialization raises `RuntimeError`. This applies to `Instance`, `ParametricInstance`, `Solution`, and `SampleSet`, including constraints retained as inactive after lowering. An explicit output objective also prevents model export. Use `to_v2_bytes()` to preserve these features.
+
+Even when v1 serialization succeeds, check that the receiving SDK supports the representation. For example, 2.9.4's schema includes finite-domain variables but its SDK rejects them when loading a model. For results that can be exported, v1 recomputes feasibility at the SDK default tolerance; v2 preserves the evaluation tolerance. Reading existing v1 payloads is unchanged.
 
 If you export MPS to another tool, replace `write_mps` with {meth}`~ommx.Instance.save_mps`. Use the SDK byte format to restore model structure and metadata that MPS cannot represent.
 
@@ -308,12 +375,12 @@ The site-wide {ref}`general index <genindex>` also lists the detailed examples u
 | `Artifact.load_archive` | {meth}`Artifact.import_archive <ommx.artifact.Artifact.import_archive>` / {meth}`Artifact.inspect_archive <ommx.artifact.Artifact.inspect_archive>` | {ref}`migration-artifact-archives` |
 | `Constraint.id` / `set_id` / `next_constraint_id` | {meth}`add_constraint <ommx.Instance.add_constraint>` or, to preserve external constraint numbers, {meth}`from_components <ommx.Instance.from_components>` | {ref}`2 <migration-build>` |
 | `constraint_hints` / `OneHot` / `Sos1` | {class}`OneHotConstraint <ommx.OneHotConstraint>` / {class}`Sos1Constraint <ommx.Sos1Constraint>` | {ref}`2 <migration-build>` |
-| `constraints_df` / `removed_constraints_df` | {meth}`constraints_df(kind=...) <ommx.Instance.constraints_df>` / {meth}`constraints_df(kind=..., removed=True) <ommx.Instance.constraints_df>` | {ref}`migration-constraint-tables` |
+| `constraints_df` / `removed_constraints_df` | {meth}`constraints_df(kind=..., min_role=...) <ommx.Instance.constraints_df>`; filter `role` for inactive-only reports | {ref}`migration-constraint-tables` |
 | `decision_variable_analysis()` | {meth}`decision_variable_roles() <ommx.Instance.decision_variable_roles>` / {meth}`fixed_decision_variables() <ommx.Instance.fixed_decision_variables>` | {ref}`migration-constraint-metadata` |
 | `DecisionVariable.substituted_value` | {meth}`model.fixed_decision_variables() <ommx.Instance.fixed_decision_variables>` | {ref}`2 <migration-build>` |
 | `evaluated.feasible` / `sampled.feasible` | {meth}`evaluated.is_feasible(atol=...) <ommx.EvaluatedConstraint.is_feasible>` / {meth}`sampled.feasible(atol=...) <ommx.SampledConstraint.feasible>` | {ref}`4 <migration-results>` |
 | `extract_constraints(name)` | {meth}`extract_constraints <ommx.Solution.extract_constraints>` for violations, {meth}`get_constraint_value <ommx.Solution.get_constraint_value>` for signed regular values | {ref}`4 <migration-results>` |
-| `get_constraint_by_id` / `get_removed_constraint_by_id` | {attr}`constraints[ConstraintID(n)] <ommx.Instance.constraints>` / {attr}`removed_constraints[ConstraintID(n)] <ommx.Instance.removed_constraints>` | {ref}`2 <migration-build>` |
+| `get_constraint_by_id` / `get_removed_constraint_by_id` | {attr}`active_constraints[ConstraintID(n)] <ommx.Instance.active_constraints>` / {attr}`inactive_constraints[ConstraintID(n)] <ommx.Instance.inactive_constraints>` | {ref}`2 <migration-build>` |
 | `Linear.from_object` / `Linear.equals_to` | Arithmetic or {meth}`Linear.single_term <ommx.Linear.single_term>` / {meth}`almost_equal <ommx.Linear.almost_equal>` | {ref}`2 <migration-build>` |
 | `Linear.terms` / `Quadratic.terms` / `Polynomial.terms` | {meth}`Linear.terms() <ommx.Linear.terms>` / {meth}`Quadratic.terms() <ommx.Quadratic.terms>` / {meth}`Polynomial.terms() <ommx.Polynomial.terms>` | {ref}`2 <migration-build>` |
 | `ommx.v1` / `ommx.v1.*_pb2` | {doc}`ommx </api/index>` | {ref}`1 <migration-imports>` |
@@ -328,3 +395,23 @@ The site-wide {ref}`general index <genindex>` also lists the detailed examples u
 | `write_mps(path)` | {meth}`save_mps(path) <ommx.Instance.save_mps>` | {ref}`5 <migration-storage>` |
 
 For changes between individual v3 prereleases, see the [Python SDK 3.0 release notes](../release_note/ommx-3.0.md).
+
+## Indicator trigger values
+
+`IndicatorConstraint` and `Constraint.with_indicator` accept
+`trigger_value=0` to enforce the body when the binary controlling variable is zero.
+The default is `trigger_value=1`; values other than 0 and 1 are rejected. The
+integer property is retained in attached, inactive, evaluated, and sampled rows
+and Indicator DataFrames.
+
+`InstanceClassClause.indicator_body_polynomial_requirements` remains a map from
+`Equality` to `PolynomialRequirement`. Set
+`allowed_indicator_trigger_values={0, 1}` separately to admit both trigger
+values with the same body requirements. Its default is `{1}`; `{0}` admits only
+the zero trigger value, and an empty set rejects all Indicators. Only 0 and 1 are valid.
+An empty body map also rejects all Indicators, regardless of the trigger set.
+
+PySCIPOpt accepts both trigger values. Big-M conversion also handles both.
+The v2 wire format declares an additional required feature when any retained
+Indicator has `trigger_value=0`, so readers without that feature reject the
+payload instead of interpreting the trigger incorrectly.

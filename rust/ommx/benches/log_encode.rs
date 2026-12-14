@@ -1,15 +1,15 @@
 // Benchmark contracts for Instance::log_encode.
 //
-// Removed-constraint family
+// Inactive-constraint family
 // - Purpose: persistent scaling guardrail.
-// - Regression: atomic log encoding clones untouched removed state and becomes O(N).
+// - Regression: atomic log encoding clones untouched inactive state and becomes O(N).
 // - Origin: https://github.com/Jij-Inc/ommx/issues/1031 and
 //   https://github.com/Jij-Inc/ommx/issues/1045.
 // - Measured boundary: Rust SDK Instance::log_encode.
-// - Independent variable: removed regular constraint count N; the two decision
+// - Independent variable: inactive regular constraint count N; the two decision
 //   variables and ten-bit encoding work stay fixed.
 // - Cost model/evidence: fixed validation, encoding, and substitution plan;
-//   removed rows are not inspected, so the CodSpeed simulation same-run
+//   inactive rows are not inspected, so the CodSpeed simulation same-run
 //   cross-size exponent should be p ~= 0.
 //
 // Active-constraint family
@@ -21,19 +21,24 @@
 //   expression size, and ten-bit encoding work stay fixed.
 // - Cost model/evidence: inspect N active rows without rewriting them, so p ~= 1.
 //   This exponent is a complexity guardrail, not evidence about constant-factor
-//   whole-owner cloning; use the removed family or same-input run comparisons
+//   whole-owner cloning; use the inactive family or same-input run comparisons
 //   for that regression.
 //
-// Unrelated-named-function family
+// Named-function families
 // - Purpose: persistent fixed-input regression guardrail.
-// - Regression: routing through a generic atomic helper clones and rebuilds
-//   every unrelated named-function row.
-// - Origin: https://github.com/Jij-Inc/ommx/pull/1047.
+// - Regression: encoding scans, clones, or rewrites retained NamedFunctions.
+// - Origin: https://github.com/Jij-Inc/ommx/pull/1047 and
+//   https://github.com/Jij-Inc/ommx/issues/1365, following PR #1363.
 // - Measured boundary/input: Rust SDK Instance::log_encode with 32,000 fixed,
-//   deterministic named functions that do not reference the encoded variable.
-// - Cost model/evidence: inspect N functions for affected IDs plus fixed
-//   encoding work, without cloning their rows; compare the same URI across
-//   commits and use a profile only to diagnose a detected regression.
+//   unrelated NamedFunctions in the historical input; the separate mixed input
+//   has the same count with half referencing each of the two declared variables.
+// - Cost model/evidence: fixed encoding work, with no NamedFunction traversal.
+//   Even references to the encoded variable belong to Interpretation Context.
+//   Compare the same URI/input between PR head and baseline. 32,000 rows amplify
+//   unwanted work; the mixed input additionally catches work conditional on a
+//   reference to the encoded variable. Variable count, expression size, Active
+//   Formulation, and ten-bit work remain fixed. Setup cloning is untimed.
+//   Cross-size analysis and profiles are optional manual follow-up.
 //
 // Unrelated-dependency family
 // - Purpose: persistent fixed-input regression guardrail.
@@ -56,7 +61,7 @@ use criterion::{
 };
 use ommx::{
     linear, ATol, AcyclicAssignments, Bound, Constraint, ConstraintID, DecisionVariable, Function,
-    Instance, Kind, NamedFunction, NamedFunctionID, RemovedReason, Sense, VariableID,
+    InactiveConstraintMetadata, Instance, Kind, NamedFunction, NamedFunctionID, Sense, VariableID,
 };
 use std::collections::BTreeMap;
 
@@ -66,9 +71,9 @@ use std::collections::BTreeMap;
 const INTEGER_BOUND_WIDTH: f64 = 1023.0; // 10 log-encoding bits
 
 /// An instance with a single integer decision variable (id 0) to log-encode,
-/// plus `num_removed` unrelated removed regular constraints that log_encode
+/// plus `num_inactive` unrelated inactive regular constraints that log_encode
 /// must neither inspect nor rewrite.
-fn instance_with_removed_constraints(num_removed: usize) -> Instance {
+fn instance_with_inactive_constraints(num_inactive: usize) -> Instance {
     let decision_variables = BTreeMap::from([
         (
             VariableID::from(0),
@@ -82,17 +87,18 @@ fn instance_with_removed_constraints(num_removed: usize) -> Instance {
         (VariableID::from(1), DecisionVariable::continuous()),
     ]);
 
-    let removed_reason = RemovedReason {
-        reason: "ommx.bench.log_encode.removed_regular_constraints".to_string(),
+    let inactive_metadata = InactiveConstraintMetadata {
+        skip_feasibility_check: false,
+        reason: "ommx.bench.log_encode.inactive_regular_constraints".to_string(),
         parameters: Default::default(),
     };
-    let removed_constraints = (1..=num_removed as u64)
+    let inactive_constraints = (1..=num_inactive as u64)
         .map(|id| {
             (
                 ConstraintID::from(id),
                 (
                     Constraint::equal_to_zero(Function::from(linear!(1))),
-                    removed_reason.clone(),
+                    inactive_metadata.clone(),
                 ),
             )
         })
@@ -102,8 +108,8 @@ fn instance_with_removed_constraints(num_removed: usize) -> Instance {
         .sense(Sense::Minimize)
         .objective(Function::Zero)
         .decision_variables(decision_variables)
-        .constraints(BTreeMap::new())
-        .removed_constraints(removed_constraints)
+        .active_constraints(BTreeMap::new())
+        .inactive_constraints(inactive_constraints)
         .build()
         .unwrap()
 }
@@ -139,12 +145,16 @@ fn instance_with_active_constraints(num_active: usize) -> Instance {
         .sense(Sense::Minimize)
         .objective(Function::Zero)
         .decision_variables(decision_variables)
-        .constraints(constraints)
+        .active_constraints(constraints)
         .build()
         .unwrap()
 }
 
 fn instance_with_unrelated_named_functions(num_named_functions: usize) -> Instance {
+    instance_with_named_functions(num_named_functions, false)
+}
+
+fn instance_with_named_functions(num_named_functions: usize, mixed: bool) -> Instance {
     let decision_variables = BTreeMap::from([
         (
             VariableID::from(0),
@@ -162,7 +172,7 @@ fn instance_with_unrelated_named_functions(num_named_functions: usize) -> Instan
             (
                 NamedFunctionID::from(id),
                 NamedFunction {
-                    function: Function::from(linear!(1)),
+                    function: Function::from(linear!(if mixed { id % 2 } else { 1 })),
                 },
             )
         })
@@ -172,7 +182,7 @@ fn instance_with_unrelated_named_functions(num_named_functions: usize) -> Instan
         .sense(Sense::Minimize)
         .objective(Function::Zero)
         .decision_variables(decision_variables)
-        .constraints(BTreeMap::new())
+        .active_constraints(BTreeMap::new())
         .named_functions(named_functions)
         .build()
         .unwrap()
@@ -205,21 +215,21 @@ fn instance_with_unrelated_dependencies(num_dependencies: usize) -> Instance {
         .sense(Sense::Minimize)
         .objective(Function::Zero)
         .decision_variables(decision_variables)
-        .constraints(BTreeMap::new())
+        .active_constraints(BTreeMap::new())
         .decision_variable_dependency(dependencies)
         .build()
         .unwrap()
 }
 
-fn log_encode_removed_constraints(c: &mut Criterion) {
+fn log_encode_inactive_constraints(c: &mut Criterion) {
     let plot_config = PlotConfiguration::default().summary_scale(AxisScale::Logarithmic);
-    let mut group = c.benchmark_group("log-encode-removed-constraints");
+    let mut group = c.benchmark_group("log-encode-inactive-constraints");
     group.plot_config(plot_config);
 
-    for num_removed in [1_000, 8_000, 32_000] {
-        let instance = instance_with_removed_constraints(num_removed);
+    for num_inactive in [1_000, 8_000, 32_000] {
+        let instance = instance_with_inactive_constraints(num_inactive);
         group.bench_with_input(
-            BenchmarkId::new("log-encode-removed-constraints", num_removed.to_string()),
+            BenchmarkId::new("log-encode-inactive-constraints", num_inactive.to_string()),
             &instance,
             |b, instance| {
                 b.iter_batched_ref(
@@ -297,11 +307,34 @@ fn log_encode_unrelated_dependencies(c: &mut Criterion) {
     });
 }
 
+fn log_encode_mixed_named_functions(c: &mut Criterion) {
+    const NUM_NAMED_FUNCTIONS: usize = 32_000;
+    let mut group = c.benchmark_group("log-encode-mixed-named-functions");
+    let instance = instance_with_named_functions(NUM_NAMED_FUNCTIONS, true);
+    group.bench_with_input(
+        BenchmarkId::from_parameter(NUM_NAMED_FUNCTIONS),
+        &instance,
+        |b, instance| {
+            b.iter_batched_ref(
+                || instance.clone(),
+                |instance| {
+                    instance
+                        .log_encode([VariableID::from(0)], ATol::default())
+                        .unwrap()
+                },
+                criterion::BatchSize::LargeInput,
+            );
+        },
+    );
+    group.finish();
+}
+
 criterion_group!(
     benches,
-    log_encode_removed_constraints,
+    log_encode_inactive_constraints,
     log_encode_active_constraints,
     log_encode_unrelated_named_functions,
+    log_encode_mixed_named_functions,
     log_encode_unrelated_dependencies,
 );
 criterion_main!(benches);

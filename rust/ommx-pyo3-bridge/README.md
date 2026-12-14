@@ -9,7 +9,7 @@ The default `sender` feature provides Rust SDK v3 conversions and
 `pyo3-stub-gen` return types. A receiving Python SDK disables it:
 
 ```toml
-ommx-pyo3-bridge = { version = "=3.0.0-beta.6", default-features = false }
+ommx-pyo3-bridge = { version = "=3.0.0", default-features = false }
 ```
 
 Without `sender`, the crate depends only on PyO3: protocol IDs, receiver
@@ -152,7 +152,7 @@ fn compile_regular() -> Instance {
             (7.into(), DecisionVariable::binary()),
             (8.into(), DecisionVariable::binary()),
         ]))
-        .constraints(BTreeMap::from([(
+        .active_constraints(BTreeMap::from([(
             23.into(),
             Constraint::equal_to_zero(equality.into()),
         )]))
@@ -265,9 +265,10 @@ constructors and decoding methods are not part of the transfer contract.
 `ommx::Instance` and `ommx::ParametricInstance` export over ProtobufV1
 through their checked v1 serializers. Special constraints that cannot be
 represented in v1 cause an export error. Domain `Solution` and `SampleSet` only
-export
-over ProtobufV2: their existing v1 conversions discard special-constraint
-results, so callers choosing ProtobufV1 must explicitly construct v1 messages.
+export over ProtobufV2. Callers choosing ProtobufV1 must first use
+`ommx::v1::Solution::try_from(solution)` or
+`ommx::v1::SampleSet::try_from(sample_set)` to construct a raw v1 message;
+these conversions reject retained special constraints, including inactive rows.
 All four domain roots export over ProtobufV2.
 
 For callers that already hold complete raw `ommx::v1` roots, ProtobufV1 also

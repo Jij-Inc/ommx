@@ -1,5 +1,6 @@
 mod approx;
 mod arbitrary;
+mod constraint_type;
 mod context_store;
 mod evaluate;
 mod logical_memory;
@@ -13,16 +14,34 @@ use crate::constraint_type::sample_ids_from_map;
 use crate::logical_memory::LogicalMemoryProfile;
 use crate::SampledConstraintBehavior;
 use crate::{ATol, Function, Parse, ParseError, RawParseError, SampleID, VariableID};
-use crate::{EvaluatedConstraintBehavior, EvaluatedConstraintData};
+use crate::{EvaluatedConstraintBehavior, EvaluatedConstraintView};
 pub use arbitrary::*;
 use derive_more::{Deref, From};
 use fnv::FnvHashSet;
 pub use stage::{
-    Created, CreatedData, Evaluated, EvaluatedData, RemovedReason, Sampled as SampledStage,
-    SampledData, Stage,
+    ConstraintRole, Created, CreatedData, Evaluated, EvaluatedData, InactiveConstraintMetadata,
+    Sampled as SampledStage, SampledData, Stage,
 };
 // The sampled lifecycle marker is re-exported as `SampledStage` to avoid a
 // name collision with `crate::Sampled<T>` (the sampled-values container).
+
+/// Diagnostics for a violated regular constraint.
+///
+/// Returned by [`crate::Solution::violation_diagnostics`] and
+/// [`crate::SampleSet::violation_diagnostics`] only for violated rows.
+/// Currently contains no additional details. Fields may be added in minor releases;
+/// removing or changing existing information requires a major release.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegularViolationDiagnostics {}
+
+impl<S: crate::Stage<Self>> crate::constraint_type::DiagnosticRow for Constraint<S> {
+    type Diagnostics = RegularViolationDiagnostics;
+
+    fn diagnose(&self, _: impl FnMut(VariableID) -> f64, _: ATol) -> Self::Diagnostics {
+        RegularViolationDiagnostics {}
+    }
+}
 
 /// Constraint equality.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, LogicalMemoryProfile)]
@@ -45,7 +64,7 @@ impl Equality {
         crate::constraint_type::violation_is_feasible(self.violation(evaluated_value), atol)
     }
 
-    /// Residual metric shared by regular constraints and active indicators.
+    /// Residual metric shared by regular constraints and indicators that are ON.
     pub(crate) fn violation(self, evaluated_value: f64) -> f64 {
         if !evaluated_value.is_finite() {
             return f64::INFINITY;
@@ -105,6 +124,18 @@ impl From<ConstraintID> for u64 {
 /// It does not declare adapter support or wire reconstruction requirements.
 /// Additional families may be added; consumers must retain a rejecting fallback.
 ///
+/// # Canonical names
+///
+/// Every family has one stable lowercase kebab-case name: `regular`, `indicator`,
+/// `one-hot`, or `sos1`. New families follow the same convention: separate words
+/// with hyphens, lowercase acronyms, and keep digits attached (for example,
+/// `all-different`, `second-order-cone`, or `sos2`). These examples do not declare
+/// supported families.
+///
+/// [`Self::as_str`], [`std::fmt::Display`], and Python's `str()` use this same
+/// name for textual identifiers and user-facing messages. Rust/Python symbols
+/// and protobuf field names follow their own naming conventions.
+///
 /// The [`PartialOrd`] / [`Ord`] derives follow variant declaration order
 /// (`Regular < Indicator < OneHot < Sos1`), which is also the order in which
 /// [`ConstraintKinds`] iterates.
@@ -129,14 +160,27 @@ pub enum ConstraintKind {
 pub type ConstraintKinds = std::collections::BTreeSet<ConstraintKind>;
 
 impl ConstraintKind {
-    /// Stable family label for display and tabular column names.
+    /// The canonical lowercase kebab-case family name, also used by `Display`.
+    ///
+    /// ```
+    /// use ommx::ConstraintKind;
+    /// assert_eq!(ConstraintKind::OneHot.as_str(), "one-hot");
+    /// assert_eq!(ConstraintKind::OneHot.to_string(), "one-hot");
+    /// assert_eq!(ConstraintKind::Sos1.to_string(), "sos1");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Regular => "regular",
             Self::Indicator => "indicator",
-            Self::OneHot => "one_hot",
+            Self::OneHot => "one-hot",
             Self::Sos1 => "sos1",
         }
+    }
+}
+
+impl std::fmt::Display for ConstraintKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -254,11 +298,12 @@ impl Parse for crate::v2::ConstraintContext {
     }
 }
 
-impl From<crate::v2::RemovedReason> for RemovedReason {
-    fn from(reason: crate::v2::RemovedReason) -> Self {
+impl From<crate::v2::InactiveConstraintMetadata> for InactiveConstraintMetadata {
+    fn from(reason: crate::v2::InactiveConstraintMetadata) -> Self {
         Self {
             reason: reason.reason,
             parameters: reason.parameters.into_iter().collect(),
+            skip_feasibility_check: reason.skip_feasibility_check,
         }
     }
 }
@@ -465,7 +510,7 @@ impl EvaluatedConstraint {
     /// Zero implies feasibility. A small positive violation may also be feasible
     /// within the supplied query tolerance; the residual is not rounded to zero.
     pub fn violation(&self) -> f64 {
-        EvaluatedConstraintData::violation(self)
+        EvaluatedConstraintView::violation(self)
     }
 }
 

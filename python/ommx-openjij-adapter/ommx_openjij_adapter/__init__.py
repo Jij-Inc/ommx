@@ -1,18 +1,21 @@
+from typing import final
+
 from .adapter import OMMXOpenJijSAAdapter as _OMMXOpenJijSAAdapter
 from ._decode import decode_to_samples
 
 
+@final
 class OMMXOpenJijSAAdapter(_OMMXOpenJijSAAdapter):
     """Sample optimization candidates with OpenJij simulated annealing.
 
     Install ``ommx-openjij-adapter`` alongside a compatible OMMX SDK. The example
     below needs no other Adapter, external data, or earlier Notebook state.
     :attr:`INPUT_CLASS` describes the exact input accepted by the constructor
-    and preparation-free methods: used decision variables must be Binary, the
+    and preparation-free methods: active decision variables must be Binary, the
     objective must be a polynomial minimization, and no regular or special
     constraints may remain active. Polynomial degree is not limited to two:
     OpenJij's QUBO and Binary-HUBO paths are supported.
-    When constructing the backend input, used variable IDs must fit signed
+    When constructing the backend input, active variable IDs must fit signed
     64-bit integers and the converted interaction coefficients must be finite.
     Violations are reported as conversion errors.
 
@@ -105,7 +108,7 @@ class OMMXOpenJijSAAdapter(_OMMXOpenJijSAAdapter):
 
     **Select among the obtained feasible candidates**
 
-    :attr:`ommx.SampleSet.best_feasible` selects by the reported objective among
+    :meth:`ommx.SampleSet.best_feasible` selects by the reported objective among
     the feasible candidates actually obtained. The names and subscripts set
     while modeling identify the selected values:
 
@@ -132,8 +135,9 @@ class OMMXOpenJijSAAdapter(_OMMXOpenJijSAAdapter):
     **Follow the sampler interface across the backend call**
 
     For a small quadratic binary minimization, the exact-input constructor
-    exposes the QUBO coefficients for OpenJij. Decode its response with the
-    same adapter to evaluate each read against the encoded Instance:
+    exposes the QUBO coefficients for OpenJij. It retains the supplied
+    Instance by reference. Keep it unchanged until you finish using the
+    adapter, including when decoding OpenJij's response:
 
     >>> import openjij as oj
     >>> from ommx import Instance

@@ -46,7 +46,7 @@ OMMX (Open Mathematical prograMming eXchange) is an open ecosystem for mathemati
 ### v3 Development (current)
 
 - **Python SDK**: v3.0.0 alpha — all top-level `ommx` SDK domain classes are direct Rust re-exports via PyO3, protobuf Python dependency removed
-- **Rust SDK**: v3 Stage Pattern — constraints are generic over lifecycle stages (`Created`, `Removed`, `Evaluated`, `Sampled`)
+- **Rust SDK**: v3 Stage Pattern — constraints are generic over evaluation stages (`Created`, `Evaluated`, `Sampled`); collections own active/inactive membership and inactive metadata
 
 ### Versioning
 - Rust SDK and Python SDK versions are managed independently.
@@ -99,9 +99,14 @@ Run `task -l` to see all available commands.
 2. **Scope by Design Boundary**: Do not minimize changes for their own sake. Make the full coherent change required by the design, while still avoiding unrelated churn.
 3. **Extensible Constraint Families**: Adding a special-constraint family must be an additive API extension, not a breaking change to existing heterogeneous constraint queries. Expose extensible common types for IDs and rows instead of a closed union of all current families; keep concrete return types for family-specific lookups. Consumers must explicitly reject families they do not support. Silently skipping an unknown constraint changes the feasible region and can relax the optimization problem. Internal enums may enumerate current families, but public APIs must not promise that consumers can exhaustively enumerate every future family. Review both this extension contract and rejection paths when adding or changing constraint APIs.
 
+### Domain Terminology
+- When adding, renaming, or explaining OMMX domain concepts or public APIs, use `.agents/skills/ommx-terminology/SKILL.md`.
+- Keep formulation membership, feasibility participation, candidate diagnostics, and variable references distinct; apply the policy to the affected scope.
+
 ### Python SDK Development
 - Top-level `ommx` is the public Python API surface re-exported from `ommx._ommx_rust`.
 - Prefer top-level `ommx` imports in user-facing Python code, examples, tests, and adapters unless the change is specifically about binding internals.
+- DataFrame-returning APIs must define column names, column order, column dtypes, and index names and dtypes independently of the number or values of rows for the same API arguments. Empty results must be zero-row tables with the same schema. Define the schema explicitly rather than relying on pandas inference. Document justified exceptions, such as dynamic sample columns or metadata columns, with their purpose and schema determination rules in the API docstring; document argument-controlled schema changes such as `include` there as well. Use `.agents/skills/python-sdk-review/SKILL.md` for schema validation guidance.
 
 ### Tutorial Writing
 - Lead with the user workflow and the one fact they must remember. Avoid opening with lifecycle details, edge cases, or internal mechanics.
@@ -118,8 +123,7 @@ Run `task -l` to see all available commands.
 
 ### Documentation Reviews
 
-- When planning, writing, or reviewing Book changes that affect reader prerequisites, concept introduction order, or navigation between learning tasks, use `.agents/skills/book-reading-review/SKILL.md`.
-- For technical documentation publication concerns such as Sphinx build/render/link failures or generated API/docstring/stub consistency, use `.agents/skills/sphinx-docs-review/SKILL.md`. Select either or both by the requested work, not merely by a file being under `docs/`.
+- Use `.agents/skills/sphinx-docs-review/SKILL.md` for technical publication issues such as Sphinx build, rendering, or link failures and inconsistencies between generated API pages, docstrings, and stubs. A change under `docs/` alone does not require this skill.
 
 ### Domain Responsibility Analysis
 - At the start of every review, use `.agents/skills/domain-responsibility-review/SKILL.md`.

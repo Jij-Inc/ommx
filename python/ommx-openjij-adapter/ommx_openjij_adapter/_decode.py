@@ -29,7 +29,7 @@ def _decode_response(
             variable_id = int(variable)  # type: ignore[arg-type]
             if variable_ids is None or variable_id in variable_ids:
                 entries[variable_id] = value
-        state = State(entries=entries.items())
+        state = State(entries)
 
         # OpenJij does not issue sample IDs. Encode each occurrence as a
         # separate OMMX sample ID while sharing the decoded state.
@@ -44,7 +44,7 @@ def _decode_response(
 
 def _decode_for_instance(response: oj.Response, instance: Instance) -> SampleSet:
     """Decode and evaluate a response against the exact Adapter input."""
-    variable_ids = {variable.id for variable in instance.used_decision_variables}
+    variable_ids = {variable.id for variable in instance.active_decision_variables}
     samples = _decode_response(
         response,
         variable_ids=variable_ids,

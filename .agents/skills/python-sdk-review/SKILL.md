@@ -19,6 +19,8 @@ AutoAPI, toctrees, or rendered documentation.
      adapter-facing protocol.
    - For domain operations, use `.agents/skills/domain-responsibility-review/SKILL.md`
      first and keep the Python API aligned with the owner boundary.
+   - When choosing or changing public API names or their domain meaning, use
+     [OMMX Terminology](../ommx-terminology/SKILL.md).
    - If the operation propagates Rust SDK failures or the diff touches
      `OmmxPyResult`, `python/ommx/src/error.rs`, signal mappings, or binding-local
      `map_err`, use `.agents/skills/rust-error-handling/SKILL.md` before choosing
@@ -63,6 +65,25 @@ AutoAPI, toctrees, or rendered documentation.
      `isinstance` checks when the returned Python class matters.
    - For user-visible text/HTML/table output, prefer snapshot tests over
      piecemeal string fragments.
+
+## DataFrame Schema Validation
+
+Follow the DataFrame API contract in [AGENTS.md](../../../AGENTS.md#python-sdk-development).
+
+- Read the PyO3 docstring for the concrete column order, dtypes, and index
+  schema. Check that construction enforces them before returning, including
+  when there are no rows; a `pandas.DataFrame` annotation cannot express this
+  column schema.
+- Compare empty output with a zero-row slice of non-empty output using
+  `pandas.testing.assert_frame_equal`, and assert the documented dtypes and
+  index names explicitly. Include representative values that could change
+  pandas inference, such as large unsigned IDs or missing optional values.
+- Exercise column selection, boolean filtering where applicable, and
+  concatenation of empty/non-empty outputs in both orders and empty/empty
+  outputs. Check schema and values, not only rendered snapshots.
+- For documented dynamic columns or argument-controlled schemas, test their
+  determination and ordering rules, including empty inputs. Do not expand a
+  focused fix to every table API solely because a shared helper is involved.
 
 ## Recurring Review Checks
 

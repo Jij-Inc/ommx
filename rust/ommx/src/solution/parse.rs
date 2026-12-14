@@ -26,6 +26,16 @@ fn invalid_solution_sidecar(
     ParseError::new(signal).context(message, field)
 }
 
+// Protobuf field names belong to this root parser, independently of SDK labels.
+fn constraint_field(kind: crate::ConstraintKind) -> &'static str {
+    match kind {
+        crate::ConstraintKind::Regular => "evaluated_regular_constraints",
+        crate::ConstraintKind::Indicator => "evaluated_indicator_constraints",
+        crate::ConstraintKind::OneHot => "evaluated_one_hot_constraints",
+        crate::ConstraintKind::Sos1 => "evaluated_sos1_constraints",
+    }
+}
+
 impl Parse for crate::v1::Solution {
     type Output = Solution;
     type Context = ();
@@ -60,17 +70,17 @@ impl Parse for crate::v1::Solution {
             crate::v1::instance::Sense::Maximize => Some(crate::Sense::Maximize),
         };
 
-        // Parse evaluated constraints and extract removed reasons + context
+        // Parse evaluated constraints and extract inactive metadata + context
         let mut evaluated_constraints = std::collections::BTreeMap::default();
-        let mut removed_reasons = std::collections::BTreeMap::default();
+        let mut inactive_metadata = std::collections::BTreeMap::default();
         let mut constraint_context =
             crate::ConstraintContextStore::<crate::ConstraintID>::default();
         for ec in self.evaluated_constraints {
-            let (id, parsed_constraint, context, removed_reason): (
+            let (id, parsed_constraint, context, row_inactive_metadata): (
                 crate::ConstraintID,
                 crate::EvaluatedConstraint,
                 crate::ConstraintContext,
-                Option<crate::RemovedReason>,
+                Option<crate::InactiveConstraintMetadata>,
             ) = ec.parse_as(&(), message, "evaluated_constraints")?;
             if evaluated_constraints.contains_key(&id) {
                 return Err(ParseError::new(SolutionError::InvalidConstraintStructure {
@@ -80,8 +90,8 @@ impl Parse for crate::v1::Solution {
                 })
                 .context(message, "evaluated_constraints"));
             }
-            if let Some(reason) = removed_reason {
-                removed_reasons.insert(id, reason);
+            if let Some(reason) = row_inactive_metadata {
+                inactive_metadata.insert(id, reason);
             }
             constraint_context.insert(id, context);
             evaluated_constraints.insert(id, parsed_constraint);
@@ -183,13 +193,14 @@ impl Parse for crate::v1::Solution {
         validate_evaluated_named_function_used_ids(&decision_variables, &evaluated_named_functions)
             .map_err(|e| ParseError::new(e).context(message, "evaluated_named_functions"))?;
 
-        let evaluated_constraints = crate::constraint_type::EvaluatedCollection::with_context(
-            evaluated_constraints,
-            removed_reasons,
-            constraint_context,
-        )
-        .map_err(|e| invalid_solution_sidecar(e, message, "evaluated_constraints"))?;
-        validate_solution_regular_constraint_used_ids(&decision_variables, &evaluated_constraints)
+        let evaluated_constraints =
+            crate::constraint_collection::EvaluatedCollection::with_context(
+                evaluated_constraints,
+                inactive_metadata,
+                constraint_context,
+            )
+            .map_err(|e| invalid_solution_sidecar(e, message, "evaluated_constraints"))?;
+        validate_solution_constraint_used_ids(&decision_variables, &evaluated_constraints)
             .map_err(|e| ParseError::new(e).context(message, "evaluated_constraints"))?;
 
         let solution = Solution {
@@ -336,23 +347,16 @@ impl Parse for v2::Solution {
             &evaluated_sos1_constraints,
         )
         .map_err(|e| ParseError::new(e).context(message, "evaluated_sos1_constraints"))?;
-        validate_solution_regular_constraint_used_ids(&decision_variables, &evaluated_constraints)
-            .map_err(|e| ParseError::new(e).context(message, "evaluated_regular_constraints"))?;
-        validate_solution_indicator_constraint_used_ids(
-            &decision_variables,
-            &evaluated_indicator_constraints,
-        )
-        .map_err(|e| ParseError::new(e).context(message, "evaluated_indicator_constraints"))?;
-        validate_solution_one_hot_constraint_used_ids(
-            &decision_variables,
-            &evaluated_one_hot_constraints,
-        )
-        .map_err(|e| ParseError::new(e).context(message, "evaluated_one_hot_constraints"))?;
-        validate_solution_sos1_constraint_used_ids(
-            &decision_variables,
-            &evaluated_sos1_constraints,
-        )
-        .map_err(|e| ParseError::new(e).context(message, "evaluated_sos1_constraints"))?;
+        let collections = EvaluatedCollections {
+            evaluated_constraints: &evaluated_constraints,
+            evaluated_indicator_constraints: &evaluated_indicator_constraints,
+            evaluated_one_hot_constraints: &evaluated_one_hot_constraints,
+            evaluated_sos1_constraints: &evaluated_sos1_constraints,
+        };
+        for_each_constraint_collection!(evaluated, collections, |kind, collection| {
+            validate_solution_constraint_used_ids(&decision_variables, collection)
+                .map_err(|e| ParseError::new(e).context(message, constraint_field(kind)))?;
+        });
         validate_solution_indicator_stage_values(
             &decision_variables,
             &evaluated_indicator_constraints,
@@ -389,11 +393,10 @@ impl Parse for v2::Solution {
         let sense = parse_v2_solution_sense(self.sense, message)?;
 
         let mut ids = crate::constraint_ids::ConstraintIds::default();
-        ids.evaluated("regular", &evaluated_constraints)
-            .and_then(|()| ids.evaluated("indicator", &evaluated_indicator_constraints))
-            .and_then(|()| ids.evaluated("one-hot", &evaluated_one_hot_constraints))
-            .and_then(|()| ids.evaluated("SOS1", &evaluated_sos1_constraints))
-            .map_err(|error| ParseError::new(error).context(message, "constraints"))?;
+        for_each_constraint_collection!(evaluated, collections, |_, collection| {
+            ids.evaluated(collection)
+                .map_err(|error| ParseError::new(error).context(message, "constraints"))?;
+        });
         let solution = Solution {
             objective: self.objective,
             evaluated_constraints,
@@ -442,19 +445,26 @@ impl TryFrom<v2::Solution> for Solution {
     }
 }
 
-/// Lossy: `v1::Solution` only has a `evaluated_constraints` field for
-/// regular constraints — it has no fields for indicator / one-hot / sos1
-/// evaluated constraints, so any data the in-memory [`Solution`] holds
-/// in those collections is dropped on serialization. This is a wire-format
-/// limitation that pre-dates the label/context SoA refactor; the matching
-/// `Parse` impl above initializes those collections to
-/// `Default::default()` for symmetry. Round-trip through `to_v1_bytes` /
-/// `from_v1_bytes` preserves variable labels and regular-constraint context.
-/// Since v1 cannot store a tolerance, feasibility flags are recomputed from
-/// the retained constraints and variable values using [`ATol::default`],
-/// which the v1 parser also uses.
-impl From<Solution> for crate::v1::Solution {
-    fn from(solution: Solution) -> Self {
+/// Convert to v1 only when no native special constraints are retained.
+///
+/// Indicator, OneHot, and SOS1 results cannot be represented in v1, including
+/// inactive constraints. Skipped constraints also cannot be represented.
+/// Use `to_v2_bytes()` to preserve them. Since v1 cannot
+/// store a tolerance, feasibility is recomputed at [`ATol::default`].
+impl TryFrom<Solution> for crate::v1::Solution {
+    type Error = crate::Error;
+
+    fn try_from(solution: Solution) -> crate::Result<Self> {
+        for_each_constraint_collection!(evaluated, solution, |_, collection| {
+            crate::v1_io::validate_inactive_metadata(collection.inactive_metadata().values())?;
+        });
+        for_each_constraint_collection!(evaluated, solution, |kind, collection| {
+            if kind != crate::ConstraintKind::Regular && !collection.is_empty() {
+                let family = kind.as_str();
+                crate::bail!("{family} constraints cannot be serialized to ommx.v1 protobuf; use to_v2_bytes()");
+            }
+        });
+
         let Solution {
             objective,
             evaluated_constraints,
@@ -483,7 +493,7 @@ impl From<Solution> for crate::v1::Solution {
             crate::v1::State { entries }
         };
         let evaluated_constraints: Vec<crate::v1::EvaluatedConstraint> =
-            evaluated_constraints.into();
+            evaluated_constraints.try_into()?;
         let evaluated_named_functions: Vec<crate::v1::EvaluatedNamedFunction> =
             evaluated_named_functions.into();
         let decision_variables: Vec<crate::v1::DecisionVariable> = (&decision_variables).into();
@@ -498,7 +508,7 @@ impl From<Solution> for crate::v1::Solution {
         };
 
         #[allow(deprecated)]
-        crate::v1::Solution {
+        Ok(crate::v1::Solution {
             state: Some(state),
             objective,
             evaluated_constraints,
@@ -513,7 +523,7 @@ impl From<Solution> for crate::v1::Solution {
             format_version: crate::CURRENT_FORMAT_VERSION,
             metadata,
             annotations: crate::protobuf_extension_annotations(annotations),
-        }
+        })
     }
 }
 
@@ -543,11 +553,12 @@ mod tests {
             EvaluatedDecisionVariable::new(variable_id, DecisionVariable::binary(), 1.0).unwrap();
         let constraint = crate::indicator_constraint::EvaluatedIndicatorConstraint {
             indicator_variable: variable_id,
+            trigger_value: crate::IndicatorTriggerValue::One,
             equality: crate::Equality::EqualToZero,
             stage: crate::indicator_constraint::IndicatorEvaluatedData {
                 evaluated_value: 0.0,
                 activation_atol: crate::ATol::default(),
-                indicator_active: true,
+                indicator_on: true,
                 used_decision_variable_ids: [variable_id].into_iter().collect(),
             },
         };
@@ -577,11 +588,11 @@ mod tests {
             stage: crate::one_hot_constraint::OneHotEvaluatedData {
                 activation_atol: crate::ATol::default(),
                 violation: 0.0,
-                active_variable: Some(variable_id),
+                selected_variable: Some(variable_id),
                 used_decision_variable_ids: [variable_id].into_iter().collect(),
             },
         };
-        let collection = crate::constraint_type::EvaluatedCollection::new(
+        let collection = crate::constraint_collection::EvaluatedCollection::new(
             std::collections::BTreeMap::from([(crate::OneHotConstraintID::from(1), constraint)]),
             std::collections::BTreeMap::new(),
         )
@@ -609,11 +620,11 @@ mod tests {
             stage: crate::sos1_constraint::Sos1EvaluatedData {
                 activation_atol: crate::ATol::default(),
                 violation: 0.0,
-                active_variable: None,
+                selected_variable: None,
                 used_decision_variable_ids: [variable_id].into_iter().collect(),
             },
         };
-        let collection = crate::constraint_type::EvaluatedCollection::new(
+        let collection = crate::constraint_collection::EvaluatedCollection::new(
             std::collections::BTreeMap::from([(crate::Sos1ConstraintID::from(1), constraint)]),
             std::collections::BTreeMap::new(),
         )
@@ -661,7 +672,7 @@ mod tests {
         let constraint_id = ConstraintID::from(7);
         let mut context = crate::ConstraintContextStore::default();
         context.set_name(constraint_id, "orphan");
-        let source = crate::constraint_type::EvaluatedCollection::<Constraint>::with_context(
+        let source = crate::constraint_collection::EvaluatedCollection::<Constraint>::with_context(
             std::collections::BTreeMap::new(),
             std::collections::BTreeMap::new(),
             context,
@@ -779,7 +790,7 @@ mod tests {
 
         assert_invalid_constraint_structure(
             &error,
-            "SOS1",
+            "sos1",
             "Sos1ConstraintID(1)",
             "variable VariableID(2) is not in decision_variables",
         );
@@ -840,7 +851,7 @@ mod tests {
             .get_mut(&1)
             .unwrap();
         row.variables = vec![2];
-        row.active_variable = Some(2);
+        row.selected_variable = Some(2);
 
         let error = Solution::try_from(proto).unwrap_err();
 
@@ -933,7 +944,7 @@ mod tests {
             ("org.example.owner".to_string(), "domain".to_string()),
         ]);
 
-        let restored = Solution::from_v1_bytes(&solution.to_v1_bytes()).unwrap();
+        let restored = Solution::from_v1_bytes(&solution.to_v1_bytes().unwrap()).unwrap();
 
         assert!(!restored.annotations.contains_key(&reserved_key));
         assert_eq!(
@@ -986,7 +997,7 @@ mod tests {
         assert_eq!(parsed.sense().unwrap(), crate::Sense::Maximize);
 
         // Test round-trip conversion
-        let v1_converted: v1::Solution = parsed.into();
+        let v1_converted: v1::Solution = parsed.try_into().unwrap();
         assert_eq!(v1_converted.objective, 42.5);
         assert!(v1_converted.feasible);
         assert_eq!(v1_converted.feasible_relaxed, Some(true));
@@ -1407,7 +1418,7 @@ mod tests {
             id: 7,
             equality: v1::Equality::EqualToZero as i32,
             evaluated_value: 0.0,
-            removed_reason: Some("removed first row".to_string()),
+            removed_reason: Some("inactive first row".to_string()),
             ..Default::default()
         };
         let second = v1::EvaluatedConstraint {
@@ -1460,14 +1471,12 @@ mod tests {
     }
 
     /// Regression: `Solution::to_v1_bytes` / `from_v1_bytes` must preserve the
-    /// variable-label and regular-constraint-context stores. Indicator /
-    /// one-hot / sos1 evaluated context is dropped because `v1::Solution`
-    /// has no fields for those collections — that's a wire-format
-    /// limitation older than the SoA refactor and is out of scope here.
+    /// variable-label and regular-constraint-context stores for regular-only
+    /// results. Native special constraints are rejected by v1 export.
     #[test]
     fn test_solution_roundtrip_preserves_labels_and_context() {
         use crate::{
-            constraint::EvaluatedData, constraint_type::EvaluatedCollection, ConstraintID,
+            constraint::EvaluatedData, constraint_collection::EvaluatedCollection, ConstraintID,
             DecisionVariable, Equality, EvaluatedConstraint, EvaluatedDecisionVariable,
             NamedFunctionID, Sense, VariableID,
         };
@@ -1529,7 +1538,7 @@ mod tests {
 
         // SAFETY: the inputs above satisfy Solution invariants (one DV,
         // one evaluated constraint over that DV, one named function over
-        // that DV, value 1.0 satisfies the equality, no removed reasons).
+        // that DV, value 1.0 satisfies the equality, no inactive metadata).
         let solution = unsafe {
             Solution::builder()
                 .objective(1.0)
@@ -1543,7 +1552,7 @@ mod tests {
                 .unwrap()
         };
 
-        let bytes = solution.to_v1_bytes();
+        let bytes = solution.to_v1_bytes().unwrap();
         let recovered = Solution::from_v1_bytes(&bytes).unwrap();
 
         assert_eq!(recovered.variable_labels().name(var_id), Some("x"));
@@ -1622,7 +1631,7 @@ mod tests {
             .unwrap();
         indicator_row.evaluated_value = *atol;
         indicator_row.feasible = true;
-        indicator_row.indicator_active = true;
+        indicator_row.indicator_on = true;
         Solution::try_from(indicator).unwrap();
 
         let mut one_hot = v2_solution_with_one_hot_constraint();
@@ -1698,7 +1707,7 @@ mod tests {
     }
 
     #[test]
-    fn test_v2_solution_parse_rejects_indicator_active_mismatching_variable_value() {
+    fn test_v2_solution_parse_rejects_indicator_on_mismatching_variable_value() {
         use crate::{
             indicator_constraint::{EvaluatedIndicatorConstraint, IndicatorEvaluatedData},
             DecisionVariable, EvaluatedDecisionVariable, IndicatorConstraintID, Sense, VariableID,
@@ -1710,11 +1719,12 @@ mod tests {
             EvaluatedDecisionVariable::new(var_id, DecisionVariable::binary(), 1.0).unwrap();
         let indicator = EvaluatedIndicatorConstraint {
             indicator_variable: var_id,
+            trigger_value: crate::IndicatorTriggerValue::One,
             equality: crate::Equality::EqualToZero,
             stage: IndicatorEvaluatedData {
                 evaluated_value: 0.0,
                 activation_atol: crate::ATol::default(),
-                indicator_active: true,
+                indicator_on: true,
                 used_decision_variable_ids: [var_id].into_iter().collect(),
             },
         };
@@ -1738,12 +1748,12 @@ mod tests {
             .entries
             .get_mut(&1)
             .unwrap();
-        row.indicator_active = false;
+        row.indicator_on = false;
         row.feasible = true;
 
         let err = Solution::try_from(proto).unwrap_err();
         assert!(
-            err.to_string().contains("indicator_active=false")
+            err.to_string().contains("indicator_on=false")
                 && err
                     .to_string()
                     .contains("does not match indicator variable"),
@@ -1752,7 +1762,7 @@ mod tests {
     }
 
     #[test]
-    fn test_v2_solution_parse_rejects_inactive_infeasible_indicator() {
+    fn test_v2_solution_parse_rejects_infeasible_indicator_off() {
         use crate::{
             indicator_constraint::{EvaluatedIndicatorConstraint, IndicatorEvaluatedData},
             DecisionVariable, EvaluatedDecisionVariable, IndicatorConstraintID, Sense, VariableID,
@@ -1764,11 +1774,12 @@ mod tests {
             EvaluatedDecisionVariable::new(var_id, DecisionVariable::binary(), 0.0).unwrap();
         let indicator = EvaluatedIndicatorConstraint {
             indicator_variable: var_id,
+            trigger_value: crate::IndicatorTriggerValue::One,
             equality: crate::Equality::EqualToZero,
             stage: IndicatorEvaluatedData {
                 evaluated_value: 1.0,
                 activation_atol: crate::ATol::default(),
-                indicator_active: false,
+                indicator_on: false,
                 used_decision_variable_ids: [var_id].into_iter().collect(),
             },
         };
@@ -1792,7 +1803,7 @@ mod tests {
             .entries
             .get_mut(&1)
             .unwrap();
-        row.indicator_active = false;
+        row.indicator_on = false;
         row.feasible = false;
 
         let err = Solution::try_from(proto).unwrap_err();
@@ -1804,7 +1815,7 @@ mod tests {
     }
 
     #[test]
-    fn test_v2_solution_parse_rejects_one_hot_active_variable_mismatching_values() {
+    fn test_v2_solution_parse_rejects_one_hot_selected_variable_mismatching_values() {
         use crate::{
             one_hot_constraint::{EvaluatedOneHotConstraint, OneHotEvaluatedData},
             DecisionVariable, EvaluatedDecisionVariable, OneHotConstraintID, Sense, VariableID,
@@ -1819,7 +1830,7 @@ mod tests {
             stage: OneHotEvaluatedData {
                 activation_atol: crate::ATol::default(),
                 violation: 0.0,
-                active_variable: Some(var_id),
+                selected_variable: Some(var_id),
                 used_decision_variable_ids: [var_id].into_iter().collect(),
             },
         };
@@ -1827,7 +1838,7 @@ mod tests {
             .objective(0.0)
             .evaluated_constraints(BTreeMap::new())
             .evaluated_one_hot_constraints_collection(
-                crate::constraint_type::EvaluatedCollection::new(
+                crate::constraint_collection::EvaluatedCollection::new(
                     BTreeMap::from([(OneHotConstraintID::from(1), one_hot)]),
                     BTreeMap::new(),
                 )
@@ -1857,12 +1868,12 @@ mod tests {
             .entries
             .get_mut(&1)
             .unwrap();
-        row.active_variable = Some(2);
+        row.selected_variable = Some(2);
 
         let err = Solution::try_from(proto).unwrap_err();
         assert!(
             err.to_string()
-                .contains("active_variable=Some(VariableID(2))")
+                .contains("selected_variable=Some(VariableID(2))")
                 && err
                     .to_string()
                     .contains("does not match decision-variable values"),
@@ -1871,7 +1882,7 @@ mod tests {
     }
 
     #[test]
-    fn test_v2_solution_parse_rejects_feasible_one_hot_without_active_variable() {
+    fn test_v2_solution_parse_rejects_feasible_one_hot_without_selected_variable() {
         use crate::{
             one_hot_constraint::{EvaluatedOneHotConstraint, OneHotEvaluatedData},
             DecisionVariable, EvaluatedDecisionVariable, OneHotConstraintID, Sense, VariableID,
@@ -1886,7 +1897,7 @@ mod tests {
             stage: OneHotEvaluatedData {
                 activation_atol: crate::ATol::default(),
                 violation: 0.0,
-                active_variable: Some(var_id),
+                selected_variable: Some(var_id),
                 used_decision_variable_ids: [var_id].into_iter().collect(),
             },
         };
@@ -1894,7 +1905,7 @@ mod tests {
             .objective(0.0)
             .evaluated_constraints(BTreeMap::new())
             .evaluated_one_hot_constraints_collection(
-                crate::constraint_type::EvaluatedCollection::new(
+                crate::constraint_collection::EvaluatedCollection::new(
                     BTreeMap::from([(OneHotConstraintID::from(1), one_hot)]),
                     BTreeMap::new(),
                 )
@@ -1914,12 +1925,12 @@ mod tests {
             .get_mut(&1)
             .unwrap();
         row.feasible = true;
-        row.active_variable = None;
+        row.selected_variable = None;
 
         let err = Solution::try_from(proto).unwrap_err();
         assert!(
             err.to_string()
-                .contains("feasible must be true exactly when active_variable is set"),
+                .contains("feasible must be true exactly when selected_variable is set"),
             "unexpected error: {err}"
         );
     }

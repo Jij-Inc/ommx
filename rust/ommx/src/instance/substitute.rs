@@ -32,7 +32,7 @@ impl Instance {
     /// discrete canonicalization at the tolerances used for evaluation. OMMX
     /// does not verify the assertion. It cannot restore a guarantee lost by an
     /// earlier transformation and does not assert feasibility with respect to
-    /// removed constraints. Pass `false` for the ordinary conservative behavior.
+    /// inactive constraints. Pass `false` for the ordinary conservative behavior.
     /// Built-in integer encodings establish their own guarantees separately.
     ///
     /// # Errors
@@ -162,8 +162,8 @@ impl Instance {
             Some(self.objective.clone().substitute_acyclic(acyclic)?)
         };
 
-        // Removed constraints are intentionally not rewritten here; they are
-        // normalized through `restore_constraint` when reactivated.
+        // Inactive constraints are intentionally not rewritten here; they are
+        // normalized through `activate_constraint` when reactivated.
         let mut constraint_replacements = BTreeMap::new();
         for (&constraint_id, constraint) in self.constraint_collection.active() {
             if !constraint
@@ -253,7 +253,7 @@ impl Instance {
 /// # Postconditions
 ///
 /// Substitution rewrites the Active Formulation and composes reconstruction
-/// rules. Named functions, removed constraints, and an existing output objective
+/// rules. Named functions, inactive constraints, and an existing output objective
 /// retain their source expressions. If the active objective is affected and no
 /// output objective exists, its previous function and sense are retained.
 /// Evaluation reconstructs the substituted variables before evaluating these
@@ -265,10 +265,11 @@ impl Instance {
 /// discrete reconstruction. Exact integer encodings use their own contract.
 /// Use [`Instance::substitute_with_optimality_assumption`] to explicitly supply
 /// a caller-owned guarantee for this transformation.
+/// Register every target and every variable in a replacement expression as a
+/// decision variable before substitution. An unknown ID yields
+/// [`SubstitutionError::UndefinedSubstitutionVariable`].
 /// Fixed and dependent variables cannot be substitution targets. To extend
 /// a representation, substitute its remaining independent variables.
-/// All assignment targets and right-hand-side variable IDs must already belong
-/// to the instance; substitution does not declare new variables.
 ///
 /// ```
 /// use ommx::{
@@ -286,7 +287,7 @@ impl Instance {
 ///         (original, DecisionVariable::binary()),
 ///         (replacement, DecisionVariable::binary()),
 ///     ]))
-///     .constraints(BTreeMap::new())
+///     .active_constraints(BTreeMap::new())
 ///     .build()
 ///     .unwrap();
 /// assert!(instance.convert_active_objective(Sense::Minimize));
@@ -715,6 +716,41 @@ mod tests {
     }
 
     #[test]
+    fn instance_rejects_undefined_substitution_ids_atomically() {
+        let x = VariableID::from(0);
+        let y = VariableID::from(1);
+        let unknown = VariableID::from(55);
+        let mut instance = Instance::new(
+            Sense::Minimize,
+            Function::from(linear!(0) + linear!(1)),
+            BTreeMap::from([
+                (x, DecisionVariable::binary()),
+                (y, DecisionVariable::binary()),
+            ]),
+            BTreeMap::new(),
+        )
+        .unwrap();
+        let before = instance.clone();
+        for invalid in [(unknown, Function::Zero), (y, Function::from(linear!(55)))] {
+            let error =
+                crate::substitute(&mut instance, [(x, Function::Zero), invalid]).unwrap_err();
+            assert_eq!(
+                error,
+                SubstitutionError::UndefinedSubstitutionVariable { variable: unknown }
+            );
+            assert_eq!(instance, before);
+            let state = crate::v1::State::from_iter([(0, 1.0), (1, 1.0)]);
+            assert_eq!(
+                *instance
+                    .evaluate(&state, ATol::default())
+                    .unwrap()
+                    .objective(),
+                2.0
+            );
+        }
+    }
+
+    #[test]
     fn repeated_substitution_reports_the_assigned_variable() {
         let id = VariableID::from(0);
         let source = Instance::new(
@@ -773,17 +809,18 @@ mod tests {
                 (VariableID::from(3), DecisionVariable::binary()),
             ]))
             .decision_variable_dependency(crate::assign! { 1 <- linear!(0) + coeff!(1.0) })
-            .constraints(BTreeMap::from([(
+            .active_constraints(BTreeMap::from([(
                 ConstraintID::from(4),
                 Constraint::less_than_or_equal_to_zero(Function::from(linear!(0) + coeff!(-1.0))),
             )]))
-            .removed_constraints(BTreeMap::from([(
+            .inactive_constraints(BTreeMap::from([(
                 ConstraintID::from(5),
                 (
                     Constraint::less_than_or_equal_to_zero(Function::from(
                         linear!(0) + coeff!(-1.0),
                     )),
-                    crate::constraint::RemovedReason {
+                    crate::constraint::InactiveConstraintMetadata {
+                        skip_feasibility_check: false,
                         reason: "retained source".into(),
                         ..Default::default()
                     },
@@ -844,8 +881,8 @@ mod tests {
             );
             assert_eq!(encoded.constraint_context(), original.constraint_context());
             assert_eq!(
-                encoded.removed_constraints(),
-                original.removed_constraints()
+                encoded.inactive_constraints(),
+                original.inactive_constraints()
             );
             assert_eq!(
                 encoded.output_objective().unwrap().function(),
@@ -855,7 +892,7 @@ mod tests {
                 .decision_variable_dependency()
                 .get(&dependent)
                 .is_some());
-            let ids: Vec<_> = encoded.used_decision_variable_ids().into_iter().collect();
+            let ids: Vec<_> = encoded.active_decision_variable_ids().into_iter().collect();
             assert_eq!(ids.len(), 2);
             for mask in 0..4 {
                 let state = crate::v1::State::from_iter(
@@ -954,7 +991,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::from(linear!(0)))
             .decision_variables(BTreeMap::from([(id, DecisionVariable::continuous())]))
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap();
         let acyclic = crate::AcyclicAssignments::new([(id, Function::from(linear!(999)))]).unwrap();
@@ -1122,6 +1159,7 @@ mod tests {
                 VariableID::from(10),
                 Equality::LessThanOrEqualToZero,
                 Function::from(linear!(1) + coeff!(-5.0)),
+                crate::IndicatorTriggerValue::One,
             ),
         );
 
@@ -1129,8 +1167,8 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(objective)
             .decision_variables(decision_variables)
-            .constraints(BTreeMap::new())
-            .indicator_constraints(indicator_constraints)
+            .active_constraints(BTreeMap::new())
+            .active_indicator_constraints(indicator_constraints)
             .build()
             .unwrap();
 
@@ -1144,7 +1182,7 @@ mod tests {
         let result = instance.substitute_acyclic(&assignments).unwrap();
 
         // Indicator constraint should still exist with substituted function
-        assert_eq!(result.indicator_constraints().len(), 1);
+        assert_eq!(result.active_indicator_constraints().len(), 1);
     }
 
     #[test]
@@ -1163,6 +1201,7 @@ mod tests {
                 VariableID::from(10),
                 Equality::LessThanOrEqualToZero,
                 Function::from(linear!(1) + coeff!(-5.0)),
+                crate::IndicatorTriggerValue::One,
             ),
         );
 
@@ -1170,8 +1209,8 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(objective)
             .decision_variables(decision_variables)
-            .constraints(BTreeMap::new())
-            .indicator_constraints(indicator_constraints)
+            .active_constraints(BTreeMap::new())
+            .active_indicator_constraints(indicator_constraints)
             .build()
             .unwrap();
 

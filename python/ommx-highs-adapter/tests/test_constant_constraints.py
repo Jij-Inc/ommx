@@ -16,7 +16,7 @@ from ommx.adapter import InfeasibleDetected, UnboundedDetected
 from ommx_highs_adapter import OMMXHighsAdapter
 
 
-@pytest.mark.parametrize("variable_mode", ["none", "unused", "active"])
+@pytest.mark.parametrize("variable_mode", ["none", "non_active", "active"])
 @pytest.mark.parametrize("magnitude", [1, 1e20, sys.float_info.max])
 @pytest.mark.parametrize(
     "equality,constant,feasible",
@@ -37,15 +37,16 @@ def test_constant_constraint_solver_lifecycle(
     instance = Instance.from_components(
         decision_variables=[] if variable_mode == "none" else [x],
         objective=x + 7 if variable_mode == "active" else 7,
-        constraints={42: Constraint(function=constant, equality=equality)},
+        active_constraints={42: Constraint(function=constant, equality=equality)},
         sense=Sense.Minimize,
     )
     before = instance.to_v2_bytes()
     assert OMMXHighsAdapter.check_applicability(instance).is_member
     adapter = OMMXHighsAdapter(instance)
     model = adapter.solver_input
-    assert model.getOptionValue("infinite_bound") == highspy.Highs().getOptionValue(
-        "infinite_bound"
+    assert model.getOptionValue("infinite_bound") == (
+        highspy.HighsStatus.kOk,
+        highspy.kHighsInf,
     )
     assert model.getModelStatus() == highspy.HighsModelStatus.kNotset
     assert model.getNumRow() == 1
@@ -56,6 +57,10 @@ def test_constant_constraint_solver_lifecycle(
     )
 
     assert model.run() == highspy.HighsStatus.kOk
+    assert model.getOptionValue("infinite_bound") == (
+        highspy.HighsStatus.kOk,
+        highspy.kHighsInf,
+    )
     if feasible:
         assert model.getModelStatus() == highspy.HighsModelStatus.kOptimal
         state = adapter.decode_to_state(model)
@@ -88,7 +93,7 @@ def test_constant_constraint_with_unbounded_objective(equality, constant):
     instance = Instance.from_components(
         decision_variables=[x],
         objective=-x,
-        constraints={42: Constraint(function=constant, equality=equality)},
+        active_constraints={42: Constraint(function=constant, equality=equality)},
         sense=Sense.Minimize,
     )
     feasible = constant == 0 if equality == Equality.EqualToZero else constant <= 0
@@ -115,7 +120,7 @@ def test_constant_constraint_uses_solver_tolerance(equality, tolerance, feasible
     instance = Instance.from_components(
         decision_variables=[],
         objective=7,
-        constraints={42: Constraint(function=1e-5, equality=equality)},
+        active_constraints={42: Constraint(function=1e-5, equality=equality)},
         sense=Sense.Minimize,
     )
     assert OMMXHighsAdapter.check_applicability(instance).is_member
@@ -131,7 +136,7 @@ def test_constant_constraint_uses_solver_tolerance(equality, tolerance, feasible
 
 def test_decode_unresolved_status_does_not_read_a_solution_or_solve():
     instance = Instance.from_components(
-        decision_variables=[], objective=0, constraints={}, sense=Sense.Minimize
+        decision_variables=[], objective=0, active_constraints={}, sense=Sense.Minimize
     )
     adapter = OMMXHighsAdapter(instance)
     model = Mock(spec=highspy.Highs)
@@ -143,12 +148,12 @@ def test_decode_unresolved_status_does_not_read_a_solution_or_solve():
     model.solve.assert_not_called()
 
 
-def test_large_constant_override_does_not_affect_other_rows():
+def test_finite_bounds_are_preserved_across_constant_and_nonconstant_rows():
     x = DecisionVariable.continuous(11, lower=0, upper=1)
     instance = Instance.from_components(
         decision_variables=[x],
         objective=x,
-        constraints={
+        active_constraints={
             1: x <= 1e30,
             2: Constraint(
                 function=-sys.float_info.max,
@@ -159,22 +164,28 @@ def test_large_constant_override_does_not_affect_other_rows():
         sense=Sense.Minimize,
     )
     model = OMMXHighsAdapter(instance).solver_input
-    # The neighboring nonconstant rows retain HiGHS's default bound handling.
+    # Every finite bound survives translation, independently of row order.
     assert list(model.getLp().row_upper_) == [
-        highspy.kHighsInf,
+        1e30,
         sys.float_info.max,
-        highspy.kHighsInf,
+        1e30,
     ]
-    assert model.getOptionValue("infinite_bound") == highspy.Highs().getOptionValue(
-        "infinite_bound"
+    assert list(model.getLp().row_lower_) == [-highspy.kHighsInf] * 3
+    assert model.getOptionValue("infinite_bound") == (
+        highspy.HighsStatus.kOk,
+        highspy.kHighsInf,
     )
+    assert model.run() == highspy.HighsStatus.kOk
+    assert model.getModelStatus() == highspy.HighsModelStatus.kOptimal
 
 
-def test_large_constant_override_is_restored_on_registration_failure(monkeypatch):
+def test_constant_registration_failure_is_propagated(monkeypatch):
     instance = Instance.from_components(
         decision_variables=[],
         objective=0,
-        constraints={42: Constraint(function=1e30, equality=Equality.EqualToZero)},
+        active_constraints={
+            42: Constraint(function=1e30, equality=Equality.EqualToZero)
+        },
         sense=Sense.Minimize,
     )
     models = []
@@ -191,6 +202,7 @@ def test_large_constant_override_is_restored_on_registration_failure(monkeypatch
     with pytest.raises(RuntimeError, match="constraint registration failed"):
         OMMXHighsAdapter(instance)
     [model] = models
-    assert model.getOptionValue("infinite_bound") == highspy.Highs().getOptionValue(
-        "infinite_bound"
+    assert model.getOptionValue("infinite_bound") == (
+        highspy.HighsStatus.kOk,
+        highspy.kHighsInf,
     )

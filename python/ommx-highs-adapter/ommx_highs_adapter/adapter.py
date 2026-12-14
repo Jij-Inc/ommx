@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict, dataclass, fields
-from typing import Any, Callable, ClassVar, Iterable, Mapping, cast
+from typing import Any, Callable, ClassVar, Iterable, Mapping, cast, final
 
 import highspy
 import numpy as np
@@ -541,6 +541,7 @@ def _dataframe(
     return dataframe
 
 
+@final
 class OMMXHighsAdapter(SolverAdapter):
     """
     OMMX Adapter for HiGHS solver.
@@ -599,7 +600,7 @@ class OMMXHighsAdapter(SolverAdapter):
     >>> assert source.active_special_constraint_kinds == {
     ...     ConstraintKind.Indicator, ConstraintKind.Sos1,
     ... }
-    >>> assert not source.removed_constraints
+    >>> assert not source.inactive_constraints
 
     All variables here are Binary with finite bounds, so the recommended
     lowering can construct the required linear rows. An arbitrary model need
@@ -648,7 +649,7 @@ class OMMXHighsAdapter(SolverAdapter):
          - Bounds
        * - ``Kind.Binary``
          - ``HighsVarType.kInteger``
-         - ``[0, 1]``
+         - ``[0, 0]``, ``[0, 1]``, or ``[1, 1]``, from the OMMX variable
        * - ``Kind.Integer``
          - ``HighsVarType.kInteger``
          - ``[var.bound.lower, var.bound.upper]``
@@ -696,9 +697,13 @@ class OMMXHighsAdapter(SolverAdapter):
     tolerances. A definite infeasible status raises ``InfeasibleDetected``;
     an unresolved infeasible-or-unbounded status raises
     ``InfeasibleOrUnboundedDetected`` during decoding.
-    When a constant-row bound reaches HiGHS's infinity threshold, the adapter
-    temporarily raises ``infinite_bound`` while adding that row and restores
-    it immediately afterward. Other rows and solver settings are unchanged.
+    The adapter sets ``infinite_bound`` to infinity before registering any
+    variables or constraints and keeps it set during solving. Finite variable
+    and constraint bounds remain finite, including values at or above
+    ``1e20``; only explicit infinities represent absent bounds. Constants are
+    not rescaled, so feasibility tolerances retain their original units.
+    Large finite bounds may still cause numerical solver failures, which
+    raise ``OMMXHighsAdapterError`` rather than an infeasibility signal.
 
     **Constraint ID Management**:
 
@@ -761,6 +766,9 @@ class OMMXHighsAdapter(SolverAdapter):
        * - ``kUnboundedOrInfeasible``
          - ``InfeasibleOrUnboundedDetected``
        * - ``kNotset``
+         - ``OMMXHighsAdapterError``
+       * - Failed ``run()`` or model load, validation, presolve, solve,
+           postsolve, or unknown status
          - ``OMMXHighsAdapterError``
 
     Limitations
@@ -828,6 +836,13 @@ class OMMXHighsAdapter(SolverAdapter):
             self.require_applicable(ommx_instance)
             self.instance = ommx_instance
             self.model = highspy.Highs()
+            # Preserve finite OMMX bounds throughout registration and solving.
+            # HiGHS also validates bounds against this option in run().
+            status = self.model.setOptionValue("infinite_bound", highspy.kHighsInf)
+            if status != highspy.HighsStatus.kOk:
+                raise OMMXHighsAdapterError(
+                    f"Failed to configure finite bound preservation: {status}"
+                )
 
             # the default is for `log_to_console` to be True, so we
             # turn it off unless user requests it
@@ -901,7 +916,7 @@ class OMMXHighsAdapter(SolverAdapter):
         >>> instance = Instance.from_components(
         ...     decision_variables=x,
         ...     objective=sum(p[i] * x[i] for i in range(6)),
-        ...     constraints={0: sum(w[i] * x[i] for i in range(6)) <= 47},
+        ...     active_constraints={0: sum(w[i] * x[i] for i in range(6)) <= 47},
         ...     sense=Sense.Maximize,
         ... )
         >>>
@@ -920,7 +935,7 @@ class OMMXHighsAdapter(SolverAdapter):
         >>> instance = Instance.from_components(
         ...     decision_variables=[x],
         ...     objective=x,
-        ...     constraints={0: x >= 4},  # Impossible: x ≤ 3 and x ≥ 4
+        ...     active_constraints={0: x >= 4},  # Impossible: x ≤ 3 and x ≥ 4
         ...     sense=Sense.Maximize,
         ... )
         >>> OMMXHighsAdapter.solve(instance)  # doctest: +IGNORE_EXCEPTION_DETAIL
@@ -942,7 +957,7 @@ class OMMXHighsAdapter(SolverAdapter):
         # >>> instance = Instance.from_components(
         # ...     decision_variables=[x],
         # ...     objective=x,
-        # ...     constraints={},
+        # ...     active_constraints={},
         # ...     sense=Sense.Maximize,
         # ... )
 
@@ -982,10 +997,15 @@ class OMMXHighsAdapter(SolverAdapter):
                 model.cbMipLogging.subscribe(diagnostics_callback)
             with _tracer.start_as_current_span("call"):
                 try:
-                    model.run()
+                    run_status = model.run()
                 finally:
                     if diagnostics_callback is not None:
                         model.cbMipLogging.unsubscribe(diagnostics_callback)
+            if run_status == highspy.HighsStatus.kError:
+                raise OMMXHighsAdapterError(
+                    f"HiGHS run failed: {run_status} "
+                    f"[model status: {model.getModelStatus()}]"
+                )
             if diagnostics is not None:
                 diagnostics.record(HighsTerminationReport.from_model(model))
             return adapter.decode(model)
@@ -1062,7 +1082,7 @@ class OMMXHighsAdapter(SolverAdapter):
         >>> instance = Instance.from_components(
         ...     decision_variables=[x],
         ...     objective=x,
-        ...     constraints={},
+        ...     active_constraints={},
         ...     sense=Sense.Maximize,
         ... )
         >>>
@@ -1129,7 +1149,7 @@ class OMMXHighsAdapter(SolverAdapter):
         >>> instance = Instance.from_components(
         ...     decision_variables=[x1],
         ...     objective=x1,
-        ...     constraints={},
+        ...     active_constraints={},
         ...     sense=Sense.Minimize,
         ... )
         >>> adapter = OMMXHighsAdapter(instance)
@@ -1152,17 +1172,27 @@ class OMMXHighsAdapter(SolverAdapter):
                 "HiGHS could not distinguish infeasibility from unboundedness "
                 "[status: UnboundedOrInfeasible]"
             )
+        elif status in (
+            highspy.HighsModelStatus.kLoadError,
+            highspy.HighsModelStatus.kModelError,
+            highspy.HighsModelStatus.kPresolveError,
+            highspy.HighsModelStatus.kSolveError,
+            highspy.HighsModelStatus.kPostsolveError,
+            highspy.HighsModelStatus.kUnknown,
+        ):
+            raise OMMXHighsAdapterError(f"HiGHS failed to solve the model: {status}")
 
-        solution = data.getSolution()
+        # highspy copies the full column vector on each property access.
+        col_value = data.getSolution().col_value
         return State(
             entries={
-                var.id: solution.col_value[i]
-                for i, var in enumerate(self.instance.used_decision_variables)
+                var.id: col_value[i]
+                for i, var in enumerate(self.instance.active_decision_variables)
             }
         )
 
     def _set_decision_variables(self):
-        variables = self.instance.used_decision_variables
+        variables = self.instance.active_decision_variables
         num_cols = len(variables)
         if num_cols == 0:
             # HiGHS reports ModelEmpty without checking rows when there are no
@@ -1184,23 +1214,17 @@ class OMMXHighsAdapter(SolverAdapter):
 
         for i, var in enumerate(variables):
             var_ids.append(var.id)
-            if var.kind == Kind.Binary:
-                lower[i] = 0
-                upper[i] = 1
-                types[i] = integer
-            elif var.kind == Kind.Integer:
-                lower[i] = var.bound.lower
-                upper[i] = var.bound.upper
+            if var.kind in (Kind.Binary, Kind.Integer):
                 types[i] = integer
             elif var.kind == Kind.Continuous:
-                lower[i] = var.bound.lower
-                upper[i] = var.bound.upper
                 types[i] = continuous
             else:
                 raise OMMXHighsAdapterError(
                     f"Unsupported decision variable kind: "
                     f"id: {var.id}, kind: {var.kind}"
                 )
+            lower[i] = var.bound.lower
+            upper[i] = var.bound.upper
         # Pass typed arrays directly, avoiding addVariables' per-item validation
         # and conversions between NumPy arrays and Python lists.
         empty_indices = np.empty(0, dtype=np.int32)
@@ -1264,12 +1288,12 @@ class OMMXHighsAdapter(SolverAdapter):
 
     def _set_constraints(self):
         self._constraint_rows: dict[ConstraintID, int] = {}
-        for cid in self.instance.constraints:
+        for cid in self.instance.active_constraints:
             if not isinstance(cid, ConstraintID):
                 raise OMMXHighsAdapterError(
                     f"Unsupported constraint family: {type(cid).__name__} (id: {cid})"
                 )
-            constr = self.instance.constraints[cid]
+            constr = self.instance.active_constraints[cid]
             function = constr.function
             const_expr = self._linear_expr_conversion(function)
             row_index = self.model.getNumRow()
@@ -1281,25 +1305,5 @@ class OMMXHighsAdapter(SolverAdapter):
                 raise OMMXHighsAdapterError(
                     f"Unsupported constraint equality kind: {constr.equality}"
                 )
-            if function.degree() == 0:
-                self._add_constant_row(row, str(cid), function.constant_term)
-            else:
-                self.model.addConstr(row, str(cid))
+            self.model.addConstr(row, str(cid))
             self._constraint_rows[cid] = row_index
-
-    def _add_constant_row(
-        self, row: highs_linear_expression, name: str, constant: float
-    ):
-        _, infinite_bound = self.model.getOptionValue("infinite_bound")
-        infinite_bound = cast(float, infinite_bound)
-        if abs(constant) < infinite_bound:
-            self.model.addConstr(row, name)
-            return
-
-        # Restore the original threshold before adding any other row or
-        # running HiGHS, even if registering this constant row fails.
-        self.model.setOptionValue("infinite_bound", highspy.kHighsInf)
-        try:
-            self.model.addConstr(row, name)
-        finally:
-            self.model.setOptionValue("infinite_bound", infinite_bound)

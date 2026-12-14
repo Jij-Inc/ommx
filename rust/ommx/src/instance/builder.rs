@@ -1,5 +1,5 @@
 use super::*;
-use crate::constraint_type::ConstraintCollection;
+use crate::constraint_collection::ConstraintCollection;
 
 /// Builder for creating [`Instance`] with validation.
 ///
@@ -15,7 +15,7 @@ use crate::constraint_type::ConstraintCollection;
 ///     .sense(Sense::Minimize)
 ///     .objective(Function::Zero)
 ///     .decision_variables(BTreeMap::new())
-///     .constraints(BTreeMap::new())
+///     .active_constraints(BTreeMap::new())
 ///     .build()
 ///     .unwrap();
 /// ```
@@ -30,16 +30,28 @@ pub struct InstanceBuilder {
     constraint_context: ConstraintContextStore<ConstraintID>,
     named_functions: BTreeMap<NamedFunctionID, NamedFunction>,
     named_function_labels: crate::named_function::NamedFunctionLabelStore,
-    removed_constraints: BTreeMap<ConstraintID, (Constraint, crate::constraint::RemovedReason)>,
+    inactive_constraints:
+        BTreeMap<ConstraintID, (Constraint, crate::constraint::InactiveConstraintMetadata)>,
     indicator_constraints: BTreeMap<crate::IndicatorConstraintID, crate::IndicatorConstraint>,
     indicator_constraint_context: ConstraintContextStore<crate::IndicatorConstraintID>,
-    removed_indicator_constraints: BTreeMap<
+    inactive_indicator_constraints: BTreeMap<
         crate::IndicatorConstraintID,
-        (crate::IndicatorConstraint, crate::constraint::RemovedReason),
+        (
+            crate::IndicatorConstraint,
+            crate::constraint::InactiveConstraintMetadata,
+        ),
     >,
     one_hot_constraints: BTreeMap<crate::OneHotConstraintID, crate::OneHotConstraint>,
+    inactive_one_hot_constraints: BTreeMap<
+        crate::OneHotConstraintID,
+        (crate::OneHotConstraint, crate::InactiveConstraintMetadata),
+    >,
     one_hot_constraint_context: ConstraintContextStore<crate::OneHotConstraintID>,
     sos1_constraints: BTreeMap<crate::Sos1ConstraintID, crate::Sos1Constraint>,
+    inactive_sos1_constraints: BTreeMap<
+        crate::Sos1ConstraintID,
+        (crate::Sos1Constraint, crate::InactiveConstraintMetadata),
+    >,
     sos1_constraint_context: ConstraintContextStore<crate::Sos1ConstraintID>,
     decision_variable_dependency: AcyclicAssignments,
     parameters: Option<v1::Parameters>,
@@ -89,7 +101,7 @@ impl InstanceBuilder {
     }
 
     /// Sets the constraints.
-    pub fn constraints(mut self, constraints: BTreeMap<ConstraintID, Constraint>) -> Self {
+    pub fn active_constraints(mut self, constraints: BTreeMap<ConstraintID, Constraint>) -> Self {
         self.constraints = Some(constraints);
         self
     }
@@ -121,17 +133,20 @@ impl InstanceBuilder {
         self
     }
 
-    /// Sets the removed constraints.
-    pub fn removed_constraints(
+    /// Sets the inactive constraints.
+    pub fn inactive_constraints(
         mut self,
-        removed_constraints: BTreeMap<ConstraintID, (Constraint, crate::constraint::RemovedReason)>,
+        inactive_constraints: BTreeMap<
+            ConstraintID,
+            (Constraint, crate::constraint::InactiveConstraintMetadata),
+        >,
     ) -> Self {
-        self.removed_constraints = removed_constraints;
+        self.inactive_constraints = inactive_constraints;
         self
     }
 
     /// Sets the indicator constraints.
-    pub fn indicator_constraints(
+    pub fn active_indicator_constraints(
         mut self,
         indicator_constraints: BTreeMap<crate::IndicatorConstraintID, crate::IndicatorConstraint>,
     ) -> Self {
@@ -148,24 +163,39 @@ impl InstanceBuilder {
         self
     }
 
-    /// Sets the removed indicator constraints.
-    pub fn removed_indicator_constraints(
+    /// Sets the inactive indicator constraints.
+    pub fn inactive_indicator_constraints(
         mut self,
-        removed_indicator_constraints: BTreeMap<
+        inactive_indicator_constraints: BTreeMap<
             crate::IndicatorConstraintID,
-            (crate::IndicatorConstraint, crate::constraint::RemovedReason),
+            (
+                crate::IndicatorConstraint,
+                crate::constraint::InactiveConstraintMetadata,
+            ),
         >,
     ) -> Self {
-        self.removed_indicator_constraints = removed_indicator_constraints;
+        self.inactive_indicator_constraints = inactive_indicator_constraints;
         self
     }
 
     /// Sets the one-hot constraints.
-    pub fn one_hot_constraints(
+    pub fn active_one_hot_constraints(
         mut self,
         one_hot_constraints: BTreeMap<crate::OneHotConstraintID, crate::OneHotConstraint>,
     ) -> Self {
         self.one_hot_constraints = one_hot_constraints;
+        self
+    }
+
+    /// Set initially inactive one_hot constraints and their participation metadata.
+    pub fn inactive_one_hot_constraints(
+        mut self,
+        constraints: BTreeMap<
+            crate::OneHotConstraintID,
+            (crate::OneHotConstraint, crate::InactiveConstraintMetadata),
+        >,
+    ) -> Self {
+        self.inactive_one_hot_constraints = constraints;
         self
     }
 
@@ -179,11 +209,23 @@ impl InstanceBuilder {
     }
 
     /// Sets the SOS1 constraints.
-    pub fn sos1_constraints(
+    pub fn active_sos1_constraints(
         mut self,
         sos1_constraints: BTreeMap<crate::Sos1ConstraintID, crate::Sos1Constraint>,
     ) -> Self {
         self.sos1_constraints = sos1_constraints;
+        self
+    }
+
+    /// Set initially inactive sos1 constraints and their participation metadata.
+    pub fn inactive_sos1_constraints(
+        mut self,
+        constraints: BTreeMap<
+            crate::Sos1ConstraintID,
+            (crate::Sos1Constraint, crate::InactiveConstraintMetadata),
+        >,
+    ) -> Self {
+        self.inactive_sos1_constraints = constraints;
         self
     }
 
@@ -221,14 +263,18 @@ impl InstanceBuilder {
     ///
     /// # Errors
     /// Returns an error if:
-    /// - Required fields (`sense`, `objective`, `decision_variables`, `constraints`) are not set
+    /// - Required fields (`sense`, `objective`, `decision_variables`, `active_constraints`) are not set
     /// - Named-function labels reference IDs not present in the named-function table
     /// - The objective function, constraints, or named functions reference undefined variable IDs
-    /// - The keys of `constraints` and `removed_constraints` are not disjoint
+    /// - The keys of `active_constraints` and `inactive_constraints` are not disjoint
     /// - Label/context stores contain IDs that are not owned by the
     ///   corresponding decision-variable, named-function, or constraint collection
     /// - The keys of `decision_variable_dependency` are not in `decision_variables`
-    /// - Construction-time `used`, `fixed`, and `dependent` sets are not pairwise disjoint
+    /// - Construction-time `active`, `fixed`, and `dependent` sets are not pairwise disjoint
+    ///
+    /// Invalid expression references carry [`VariableReferenceError`] in the
+    /// error chain. It reports undeclared IDs, fixed/dependent active references,
+    /// or parameters used where structural decision variables are required.
     pub fn build(self) -> crate::Result<Instance> {
         let sense = self
             .sense
@@ -241,7 +287,7 @@ impl InstanceBuilder {
             .ok_or_else(|| crate::error!("Required field is missing: decision_variables"))?;
         let constraints = self
             .constraints
-            .ok_or_else(|| crate::error!("Required field is missing: constraints"))?;
+            .ok_or_else(|| crate::error!("Required field is missing: active_constraints"))?;
 
         let decision_variables = DecisionVariableTable::with_fixed_values(
             decision_variables,
@@ -253,36 +299,9 @@ impl InstanceBuilder {
         // Collect all variable IDs for host-level validation.
         let variable_ids: VariableIDSet = decision_variables.keys().cloned().collect();
 
-        // Validate that all variable IDs in objective and constraints are defined
-        for id in objective.required_ids() {
-            if !variable_ids.contains(&id) {
-                crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-            }
-        }
-        for constraint in constraints.values() {
-            for id in constraint.required_ids() {
-                if !variable_ids.contains(&id) {
-                    crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-                }
-            }
-        }
-        // Validate that all variable IDs in removed_constraints are defined
-        // (removed_constraints may contain fixed or dependent variable IDs)
-        for (constraint, _reason) in self.removed_constraints.values() {
-            for id in constraint.required_ids() {
-                if !variable_ids.contains(&id) {
-                    crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-                }
-            }
-        }
-
-        // Validate named_functions: map keys own IDs, and all referenced variable IDs must exist.
+        validate_defined_ids(&objective.required_ids(), &variable_ids)?;
         for nf in self.named_functions.values() {
-            for id in nf.function.required_ids() {
-                if !variable_ids.contains(&id) {
-                    crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-                }
-            }
+            validate_defined_ids(&nf.function.required_ids(), &variable_ids)?;
         }
         let named_functions =
             NamedFunctionTable::new(self.named_functions, self.named_function_labels)?;
@@ -291,58 +310,47 @@ impl InstanceBuilder {
         for value in self.indicator_constraints.values() {
             // Check that indicator_variable exists and is binary
             let indicator_id = value.indicator_variable;
-            let Some(dv) = decision_variables.get(&indicator_id) else {
-                crate::bail!(
-                    { ?indicator_id },
-                    "Indicator variable {indicator_id:?} is not defined in decision_variables",
-                );
-            };
+            validate_defined_ids(&value.required_ids(), &variable_ids)?;
+            let dv = decision_variables
+                .get(&indicator_id)
+                .expect("validated indicator variable");
             if dv.kind() != crate::decision_variable::Kind::Binary {
                 crate::bail!(
                     { ?indicator_id },
                     "Indicator variable {indicator_id:?} must be binary",
                 );
             }
-            // Check that all variable IDs in function are defined
-            for id in value.required_ids() {
-                if !variable_ids.contains(&id) {
-                    crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-                }
-            }
         }
-        for (ic, _reason) in self.removed_indicator_constraints.values() {
+        for (ic, _reason) in self.inactive_indicator_constraints.values() {
             // Check that indicator_variable exists and is binary
             let indicator_id = ic.indicator_variable;
-            let Some(dv) = decision_variables.get(&indicator_id) else {
-                crate::bail!(
-                    { ?indicator_id },
-                    "Indicator variable {indicator_id:?} is not defined in decision_variables",
-                );
-            };
+            validate_defined_ids(&ic.required_ids(), &variable_ids)?;
+            let dv = decision_variables
+                .get(&indicator_id)
+                .expect("validated indicator variable");
             if dv.kind() != crate::decision_variable::Kind::Binary {
                 crate::bail!(
                     { ?indicator_id },
                     "Indicator variable {indicator_id:?} must be binary",
                 );
             }
-            for id in ic.required_ids() {
-                if !variable_ids.contains(&id) {
-                    crate::bail!({ ?id }, "Undefined variable ID is used: {id:?}");
-                }
-            }
         }
-        // Validate disjointness of indicator active/removed
-        for id in self.removed_indicator_constraints.keys() {
+        // Validate disjointness of indicator active/inactive
+        for id in self.inactive_indicator_constraints.keys() {
             if self.indicator_constraints.contains_key(id) {
                 crate::bail!(
                     { ?id },
-                    "Indicator constraint ID {id:?} is in both indicator_constraints and removed_indicator_constraints, but they must be disjoint",
+                    "Indicator constraint ID {id:?} is in both active_indicator_constraints and inactive_indicator_constraints, but they must be disjoint",
                 );
             }
         }
 
         // Validate one-hot constraints
-        for (id, value) in &self.one_hot_constraints {
+        for (id, value) in self.one_hot_constraints.iter().chain(
+            self.inactive_one_hot_constraints
+                .iter()
+                .map(|(id, (row, _))| (id, row)),
+        ) {
             if value.variables.is_empty() {
                 return Err(crate::Error::new(
                     crate::OneHotConstraintError::EmptyVariables,
@@ -351,13 +359,11 @@ impl InstanceBuilder {
                     "One-hot constraint {id:?} has no variables; one-hot constraints must contain at least one variable"
                 )));
             }
+            validate_structural_ids(&value.variables, |id| variable_ids.contains(id), |_| false)?;
             for var_id in &value.variables {
-                let Some(dv) = decision_variables.get(var_id) else {
-                    crate::bail!(
-                        { ?var_id },
-                        "One-hot variable {var_id:?} is not defined in decision_variables",
-                    );
-                };
+                let dv = decision_variables
+                    .get(var_id)
+                    .expect("validated one-hot variable");
                 if dv.kind() != crate::decision_variable::Kind::Binary {
                     crate::bail!({ ?var_id }, "One-hot variable {var_id:?} must be binary");
                 }
@@ -365,7 +371,11 @@ impl InstanceBuilder {
         }
 
         // Validate SOS1 constraints
-        for (id, value) in &self.sos1_constraints {
+        for (id, value) in self.sos1_constraints.iter().chain(
+            self.inactive_sos1_constraints
+                .iter()
+                .map(|(id, (row, _))| (id, row)),
+        ) {
             if value.variables.is_empty() {
                 return Err(crate::Error::new(
                     crate::Sos1ConstraintError::EmptyVariables,
@@ -374,22 +384,15 @@ impl InstanceBuilder {
                     "SOS1 constraint {id:?} has no variables; SOS1 constraints must contain at least one variable"
                 )));
             }
-            for var_id in &value.variables {
-                if !variable_ids.contains(var_id) {
-                    crate::bail!(
-                        { ?var_id },
-                        "SOS1 variable {var_id:?} is not defined in decision_variables",
-                    );
-                }
-            }
+            validate_structural_ids(&value.variables, |id| variable_ids.contains(id), |_| false)?;
         }
 
-        // Validate that constraints and removed_constraints keys are disjoint
-        for id in self.removed_constraints.keys() {
+        // Validate that constraints and inactive_constraints keys are disjoint
+        for id in self.inactive_constraints.keys() {
             if constraints.contains_key(id) {
                 crate::bail!(
                     { ?id },
-                    "Constraint ID {id:?} is in both constraints and removed_constraints, but they must be disjoint",
+                    "Constraint ID {id:?} is in both active_constraints and inactive_constraints, but they must be disjoint",
                 );
             }
         }
@@ -405,41 +408,54 @@ impl InstanceBuilder {
             }
         }
 
-        // Construction invariant: raw used, fixed, and dependent sets must be pairwise disjoint.
-        // - used: IDs appearing in objective or constraints
+        let constraint_collection = ConstraintCollection::with_context(
+            constraints,
+            self.inactive_constraints,
+            self.constraint_context,
+        )?;
+        let indicator_constraint_collection = ConstraintCollection::with_context(
+            self.indicator_constraints,
+            self.inactive_indicator_constraints,
+            self.indicator_constraint_context,
+        )?;
+        let one_hot_constraint_collection = ConstraintCollection::with_context(
+            self.one_hot_constraints,
+            self.inactive_one_hot_constraints,
+            self.one_hot_constraint_context,
+        )?;
+        let sos1_constraint_collection = ConstraintCollection::with_context(
+            self.sos1_constraints,
+            self.inactive_sos1_constraints,
+            self.sos1_constraint_context,
+        )?;
+        let collections = CreatedCollections {
+            constraint_collection: &constraint_collection,
+            indicator_constraint_collection: &indicator_constraint_collection,
+            one_hot_constraint_collection: &one_hot_constraint_collection,
+            sos1_constraint_collection: &sos1_constraint_collection,
+        };
+        // Special families already validated all references alongside their
+        // structural rules above. Only regular constraints remain unchecked.
+        for constraint in constraint_collection.active().values().chain(
+            constraint_collection
+                .inactive()
+                .values()
+                .map(|(row, _)| row),
+        ) {
+            validate_defined_ids(&constraint.required_ids(), &variable_ids)?;
+        }
+        // Construction invariant: raw active, fixed, and dependent sets must be pairwise disjoint.
+        // - active: IDs appearing in objective or constraints
         // - fixed: IDs in the decision-variable table's fixed-value column
         // - dependent: keys of decision_variable_dependency
-        let mut used: VariableIDSet = objective.required_ids().into_iter().collect();
-        for constraint in constraints.values() {
-            used.extend(constraint.required_ids());
-        }
-        for ic in self.indicator_constraints.values() {
-            used.extend(ic.required_ids());
-        }
-        for oh in self.one_hot_constraints.values() {
-            used.extend(oh.required_ids());
-        }
-        for sos1 in self.sos1_constraints.values() {
-            used.extend(sos1.required_ids());
-        }
+        let mut active = objective.required_ids();
+        for_each_constraint_collection!(created, collections, |_, collection| {
+            active.extend(collection.active_decision_variable_ids());
+        });
         let fixed: VariableIDSet = decision_variables.fixed_values().keys().copied().collect();
         let dependent: VariableIDSet = self.decision_variable_dependency.keys().collect();
 
-        // Check used ∩ dependent = ∅
-        if let Some(id) = used.intersection(&dependent).next() {
-            crate::bail!(
-                { ?id },
-                "Dependent variable cannot be used in objectives or constraints: {id:?}",
-            );
-        }
-
-        // Check used ∩ fixed = ∅
-        if let Some(id) = used.intersection(&fixed).next() {
-            crate::bail!(
-                { ?id },
-                "Fixed variable {id:?} cannot be used in objectives or constraints",
-            );
-        }
+        validate_active_ids(&active, &dependent, &fixed)?;
 
         // Check fixed ∩ dependent = ∅
         if let Some(id) = fixed.intersection(&dependent).next() {
@@ -454,26 +470,10 @@ impl InstanceBuilder {
             objective,
             output_objective: None,
             decision_variables,
-            constraint_collection: ConstraintCollection::with_context(
-                constraints,
-                self.removed_constraints,
-                self.constraint_context,
-            )?,
-            indicator_constraint_collection: ConstraintCollection::with_context(
-                self.indicator_constraints,
-                self.removed_indicator_constraints,
-                self.indicator_constraint_context,
-            )?,
-            one_hot_constraint_collection: ConstraintCollection::with_context(
-                self.one_hot_constraints,
-                BTreeMap::new(),
-                self.one_hot_constraint_context,
-            )?,
-            sos1_constraint_collection: ConstraintCollection::with_context(
-                self.sos1_constraints,
-                BTreeMap::new(),
-                self.sos1_constraint_context,
-            )?,
+            constraint_collection,
+            indicator_constraint_collection,
+            one_hot_constraint_collection,
+            sos1_constraint_collection,
             named_functions,
             decision_variable_dependency: self.decision_variable_dependency,
             parameters: self.parameters,
@@ -504,13 +504,13 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap();
 
         assert_eq!(instance.sense(), Sense::Minimize);
         assert!(instance.decision_variables().is_empty());
-        assert!(instance.constraints().is_empty());
+        assert!(instance.active_constraints().is_empty());
     }
 
     #[test]
@@ -519,7 +519,7 @@ mod tests {
         let err = Instance::builder()
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap_err();
         assert!(
@@ -531,7 +531,7 @@ mod tests {
         let err = Instance::builder()
             .sense(Sense::Minimize)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap_err();
         assert!(
@@ -549,7 +549,7 @@ mod tests {
             .sense(Sense::Maximize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .parameters(params.clone())
             .description(desc.clone())
             .build()
@@ -575,7 +575,7 @@ mod tests {
             .objective(Function::Zero)
             .decision_variables(BTreeMap::from([(var_id, DecisionVariable::binary())]))
             .variable_labels(variable_labels)
-            .constraints(BTreeMap::from([(
+            .active_constraints(BTreeMap::from([(
                 constraint_id,
                 Constraint::equal_to_zero(Function::Zero),
             )]))
@@ -609,22 +609,23 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::from([(var_id, DecisionVariable::binary())]))
-            .constraints(BTreeMap::new())
-            .indicator_constraints(BTreeMap::from([(
+            .active_constraints(BTreeMap::new())
+            .active_indicator_constraints(BTreeMap::from([(
                 indicator_id,
                 crate::IndicatorConstraint::new(
                     var_id,
                     crate::Equality::LessThanOrEqualToZero,
                     Function::Zero,
+                    crate::IndicatorTriggerValue::One,
                 ),
             )]))
             .indicator_constraint_context(indicator_context)
-            .one_hot_constraints(BTreeMap::from([(
+            .active_one_hot_constraints(BTreeMap::from([(
                 one_hot_id,
                 crate::OneHotConstraint::new(BTreeSet::from([var_id])).unwrap(),
             )]))
             .one_hot_constraint_context(one_hot_context)
-            .sos1_constraints(BTreeMap::from([(
+            .active_sos1_constraints(BTreeMap::from([(
                 sos1_id,
                 crate::Sos1Constraint::new(BTreeSet::from([var_id])).unwrap(),
             )]))
@@ -656,7 +657,7 @@ mod tests {
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
             .variable_labels(variable_labels)
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap_err();
 
@@ -676,7 +677,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .named_function_labels(named_function_labels)
             .build()
             .unwrap_err();
@@ -697,7 +698,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .constraint_context(constraint_context)
             .build()
             .unwrap_err();
@@ -717,7 +718,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .indicator_constraint_context(indicator_context)
             .build()
             .unwrap_err();
@@ -733,7 +734,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .one_hot_constraint_context(one_hot_context)
             .build()
             .unwrap_err();
@@ -749,7 +750,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .sos1_constraint_context(sos1_context)
             .build()
             .unwrap_err();
@@ -766,7 +767,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap();
 
@@ -798,7 +799,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(objective)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap_err();
 
@@ -816,9 +817,10 @@ mod tests {
 
         let constraint_id = ConstraintID::from(1);
         let constraint = Constraint::equal_to_zero(Function::Zero);
-        let removed_constraint = Constraint::equal_to_zero(Function::Zero);
+        let inactive_constraint = Constraint::equal_to_zero(Function::Zero);
         let _ = constraint_id;
-        let removed_reason = crate::constraint::RemovedReason {
+        let inactive_metadata = crate::constraint::InactiveConstraintMetadata {
+            skip_feasibility_check: false,
             reason: "test".to_string(),
             parameters: Default::default(),
         };
@@ -827,16 +829,16 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(btreemap! { constraint_id => constraint })
-            .removed_constraints(
-                btreemap! { constraint_id => (removed_constraint, removed_reason) },
+            .active_constraints(btreemap! { constraint_id => constraint })
+            .inactive_constraints(
+                btreemap! { constraint_id => (inactive_constraint, inactive_metadata) },
             )
             .build()
             .unwrap_err();
 
         let msg = err.to_string();
         assert!(
-            msg.contains("both constraints and removed_constraints")
+            msg.contains("both active_constraints and inactive_constraints")
                 && msg.contains(&format!("{:?}", constraint_id)),
             "unexpected error: {msg}"
         );
@@ -858,8 +860,8 @@ mod tests {
             .decision_variables(btreemap! {
                 var_id => DecisionVariable::binary(),
             })
-            .constraints(BTreeMap::new())
-            .one_hot_constraints(btreemap! {
+            .active_constraints(BTreeMap::new())
+            .active_one_hot_constraints(btreemap! {
                 crate::OneHotConstraintID::from(42) => empty_one_hot,
             })
             .build()
@@ -896,7 +898,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(decision_variables)
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .decision_variable_dependency(dependency)
             .build()
             .unwrap_err();
@@ -930,7 +932,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(decision_variables)
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .decision_variable_dependency(dependency)
             .build();
 
@@ -958,14 +960,14 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::from(linear!(1)))
             .decision_variables(decision_variables)
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .decision_variable_dependency(dependency)
             .build()
             .unwrap_err();
 
         let msg = err.to_string();
         assert!(
-            msg.contains("Dependent variable cannot be used")
+            msg.contains("Dependent variables cannot be used")
                 && msg.contains(&format!("{:?}", var_id)),
             "unexpected error: {msg}"
         );
@@ -994,14 +996,14 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(decision_variables)
-            .constraints(btreemap! { constraint_id => constraint })
+            .active_constraints(btreemap! { constraint_id => constraint })
             .decision_variable_dependency(dependency)
             .build()
             .unwrap_err();
 
         let msg = err.to_string();
         assert!(
-            msg.contains("Dependent variable cannot be used")
+            msg.contains("Dependent variables cannot be used")
                 && msg.contains(&format!("{:?}", var_id)),
             "unexpected error: {msg}"
         );
@@ -1030,7 +1032,7 @@ mod tests {
             .fixed_decision_variable_values(btreemap! {
                 var_id => 1.0,
             })
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .decision_variable_dependency(dependency)
             .build()
             .unwrap_err();
@@ -1043,14 +1045,15 @@ mod tests {
     }
 
     #[test]
-    fn test_builder_undefined_variable_in_removed_constraint() {
+    fn test_builder_undefined_variable_in_inactive_constraint() {
         use maplit::btreemap;
 
         let constraint_id = ConstraintID::from(1);
-        // Create a removed constraint that references undefined variable ID 999
-        let removed_constraint =
+        // Create an inactive constraint that references undefined variable ID 999
+        let inactive_constraint =
             Constraint::equal_to_zero(Function::from(linear!(999) + coeff!(1.0)));
-        let removed_reason = crate::constraint::RemovedReason {
+        let inactive_metadata = crate::constraint::InactiveConstraintMetadata {
+            skip_feasibility_check: false,
             reason: "test".to_string(),
             parameters: Default::default(),
         };
@@ -1059,9 +1062,9 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
-            .removed_constraints(
-                btreemap! { constraint_id => (removed_constraint, removed_reason) },
+            .active_constraints(BTreeMap::new())
+            .inactive_constraints(
+                btreemap! { constraint_id => (inactive_constraint, inactive_metadata) },
             )
             .build()
             .unwrap_err();
@@ -1091,7 +1094,7 @@ mod tests {
             .fixed_decision_variable_values(btreemap! {
                 var_id => 1.0,
             })
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .build()
             .unwrap_err();
 
@@ -1116,7 +1119,7 @@ mod tests {
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::new())
-            .constraints(BTreeMap::new())
+            .active_constraints(BTreeMap::new())
             .named_functions(btreemap! {
                 NamedFunctionID::from(1) => named_function,
             })

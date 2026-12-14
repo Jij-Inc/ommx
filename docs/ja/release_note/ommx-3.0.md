@@ -1,10 +1,166 @@
 # OMMX Python SDK 3.0.x
 
-```{note}
-Python SDK 3.0.0にはAPIの破壊的な変更が含まれます。マイグレーションガイドを [Python SDK v2 to v3 Migration Guide](../migration/python_sdk_v2_to_v3.md) にまとめてあります。
-```
-
 ## Unreleased
+
+### 🛠 置換後の最適性の引き継ぎを保守的に判定 ([#1368](https://github.com/Jij-Inc/ommx/pull/1368))
+
+{meth}`~ommx.Instance.substitute` と {meth}`~ommx.ParametricInstance.substitute`
+では、既定で空でない置換が成功すると、その呼び出しで新たに保持したものも含め、出力用目的関数の
+`preserves_optimality` を `False` に設定します。離散変数の復元時に値が丸められ、
+目的値の順位が逆転する場合があるため、この出力用目的関数に対する
+{meth}`~ommx.Instance.map_active_optimality` は `Optimality.Unspecified` を返します。
+目的関数の式と最小化・最大化の向きは保持します。この保守的な規則は単純な変数の
+置き換えにも適用されます。
+
+呼び出し側で順位の保存を保証できる場合は、
+`substitute(assignments, assume_preserves_optimality=True)` を指定できます。
+これは呼び出し側による表明であり、OMMXが検証するものではありません。
+使用する評価許容誤差での離散値の丸めを含む復元処理まで保証の対象です。
+`ParametricInstance` では、結果を使用するすべてのパラメータ値について成り立つ必要があります。
+保証は `previous_guarantee and assume_preserves_optimality` で合成し、新たに保持する
+出力用目的関数の `previous_guarantee` は `True` として扱います。
+今回の置換への表明で、以前に失われた保証を復活させることはできません。
+
+空の置換は何も変更しません。組み込みの `log_encode` と `unary_encode` は
+それぞれの保証を維持しますが、すでに `False` になったフラグを戻すことはありません。
+汎用の置換は引き続き代数的な操作であり、同値性が必要な場合の保証は呼び出し側の責任です。
+
+## 3.0.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
+
+### 🛠 Python 3.15 での重複 `Py_tp_repr` スロット警告を解消 ([#1450](https://github.com/Jij-Inc/ommx/pull/1450))
+
+列挙型（`DecisionVariableRole`、`Sense`、`Equality`、`Optimality`、`Relaxation`）の重複していた `__repr__` 定義を削除し、Python 3.15 で `ommx` をインポートした際の `Py_tp_repr` スロット重複に関する非推奨警告を解消しました。`repr()` の出力は変わりません。
+
+## 3.0.0
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.0)
+
+Python SDK と HiGHS、OpenJij、PySCIPOpt、Python-MIP の各アダプターは
+バージョン `3.0.0` です。SDK の利用には Python 3.11 以降が必要です。
+
+2.x から更新する場合は、[v2 から v3 への移行ガイド](../migration/python_sdk_v2_to_v3.md)を参照してください。
+
+### 🛠 MILP アダプターで二値変数の境界を保持 ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
+
+HiGHS、PySCIPOpt、Python-MIP で、上下限によって 0 または 1 に固定した二値変数が、
+求解時に逆の値を取る問題を修正しました。Python-MIP のモデルを
+`model_to_instance()` で読み込む場合も、この上下限を保持します。
+
+### 🛠 マッピングから Samples を作るときにサンプル ID を保持 ([#1415](https://github.com/Jij-Inc/ommx/pull/1415))
+
+`Samples` に `collections.UserDict` などのマッピングを渡せます。
+例えば `Samples(UserDict({7: {0: 37}}))` は、サンプル 7 の変数 0 に値 37 を割り当てます。
+変数 ID から数値への空でないマッピングを渡した場合は、サンプル ID が 0 の候補を 1 件作ります。
+
+### 🛠 変数 ID 順に状態の値を取得 ([#1412](https://github.com/Jij-Inc/ommx/pull/1412))
+
+`State.keys()`、`values()`、`items()` と状態の表示順を、変数 ID の昇順に統一しました。
+`solution.state` からキーと値を別々に取得しても、同じ位置のキーと値が対応します。
+
+### 🛠 `Instance.substitute` で未登録の変数 ID を検出 ([#1414](https://github.com/Jij-Inc/ommx/pull/1414))
+
+置換対象の変数と置換式で参照する変数は、あらかじめ同じインスタンスに登録してください。
+未登録の ID があると `ValueError` が発生します。元のインスタンスは変更されず、
+引き続き状態を生成・評価できます。
+
+### 🛠 制約のメソッドチェーンで同じオブジェクトを返す ([#1406](https://github.com/Jij-Inc/ommx/pull/1406))
+
+単独の `Constraint`、`IndicatorConstraint`、`OneHotConstraint`、
+`Sos1Constraint` のメタデータ setter が、同じ Python オブジェクトを返すように
+なりました。`c.set_name("limit").set_subscripts([1])` の返り値を代入しなくても、
+両方の変更が `c` に反映されます。`Constraint` のメタデータ追加メソッドと
+`partial_evaluate()` も同様に修正しました。
+
+### 🛠 無限区間や大きな変数定義域でのテスト用状態生成を修正 ([#1403](https://github.com/Jij-Inc/ommx/pull/1403))
+
+`Instance.random_state` と `random_samples` は、solver adapterも利用できる
+テスト・デバッグ用の公開APIとして維持します。区間の端点が `[-100, 100]` や
+`i64` の範囲を超えていても、変数の定義域に属する有限値を生成します。
+無限区間では、定義域内で0に最も近い点を中心とする半径
+`unbounded_sampling_radius = 100` の範囲と、定義域との共通部分を使います。
+有限区間にはこの半径による制限を適用しません。
+境界との差がoverflowする値は、OMMXの定義域検証に合わせて生成範囲から除きます。
+空区間によるpanicと、それに伴って同じ `Rng` が利用不能になる問題を修正しました。
+
+一様分布、バージョン間での生成列の一致、制約の実行可能性、関数評価の成功は
+保証しません。実行不能なInstanceでも生成でき、異なるsample groupの状態が
+同じ値になる場合もあります。
+
+### 🛠 不正な変数参照を ValueError で報告 ([#1400](https://github.com/Jij-Inc/ommx/pull/1400))
+
+`Instance` と `ParametricInstance` の構築や制約追加で未定義の変数を参照すると、
+`ValueError` を返すようになりました。`Instance` の目的関数設定も同じ例外を返します。
+固定済み変数・依存変数をアクティブな目的関数や制約で参照した場合や、パラメータを
+Indicator の制御変数・OneHot/SOS1 の構成変数として指定した場合も `ValueError` になります。
+エラーメッセージには検証対象の参照集合に含まれる該当IDを列挙し、設定に失敗した場合は
+モデルを変更しません。
+
+### 🛠 空のSampleSetでもsummaryのスキーマを維持 ([#1401](https://github.com/Jij-Inc/ommx/pull/1401))
+
+`SampleSet.summary` は、常に `objective`（`float64`）、`feasible`（`bool`）の
+順で列を返し、indexは名前が `sample_id`、型が `uint64` になります。
+空の結果も同じスキーマを持つため、空の場合の分岐を挟まずに列選択・boolean filter・
+結合を行えます。非空の結果でも、以前は `int64` と推論されていた小さなサンプルIDを
+`uint64` に統一します。実行可能性と目的値が同じ候補はサンプルIDの昇順に並びます。
+
+### 🛠 HiGHS アダプターで有限の境界値を保持 ([#1395](https://github.com/Jij-Inc/ommx/pull/1395))
+
+HiGHS アダプターは、`1e20` 以上の値も含め、変数と制約の有限の境界値を
+モデル構築から求解まで保持するようになりました。境界なしを表すのは、
+明示的な無限大だけです。これにより、HiGHS 1.16.0 で巨大な定数制約が
+求解前にエラーとなる問題を修正し、他の制約や変数の大きな有限境界が
+変換時に無限大になることも防ぎます。定数制約のスケールは変更せず、
+HiGHS に設定された実行可能性の許容誤差を適用します。
+
+求解の呼び出しが失敗した場合やモデルの状態がエラーの場合は、解をデコードせず
+`OMMXHighsAdapterError` を送出します。大きな有限境界によって数値的な問題が
+生じる可能性は残りますが、その失敗を `InfeasibleDetected` として扱うことはありません。
+
+### ⚠ 具象アダプターに `@final` を追加 ([#1419](https://github.com/Jij-Inc/ommx/pull/1419))
+
+HiGHS、OpenJij SA、PySCIPOpt、Python-MIP の具象アダプターを継承すると、
+型チェックでエラーになります。独自のアダプターを実装する場合は、
+`ommx.adapter.SolverAdapter` または `ommx.adapter.SamplerAdapter` を継承してください。
+
+### ⚠ OpenJij が渡された Instance を参照で保持 ([#1418](https://github.com/Jij-Inc/ommx/pull/1418))
+
+`OMMXOpenJijSAAdapter(instance)` を直接構築する場合は、結果のデコードを含め、
+Adapter を使い終えるまで `instance` を変更せずに保ってください。
+サンプリング中に元の問題を編集する場合は、コンストラクタに `copy.copy(instance)` を
+渡してください。クラスメソッドの `sample` と `solve` は引き続き準備用のコピーを作成します。
+
+### ⚠ 候補を 1 件渡すときは State またはマッピングを使用 ([#1413](https://github.com/Jij-Inc/ommx/pull/1413))
+
+1 件の候補を受け取る API には `State` または `Mapping[int, float]` を渡してください。
+変数 ID と値のペアをリストやジェネレーターで持っている場合は、`State(dict(pairs))` で変換できます。
+タプルをキーにすると `TypeError` が発生します。複数の候補をまとめて渡す場合、
+`Samples` は引き続き候補の iterable を受け付けます。
+
+### 🆕 係数のマッピングから Polynomial を構築 ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
+
+`Polynomial(terms={(0, 1): 2.0, (): 1.0})` は多項式 `2 x₀ x₁ + 1` を表します。
+各項の変数 ID をキーにまとめ、定数項には空のタプル `()` を使います。
+`collections.UserDict` など、辞書以外のマッピングも渡せます。
+
+## 3.0.0 Release Candidate 1
+
+[![Static Badge](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.0rc1-orange?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.0rc1)
+
+Beta 9 に続く、3.0.0 正式版に向けたリリース候補です。
+Python SDK とすべてのソルバー adapter パッケージのバージョンは `3.0.0rc1` です。
+Beta 9 から更新する場合は、以下の API と評価方法の変更を確認してください。
+v2 から更新する場合は、上記の移行ガイドを参照してください。
+
+### 🛠 semi型の変数で区間外のゼロを許容 ([#1386](https://github.com/Jij-Inc/ommx/pull/1386))
+
+`SemiInteger` と `SemiContinuous` の変数で、保存された区間がゼロを含まない場合も
+ゼロを許容するように修正しました。`Solution.feasible` と `SampleSet.feasible`、
+およびそれぞれの `feasible_relaxed` に反映されます。
+例えば、`lower=2, upper=4` のsemi-integer変数は `0` を許容します。
+評価時の許容誤差内でゼロと一致する値も受け付け、それ以外の値には引き続き
+区間への所属と整数性の条件を適用します。
 
 ### 🛠 ⚠ 実行不能な定数制約をソルバーの判定結果として扱う ([#1353](https://github.com/Jij-Inc/ommx/pull/1353))
 
@@ -19,7 +175,7 @@ Python SDK 2.6.xから、例外の種類と発生するタイミングが変わ�
 `solve()`、`solve_without_preparation()`、または `decode()` の呼び出しで
 `InfeasibleDetected` を捕捉するように変更してください。
 
-HiGHSでは、使用される決定変数がないモデルも内部の固定変数を使って求解します。
+HiGHSでは、activeな決定変数がないモデルも内部の固定変数を使って求解します。
 この補助変数はデコード後のOMMX状態には含まれません。実行可能な定数制約も
 ソルバーの行として保持され、そのHiGHS双対値は対応するOMMX制約IDに紐付けられます。
 
@@ -46,33 +202,75 @@ SDK側での定数制約の簡約と早期検出は [#1188](https://github.com/J
 `to_qubo()` と `to_hubo()` のPreparation後の変換にも適用されます。
 浮動小数点演算の扱いは {meth}`~ommx.Instance.as_qubo_format` を参照してください。
 
-### 置換後の最適性の引き継ぎを保守的に判定 ([#1368](https://github.com/Jij-Inc/ommx/pull/1368))
+### 制約種別の名前を統一 ([#1390](https://github.com/Jij-Inc/ommx/pull/1390))
 
-{meth}`~ommx.Instance.substitute` と {meth}`~ommx.ParametricInstance.substitute`
-では、既定で空でない置換が成功すると、その呼び出しで新たに保持したものも含め、出力用目的関数の
-`preserves_optimality` を `False` に設定します。離散変数の復元時に値が丸められ、
-目的値の順位が逆転する場合があるため、この出力用目的関数に対する
-{meth}`~ommx.Instance.map_active_optimality` は `Optimality.Unspecified` を返します。
-目的関数の式と最小化・最大化の向きは保持します。この保守的な規則は単純な変数の
-置き換えにも適用されます。
+`ConstraintKind` の値に対する `str(kind)` と共通の診断メッセージは、小文字の
+kebab-case による種別名 `regular`、`indicator`、`one-hot`、`sos1` を使います。
+これらの表示文字列を比較するコードは更新してください。
+`ConstraintKind.OneHot` などの型付きセレクタは変わりません。
 
-呼び出し側で順位の保存を保証できる場合は、
-`substitute(assignments, assume_preserves_optimality=True)` を指定できます。
-これは呼び出し側による表明であり、OMMXが検証するものではありません。
-使用する評価許容誤差での離散値の丸めを含む復元処理まで保証の対象です。
-`ParametricInstance` では、結果を使用するすべてのパラメータ値について成り立つ必要があります。
-保証は `previous_guarantee and assume_preserves_optimality` で合成し、新たに保持する
-出力用目的関数の `previous_guarantee` は `True` として扱います。
-今回の置換への表明で、以前に失われた保証を復活させることはできません。
+### OneHot・SOS1の違反量 ([#1384](https://github.com/Jij-Inc/ommx/pull/1384))
 
-空の置換は何も変更しません。組み込みの `log_encode` と `unary_encode` は
-それぞれの保証を維持しますが、すでに `False` になったフラグを戻すことはありません。
-汎用の置換は引き続き代数的な操作であり、同値性が必要な場合の保証は呼び出し側の責任です。
+OneHotとSOS1の違反量を、**制約を満たすために必要な最大修正量**に変更します。
+複数の直し方がある場合は、変数ごとの修正量の最大値が最小になるものを選びます。
+例えばOneHotの `(0.9, 0.2, 0)` を `(1, 0, 0)` に直す場合、各変数の修正量は
+`(0.1, 0.2, 0)` なので、違反量は `0.2` です。
 
-`Instance.substitute` は未登録の置換対象や右辺の変数IDも拒否します。
-置換の連鎖にある中間IDや、有効な定式化で使われない代入も対象です。
-置換に使用する変数は先に登録してください。拒否された呼び出しでは、最適性保証を含め
-Instanceを変更しません。これは `ParametricInstance` の参照検証と同じ扱いです。
+以前のプレリリース版では修正量を合計していました。新しい定義では、SOS1の
+`(1, 0.00006, 0.00006)` の違反量は `0.00006` となり、許容誤差 `0.0001` で
+実行可能になります。数学的には、条件を満たす状態までのL∞距離にあたります。
+
+OneHotの評価・伝播では、0と1の許容範囲が重ならないよう、`0 < atol < 0.5`を
+必須とします。サンプル評価とOneHotを含む保存済み結果の読み込みにも適用します。
+評価時の許容誤差が`0.5`以上のOneHot結果は読み込めません。一般の許容誤差型の
+制限は変更しません。
+
+### ⚠ Active / inactiveへの整理 ([#1374](https://github.com/Jij-Inc/ommx/pull/1374))
+
+モデルの `constraints` はすべてのroleの行を含むようになります。activeな接続済みハンドルには `active_constraints`、保持したinactive行には `inactive_constraints` を使います。`Removed*Constraint` は `Inactive*Constraint`、`relax_*` / `restore_*` は `deactivate_*` / `activate_*` に変更します。`from_components` の入力も `active_*` / `inactive_*` に揃えます。
+
+`Instance` と `ParametricInstance` では、`constraint_names` を `active_constraint_names`、`extract_constraints(name)` を `extract_active_constraints(name)` に変更します。activeな制約だけを対象とする動作と返り値の型は変わりません。`Solution` と `SampleSet` では既存の名前を維持します。
+
+各制約は `ConstraintRole` 型の `role` propertyを持ちます。`EVALUATION_ONLY` は数値評価に使い、`FEASIBILITY_CHECK` はさらに通常の実行可能性判定に使い、`ACTIVE` はさらにActive Formulationにも含めます。inactive行のroleは既定で `FEASIBILITY_CHECK`、`skip_feasibility_check=True` を指定すると `EVALUATION_ONLY` になります。inactiveはこの2つのroleの総称です。roleは制約をどこまで利用するかを表し、評価段階とは独立です。
+
+`Solution.feasible` と `SampleSet.feasible` はpropertyのまま維持し、roleが `FEASIBILITY_CHECK` または `ACTIVE` の制約を判定します。`feasible_relaxed` もpropertyのまま、active制約のみを判定します。どちらも変数の定義域を検査します。SampleSetの `best_feasible` と `best_feasible_id` もpropertyを維持し、`feasible_ids()` は引数なしのメソッドです。実行可能性の判定とサンプル選択には `min_role` を渡しません。
+
+`total_violation()` と `constraints_df` では、`EVALUATION_ONLY < FEASIBILITY_CHECK < ACTIVE` の順序で `min_role` 以上の行を対象とします。違反量合計の既定値は `FEASIBILITY_CHECK` で、`feasible` が検査する制約集合と一致します。`ACTIVE` を指定すると `feasible_relaxed` と同じ制約集合になります。`constraints_df` は `removed=` をこの下限引数に置き換え、既定値の `EVALUATION_ONLY` では全行を返し、常に `role` 列を含みます。理由には `include=["inactive_reason"]` を指定します。
+
+v1のschemaは拡張せず、skipがtrueのデータのv1出力は失敗します。この状態を保存するにはv2を使ってください。APIの対応表は[移行ガイド](../migration/python_sdk_v2_to_v3.md)にあります。
+
+protobuf形式の `ommx.v2` はまだ正式リリース前で、Python SDKのバージョンとは別です。今回の更新では、過去のプレリリース版v2データとの互換性を保証しません。フィールド番号・型・構造は変更されることがあり、番号が同じでも互換性を保証するものではありません。未対応の意味的拡張を拒否する `required_features` の仕組みは維持します。
+
+Indicatorの評価結果のpropertyとDataFrame列は `indicator_on` に揃えます。評価した候補点でのIndicatorのON/OFFを表し、制約のroleとは独立です。
+
+Indicatorの設定はboolの `activate_on_zero` から、`trigger_value=0` または既定値の `trigger_value=1` に変更します。整数のpropertyとDataFrame列は本体を適用する条件を表し、評価結果のboolは引き続き `indicator_on` で表します。Instance classの節では `allowed_indicator_trigger_values` を使い、許可しない発火値は `IndicatorTriggerNotAllowed` の `trigger_value` と `allowed_trigger_values` で報告します。
+
+OneHot/SOS1の評価結果のpropertyは、サンプルごとの対応を返すものも含めて `active_variable` から `selected_variable` に変更します。DataFrame列も `selected_variable` と `selected_variable.<sample_id>` になります。候補点での選択を表す情報であり、変数や制約がActive Formulationに属するかどうかとは独立です。評価の動作は変わりません。
+
+Active Formulationの変数も明示的に `active_decision_variables` と `DecisionVariableRole.Active` で表します。`state_role` の値は `"active"` です。Adapterはactiveな変数と制約を使い、行ごとの `used_ids` は参照関係を表す名前として維持します。
+
+### 特殊制約の結果が欠落するv1書き出しを拒否 ([#1380](https://github.com/Jij-Inc/ommx/pull/1380))
+
+`to_v1_bytes()` は旧OMMX SDK向けの互換シリアライズ方式です。V3の機能のうちv1形式で表現できないものには `to_v2_bytes()` を使います。
+`Solution.to_v1_bytes()` と `SampleSet.to_v1_bytes()` は、Indicator・OneHot・SOS1の結果が残っている場合に `RuntimeError` を送出します。
+非発火・成立済みの条件やinactiveの制約も対象です。これらを保持するには `to_v2_bytes()` を使ってください。
+通常制約だけの結果は、他のv1出力制限を満たす場合に引き続き書き出せます。既存v1データの読込みは変わりません。
+`from_v1_bytes()` は、数学的な意味を保ちながら旧データを可能な限り補完・正規化する互換読込みとして説明を揃えました。
+現実装の制限も明示し、ヒーリングの拡充は [#1381](https://github.com/Jij-Inc/ommx/issues/1381) で別途扱います。
+形式を指定したシリアライズについては[移行ガイド](../migration/python_sdk_v2_to_v3.md)を参照してください。
+
+### 変換時に報告用の式を保持 ([#1363](https://github.com/Jij-Inc/ommx/pull/1363))
+
+`Instance.substitute()`、`ParametricInstance.substitute()`、整数エンコーディングは、
+名前付き関数・inactive の制約・既存の出力目的関数を Interpretation Context として保持します。
+評価時に置換された変数の値を復元してから、これらの式を評価します。
+既に固定済みまたは従属変数になっている変数を置換対象にするとエラーになります。
+表現を変えるには、元のモデルからやり直すか、残っている独立変数を置換してください。
+
+`Instance.partial_evaluate()` も名前付き関数の式を保持します。
+単独の式を簡約したい場合は、明示的に `NamedFunction.partial_evaluate()` を呼び出してください。
+値の復元については {meth}`~ommx.Instance.substitute` と
+{meth}`~ommx.Instance.partial_evaluate` を参照してください。
 
 ### Python 3.11 以降を必須とし、SDK が Python 3.15 に対応 ([#1343](https://github.com/Jij-Inc/ommx/pull/1343))
 
@@ -87,6 +285,34 @@ Adapter の利用可否は接続するソルバーの Python 対応状況にも�
 
 pandas 3 を利用できるようになりました。PyArrow は引き続き、
 Artifact の DataFrame を Parquet 形式で保存・復元するための必須依存です。
+
+### 0 で発火する Indicator 制約 ([#1373](https://github.com/Jij-Inc/ommx/pull/1373))
+
+Indicator は、制御する二値変数が 0 または 1 のときに本体を適用できます。
+0 のときに適用するには `trigger_value=0` を指定します。既定値は引き続き 1 です。
+例えば、`z` が 0 のときだけ適用する等式制約は次のように追加します。
+
+```python
+from ommx import Instance
+
+instance = Instance.minimize()
+z = instance.new_binary("z")
+x = instance.new_binary("x")
+instance.add_indicator_constraint((x == 1).with_indicator(z, trigger_value=0))
+```
+
+PySCIPOpt と Big-M 変換は両方の発火値に対応します。
+Instance class で許可する発火値を制限でき、v2 シリアライズでは 0 で発火する Indicator に
+必要な feature を宣言するため、未対応の reader は読み込みを拒否します。
+詳細は[移行ガイドの Indicator の発火値](../migration/python_sdk_v2_to_v3.md)を参照してください。
+
+### Indicator の本体の二値変数の冪を削減 ([#1357](https://github.com/Jij-Inc/ommx/pull/1357))
+
+`Instance.reduce_binary_power()` は、active な目的関数と通常制約に加え、
+active な Indicator の本体の冪も削減します。
+Interpretation Context の式、ラベル、制約のコンテキストは保持します。
+係数の演算に失敗した場合は、Instance 全体が変更前のまま残ります。
+詳細は {meth}`~ommx.Instance.reduce_binary_power` を参照してください。
 
 ## 3.0.0 Beta 9
 
@@ -173,13 +399,13 @@ SCIP の目的関数用補助変数にも、指定した初期値から計算し
 目的関数の項が増える前に書き換えます。非循環の置換は、置換同士の依存関係を
 先に解決し、各多項式の項を一度走査してまとめて処理します。
 
-penaltyによって除去される制約には、エンコード後の式が保存されます。
+penaltyによって無効化される制約には、エンコード後の式が保存されます。
 制約の評価値と元の出力目的値は、決定変数の復元を通じて保持されます。
 詳しくは {meth}`~ommx.Instance.prepare` を参照してください。
 
 ### ⚠ 全種類の制約でIDの番号を一意にする ([#1309](https://github.com/Jij-Inc/ommx/pull/1309))
 
-`Instance`・`ParametricInstance`内では、removedを含む通常制約・Indicator・OneHot・SOS1の
+`Instance`・`ParametricInstance`内では、inactiveを含む通常制約・Indicator・OneHot・SOS1の
 全種類を通じてIDの番号が一意になります。自動追加や変換もこの共通空間から採番し、
 評価後の`Solution`・`SampleSet`でもIDを維持します。
 
@@ -201,7 +427,7 @@ frame = solution.constraints_df(kind="regular")
 ```
 
 コレクションは所有元を保持し、型付きIDで参照された行だけを取得します。整数キーは拒否します。
-モデルの値はAttachedハンドル、結果の値は削除済み制約の情報も含む個別のスナップショットです。
+モデルの値はAttachedハンドル、結果の値はinactive制約の情報も含む個別のスナップショットです。
 種類別プロパティは `.constraints` と `.removed_constraints` に統合し、
 `get_constraint_by_id`・`get_removed_constraint_by_id`と結果の`constraint_ids`は
 添字アクセスと列挙へ置き換えます。モデルの独立したコピーが必要ならAttachedの行を`.detach()`します。
@@ -230,19 +456,21 @@ IDの型は `ConstraintID`、`IndicatorConstraintID`、`OneHotConstraintID`、
 特殊制約の種類が追加されても公開返り値型を変えず、具体的なIDによる添字アクセスでは
 具体型を返します。ソルバー側は未対応種類を黙って除外せず、明示的に拒否します。
 
-Attachedの行は所有元の同一性と型付きIDで比較し、Removedと結果の行は
+Attachedの行は所有元の同一性と型付きIDで比較し、Inactiveと結果の行は
 スナップショットのデータとメタデータで比較します。コレクションとそのビューも
 この比較に従います。型付きIDは `copy`・`deepcopy` に対応し、`.get()` は
 具体的な行の型と代わりの値の型を保持します。不正な検索キーへのエラーは、
 内部enumの抽出失敗を列挙せず、必要な型付きIDの指定方法を示します。
 
-`extract_constraints(name)`は全種類を検索します。`Instance`・`ParametricInstance`では
-添字タプルからAttachedオブジェクトへの辞書、`Solution`・`SampleSet`では違反量への辞書を
+`Instance`・`ParametricInstance` の `extract_active_constraints(name)` は全種類のactiveな
+制約を検索し、添字タプルからAttachedオブジェクトへの辞書を返します。
+`Solution`・`SampleSet` の `extract_constraints(name)` は全種類を検索し、違反量への辞書を
 返します。**通常制約も符号付きの式の値から非負の違反量に変わります。** 決定変数の
 抽出と同様にparametersは無視し、種類をまたぐ添字の重複は`ValueError`にします。
 
-全4種類の所有元に`constraint_names: set[str]`を追加し、`extract_constraints`と同じ
-対象の名前を列挙できます。`ParametricInstance.decision_variable_names`も追加しました。
+`Instance`・`ParametricInstance` は `active_constraint_names: set[str]`、`Solution`・`SampleSet`
+は `constraint_names: set[str]` で、対応する抽出メソッドと同じ対象の名前を列挙できます。
+`ParametricInstance.decision_variable_names`も追加しました。
 未設定の名前とパラメータ名は除外し、同名は1件にまとめます。
 
 ### 🆕 変数の名前と添字から State を作成 ([#1273](https://github.com/Jij-Inc/ommx/pull/1273))
@@ -640,7 +868,7 @@ formulationの検証に失敗すると
 {class}`~ommx.Sos1BigMPromotionBatchRejectedError`となり、`Instance`は
 変更されません。戻り値の{class}`~ommx.Sos1BigMPromotion`はbatch全体のReportで、
 `promoted` Mapから新しいSOS1 IDを取得できます。member、selectorの復元、
-removed rowの情報はInstanceから参照できます。
+inactive rowの情報はInstanceから参照できます。
 
 ### 🆕 区間で定義する決定変数の逐次作成 ([#1185](https://github.com/Jij-Inc/ommx/pull/1185))
 
@@ -791,7 +1019,7 @@ Function、polynomial、constraint、named function、`Instance` のevaluation A
 RustからPythonへの共通error boundaryを直接使います。呼び出し側が渡したstateの不足・
 未知のID・不正な値と、回復可能なdependent-variable assertionは`ValueError`になります。
 Functionとpolynomialを直接partial evaluationする場合は`CoefficientError`を保持し、
-`Instance`が所有するdependencyの正規化と{attr}`removed constraint <ommx.Instance.removed_constraints>`の復元で発生した
+`Instance`が所有するdependencyの正規化とinactive制約の再有効化で発生した
 coefficient failureは`RuntimeError`にfallbackします。
 
 Decision variableの追加とsubstitution、`Function.content_factor`、OneHot/SOS1の
@@ -858,7 +1086,7 @@ source instanceを `INPUT_CLASS` に属するinputへ変換する操作を `Prep
 （[#1111](https://github.com/Jij-Inc/ommx/issues/1111)）。
 
 `INPUT_CLASS` は、{class}`~ommx.InstanceClassClause` の有限和である
-{class}`~ommx.InstanceClass` です。各clauseには、使用中の変数kind、目的関数と制約の
+{class}`~ommx.InstanceClass` です。各clauseには、activeな変数kind、目的関数と制約の
 次数、通常制約とIndicator制約のrelation、OneHot / SOS1制約の有無、最適化senseを
 指定できます。例えば、線形目的関数と線形制約だけを受け入れるclassを記述できます。
 指定できる条件の詳細は {class}`~ommx.InstanceClassClause` を参照してください。
@@ -1329,9 +1557,9 @@ assert state.entries == {1: 2.0, 2: 3.0, 5: 6.0, 10: 5.0, 99: 4.0}
 
 ### ⚠ `Instance` 上の決定変数 role query ([#946](https://github.com/Jij-Inc/ommx/pull/946))
 
-Python SDK では `DecisionVariableUsage` と `DecisionVariableUsageEntry` オブジェクトを公開しない形に整理しました。Adapter が solver input の変数を必要とする場合は {attr}`~ommx.Instance.used_decision_variables` を使い、state role は所有者である Instance から {meth}`~ommx.Instance.decision_variable_role`、{meth}`~ommx.Instance.decision_variable_roles`、{meth}`~ommx.Instance.fixed_decision_variables`、{meth}`~ommx.Instance.dependent_decision_variable_ids`、{meth}`~ommx.Instance.irrelevant_decision_variable_ids` で直接取得してください。
+Python SDK では `DecisionVariableUsage` と `DecisionVariableUsageEntry` オブジェクトを公開しない形に整理しました。Adapter が solver input の変数を必要とする場合は {attr}`~ommx.Instance.active_decision_variables` を使い、state role は所有者である Instance から {meth}`~ommx.Instance.decision_variable_role`、{meth}`~ommx.Instance.decision_variable_roles`、{meth}`~ommx.Instance.fixed_decision_variables`、{meth}`~ommx.Instance.dependent_decision_variable_ids`、{meth}`~ommx.Instance.irrelevant_decision_variable_ids` で直接取得してください。
 
-{meth}`~ommx.Instance.decision_variables_df` は引き続き `state_role` column を含むため、DataFrame ベースの workflow では別の usage object を作らずに `used`、`fixed`、`dependent`、`irrelevant` の分類を確認できます。
+{meth}`~ommx.Instance.decision_variables_df` は引き続き `state_role` column を含むため、DataFrame ベースの workflow では別の usage object を作らずに `active`、`fixed`、`dependent`、`irrelevant` の分類を確認できます。
 
 ### ⚠ 固定された決定変数の値は Instance が所有するようになりました ([#959](https://github.com/Jij-Inc/ommx/pull/959))
 
@@ -1758,7 +1986,7 @@ b = f.evaluate_bound({1: Bound(0.0, 2.0)})
 
 ### ⚠ `Constraint.id` フィールドの削除 ([#806](https://github.com/Jij-Inc/ommx/pull/806))
 
-{class}`~ommx.Constraint` およびその派生型 ({class}`~ommx.IndicatorConstraint` / {class}`~ommx.OneHotConstraint` / {class}`~ommx.Sos1Constraint` / {class}`~ommx.EvaluatedConstraint` / {class}`~ommx.SampledConstraint` / {class}`~ommx.RemovedConstraint`) から `id` フィールド（および `.id` getter、`set_id()`、`id=` コンストラクタ引数）が削除されました。制約IDは {meth}`Instance.from_components <ommx.Instance.from_components>` に渡す `dict[int, Constraint]` のキーとしてのみ保持されます。
+{class}`~ommx.Constraint` およびその派生型 ({class}`~ommx.IndicatorConstraint` / {class}`~ommx.OneHotConstraint` / {class}`~ommx.Sos1Constraint` / {class}`~ommx.EvaluatedConstraint` / {class}`~ommx.SampledConstraint` / `RemovedConstraint`) から `id` フィールド（および `.id` getter、`set_id()`、`id=` コンストラクタ引数）が削除されました。制約IDは {meth}`Instance.from_components <ommx.Instance.from_components>` に渡す `dict[int, Constraint]` のキーとしてのみ保持されます。
 
 ```python
 # Before (2.5.1)
@@ -1780,7 +2008,7 @@ Instance.from_components(..., constraints={5: c}, ...)
 - {class}`~ommx.OneHotConstraint` — 従来 `ConstraintHints.OneHot` として扱われていた one-hot 制約
 - {class}`~ommx.Sos1Constraint` — 従来 `ConstraintHints.Sos1` として扱われていた SOS1 制約
 
-具体的な使い方と評価結果の参照については {class}`~ommx.IndicatorConstraint`・{class}`~ommx.OneHotConstraint`・{class}`~ommx.Sos1Constraint`、Indicator 制約を含む active / removed の扱いについては [候補を評価して結果を判断する](../book/evaluate_and_interpret.md) を参照してください。
+具体的な使い方と評価結果の参照については {class}`~ommx.IndicatorConstraint`・{class}`~ommx.OneHotConstraint`・{class}`~ommx.Sos1Constraint`、Indicator 制約を含む active / inactive の扱いについては [候補を評価して結果を判断する](../book/evaluate_and_interpret.md) を参照してください。
 
 これに伴い旧 API である `ConstraintHints` / `OneHot` / `Sos1` クラス、`Instance.constraint_hints` プロパティ、PySCIPOpt Adapter の `use_sos1` フラグは削除されています。
 

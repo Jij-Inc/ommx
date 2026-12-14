@@ -1,10 +1,175 @@
 # OMMX Python SDK 3.0.x
 
-```{note}
-Python SDK 3.0.0 contains breaking API changes. A migration guide is available in the [Python SDK v2 to v3 Migration Guide](../migration/python_sdk_v2_to_v3.md).
-```
-
 ## Unreleased
+
+### 🛠 Conservative optimality transport after substitution ([#1368](https://github.com/Jij-Inc/ommx/pull/1368))
+
+By default, every successful nonempty {meth}`~ommx.Instance.substitute` or
+{meth}`~ommx.ParametricInstance.substitute` call now sets a retained output
+objective's `preserves_optimality` to `False`, including one captured by that
+call. Reconstructing discrete variables can round their values and reverse
+objective ordering, so {meth}`~ommx.Instance.map_active_optimality` returns
+`Optimality.Unspecified` for that output objective. Its function and sense are
+retained. This conservative rule also applies to simple variable renaming.
+
+If the caller can guarantee ordering preservation, pass
+`substitute(assignments, assume_preserves_optimality=True)`. This is a caller
+assertion, not a check performed by OMMX, and must cover reconstruction including
+discrete rounding at the evaluation tolerances in use. For `ParametricInstance`,
+it must hold for every parameter value for which the result will be used.
+The guarantee becomes `previous_guarantee and assume_preserves_optimality`.
+A newly captured output objective starts with `previous_guarantee=True`.
+An assertion for this substitution cannot restore a guarantee lost earlier.
+
+Empty substitutions remain no-ops. Built-in `log_encode` and `unary_encode`
+retain their own guarantees but do not restore a flag already set to `False`.
+Generic substitution remains an algebraic operation whose equivalence is the
+caller's responsibility.
+
+## 3.0.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
+
+### 🛠 Remove duplicate `Py_tp_repr` slot warnings on Python 3.15 ([#1450](https://github.com/Jij-Inc/ommx/pull/1450))
+
+Removed redundant `__repr__` definitions on enum types (`DecisionVariableRole`, `Sense`, `Equality`, `Optimality`, and `Relaxation`) so importing `ommx` on Python 3.15 no longer emits duplicate `Py_tp_repr` slot deprecation warnings. The `repr()` output is unchanged.
+
+## 3.0.0
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.0)
+
+The Python SDK and the HiGHS, OpenJij, PySCIPOpt, and Python-MIP adapters
+share version `3.0.0`. The SDK requires Python 3.11 or later.
+
+For upgrades from 2.x, see the [v2 to v3 migration guide](../migration/python_sdk_v2_to_v3.md).
+
+### 🛠 Preserve binary bounds in MILP adapters ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
+
+HiGHS, PySCIPOpt, and Python-MIP now respect binary variables fixed to 0 or 1
+by their bounds. Previously, a solver could return the opposite value.
+Importing a Python-MIP model with `model_to_instance()` also preserves these bounds.
+
+### 🛠 Preserve sample IDs in mapping inputs ([#1415](https://github.com/Jij-Inc/ommx/pull/1415))
+
+`Samples` accepts mapping types such as `collections.UserDict`.
+For example, `Samples(UserDict({7: {0: 37}}))` assigns value 37 to variable 0
+in sample 7. A nonempty mapping of variable IDs to numbers describes a
+single assignment with sample ID 0.
+
+### 🛠 Read state entries in variable ID order ([#1412](https://github.com/Jij-Inc/ommx/pull/1412))
+
+`State.keys()`, `values()`, `items()`, and the printed representation follow
+ascending variable ID order. Keys and values now correspond even when read
+from separate accesses to `solution.state`.
+
+### 🛠 Reject unregistered variable IDs in `Instance.substitute` ([#1414](https://github.com/Jij-Inc/ommx/pull/1414))
+
+Register each target and every variable in its replacement expression with the
+instance before calling `substitute`. An unknown ID now raises `ValueError`
+and leaves the instance unchanged, so it can still generate and evaluate states.
+
+### 🛠 Preserve constraint identity in method chains ([#1406](https://github.com/Jij-Inc/ommx/pull/1406))
+
+Metadata setters on standalone `Constraint`, `IndicatorConstraint`,
+`OneHotConstraint`, and `Sos1Constraint` now return the same Python object.
+Calling `c.set_name("limit").set_subscripts([1])` updates both fields on `c`,
+even when the return value is not assigned. The same correction applies to
+`Constraint`'s metadata append methods and `partial_evaluate()`.
+
+### 🛠 Generate test states for unbounded and large variable domains ([#1403](https://github.com/Jij-Inc/ommx/pull/1403))
+
+`Instance.random_state` and `random_samples` remain public test and debugging
+utilities, including for solver adapters. They now generate finite values within
+variable domains even when interval endpoints lie outside `[-100, 100]` or beyond
+the `i64` range. Infinite intervals use a fixed `unbounded_sampling_radius` of 100
+around the point in the bound closest to zero, intersected with the bound.
+Finite intervals are not restricted by this radius. This fixes
+empty-range panics that could also leave the supplied `Rng` unusable.
+
+Interval values whose bound residuals overflow are excluded consistently with
+OMMX's domain validation.
+
+These utilities do not guarantee uniform distributions, stable sequences across
+versions, constraint feasibility, or successful function evaluation. Infeasible
+instances can still be sampled, and different sample groups can have equal states.
+
+### 🛠 Report invalid variable references as ValueError ([#1400](https://github.com/Jij-Inc/ommx/pull/1400))
+
+`Instance` and `ParametricInstance` now raise `ValueError` for undefined variable
+references when constructing a model or adding constraints. Setting an
+`Instance` objective uses the same exception. Fixed or dependent variables used
+in active objectives or constraints, and parameters used as Indicator controls
+or OneHot/SOS1 members, also raise `ValueError`. Diagnostics list the offending
+IDs for the checked reference set, and failed setters leave the model unchanged.
+
+### 🛠 Keep the SampleSet summary schema consistent for empty results ([#1401](https://github.com/Jij-Inc/ommx/pull/1401))
+
+`SampleSet.summary` always returns `objective` (`float64`) and `feasible`
+(`bool`) columns, in that order, with a `uint64` index named `sample_id`.
+An empty result now has the same schema, so column selection, boolean filtering,
+and concatenation work without a special empty-result branch. Non-empty
+summaries also use `uint64` for small sample IDs previously inferred as `int64`.
+Candidates tied on feasibility and objective are ordered by ascending sample ID.
+
+### 🛠 Preserve finite bounds in the HiGHS adapter ([#1395](https://github.com/Jij-Inc/ommx/pull/1395))
+
+The HiGHS adapter now preserves finite variable and constraint bounds throughout
+model construction and solving, including values at or above `1e20`. Only
+explicit infinities represent absent bounds. This fixes large constant
+constraints failing before solving with HiGHS 1.16.0 and prevents large finite
+bounds on other rows or variables from becoming infinite during translation.
+Constant constraints retain their original scale and use HiGHS's configured
+feasibility tolerances.
+
+Failed solver calls and model error statuses raise `OMMXHighsAdapterError`
+without decoding a solution. Large finite bounds can still cause numerical
+failures; these are not reported as `InfeasibleDetected`.
+
+### ⚠ Concrete adapter classes are final ([#1419](https://github.com/Jij-Inc/ommx/pull/1419))
+
+Type checkers now report an error when a class inherits from the HiGHS,
+OpenJij SA, PySCIPOpt, or Python-MIP adapter. To implement a custom adapter,
+subclass `ommx.adapter.SolverAdapter` or `ommx.adapter.SamplerAdapter`.
+
+### ⚠ OpenJij retains the supplied Instance by reference ([#1418](https://github.com/Jij-Inc/ommx/pull/1418))
+
+When constructing `OMMXOpenJijSAAdapter(instance)` directly, keep `instance`
+unchanged until you finish using the adapter, including decoding its results.
+If you need to edit the original during sampling, pass `copy.copy(instance)`
+to the constructor. The `sample` and `solve` class methods still prepare their
+own copy.
+
+### ⚠ Pass a State or mapping for one candidate assignment ([#1413](https://github.com/Jij-Inc/ommx/pull/1413))
+
+APIs accepting a single assignment now require a `State` or a
+`Mapping[int, float]`. Convert a list or generator of variable-value pairs
+with `State(dict(pairs))`. Tuple keys raise `TypeError`. To supply multiple
+candidates, `Samples` still accepts an iterable of assignments.
+
+### 🆕 Construct a Polynomial from a coefficient mapping ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
+
+`Polynomial(terms={(0, 1): 2.0, (): 1.0})` represents `2 x₀ x₁ + 1`.
+The keys contain the variable IDs in each monomial, with `()` for the
+constant term. The constructor also accepts other mapping types such as
+`collections.UserDict`.
+
+## 3.0.0 Release Candidate 1
+
+[![Static Badge](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.0rc1-orange?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.0rc1)
+
+This release candidate follows Beta 9 and targets the stable 3.0.0 release.
+The Python SDK and all solver adapter packages use version `3.0.0rc1`.
+When upgrading from Beta 9, review the API and evaluation changes below;
+when upgrading from v2, start with the migration guide linked above.
+
+### 🛠 Allow zero outside semi-variable bounds ([#1386](https://github.com/Jij-Inc/ommx/pull/1386))
+
+`SemiInteger` and `SemiContinuous` variables now accept zero even when their
+stored interval excludes it. This corrects `Solution.feasible` and
+`SampleSet.feasible`, including their `feasible_relaxed` counterparts.
+For example, a semi-integer variable with `lower=2, upper=4` accepts `0`.
+Values within the evaluation tolerance of zero are also accepted; interval
+membership and integer requirements still apply to other values.
 
 ### 🛠 ⚠ Report infeasible constant constraints through the solver ([#1353](https://github.com/Jij-Inc/ommx/pull/1353))
 
@@ -19,7 +184,7 @@ handlers for `OMMXHighsAdapterError` or `OMMXPySCIPOptAdapterError` around
 construction for this case with an `InfeasibleDetected` handler around
 `solve()`, `solve_without_preparation()`, or `decode()`.
 
-HiGHS also solves models with no used decision variables using an internal
+HiGHS also solves models with no active decision variables using an internal
 fixed variable, which does not appear in the decoded OMMX state. Feasible
 constant rows are retained and their HiGHS dual values are mapped back to the
 corresponding OMMX constraint IDs.
@@ -50,35 +215,82 @@ machine epsilon. This also applies to `to_qubo()` and `to_hubo()` after
 Preparation. See {meth}`~ommx.Instance.as_qubo_format` for the floating-point
 contract.
 
-### Conservative optimality transport after substitution ([#1368](https://github.com/Jij-Inc/ommx/pull/1368))
+### Canonical constraint-family names ([#1390](https://github.com/Jij-Inc/ommx/pull/1390))
 
-By default, every successful nonempty {meth}`~ommx.Instance.substitute` or
-{meth}`~ommx.ParametricInstance.substitute` call now sets a retained output
-objective's `preserves_optimality` to `False`, including one captured by that
-call. Reconstructing discrete variables can round their values and reverse
-objective ordering, so {meth}`~ommx.Instance.map_active_optimality` returns
-`Optimality.Unspecified` for that output objective. Its function and sense are
-retained; this conservative rule also applies to simple variable renaming.
+`str(kind)` for a `ConstraintKind` value and shared diagnostics use lowercase
+kebab-case family names: `regular`, `indicator`, `one-hot`, and `sos1`.
+Update code that compares these display strings. Typed selectors such as
+`ConstraintKind.OneHot` remain unchanged.
 
-If the caller can guarantee ordering preservation, pass
-`substitute(assignments, assume_preserves_optimality=True)`. This is a caller
-assertion, not a check performed by OMMX, and must cover reconstruction including
-discrete rounding at the evaluation tolerances in use. For `ParametricInstance`,
-it must hold for every parameter value for which the result will be used.
-The guarantee becomes `previous_guarantee and assume_preserves_optimality`;
-a newly captured output objective starts with `previous_guarantee=True`.
-An assertion for this substitution cannot restore a guarantee lost earlier.
+### OneHot and SOS1 violation measure ([#1384](https://github.com/Jij-Inc/ommx/pull/1384))
 
-Empty substitutions remain no-ops. Built-in `log_encode` and `unary_encode`
-retain their own guarantees but do not restore a flag already set to `False`.
-Generic substitution remains an algebraic operation whose equivalence is the
-caller's responsibility.
+OneHot and SOS1 now report the **largest variable adjustment needed to satisfy
+the constraint**, choosing the repair that makes this largest adjustment as
+small as possible. For example, repairing OneHot values `(0.9, 0.2, 0)` to
+`(1, 0, 0)` changes the variables by `(0.1, 0.2, 0)`, so the violation is `0.2`.
 
-`Instance.substitute` also rejects unregistered assignment targets and
-right-hand-side variable IDs, including intermediate IDs in chains and
-assignments outside the active formulation. Declare variables before using
-them in substitutions. A rejected call leaves the instance and its guarantee
-unchanged, matching `ParametricInstance`'s reference validation.
+The earlier prerelease summed the adjustments. With the new definition, SOS1
+values `(1, 0.00006, 0.00006)` have violation `0.00006` and pass at tolerance
+`0.0001`. Mathematically, this measure is the L∞ distance to a satisfying assignment.
+
+OneHot evaluation and propagation now require `0 < atol < 0.5` so the zero and
+one neighborhoods do not overlap. This also applies to sample evaluation and
+loading saved results containing OneHot rows. Results saved with a OneHot
+evaluation tolerance of `0.5` or greater are rejected. The general absolute
+tolerance remains unchanged.
+
+### ⚠ Active and inactive constraints ([#1374](https://github.com/Jij-Inc/ommx/pull/1374))
+
+Model `constraints` now contains rows of every role. Use `active_constraints` for active attached handles and `inactive_constraints` for retained inactive rows. Rename `Removed*Constraint` to `Inactive*Constraint`, `relax_*` / `restore_*` to `deactivate_*` / `activate_*`, and `from_components` inputs to `active_*` / `inactive_*`.
+
+On `Instance` and `ParametricInstance`, `constraint_names` becomes `active_constraint_names` and `extract_constraints(name)` becomes `extract_active_constraints(name)`. Their active-only scope and return types are unchanged. `Solution` and `SampleSet` keep their existing names.
+
+Each constraint exposes a `role` property of type `ConstraintRole`. `EVALUATION_ONLY` participates in numerical evaluation; `FEASIBILITY_CHECK` additionally participates in normal feasibility; `ACTIVE` additionally belongs to the Active Formulation. Inactive rows have role `FEASIBILITY_CHECK` by default and `EVALUATION_ONLY` when `skip_feasibility_check=True`. Inactive is the umbrella term for these two roles. Roles describe how a constraint is used, independently of its evaluation stage.
+
+`Solution.feasible` and `SampleSet.feasible` remain properties and check constraints with the `FEASIBILITY_CHECK` or `ACTIVE` role. `feasible_relaxed` remains a property checking active constraints only. Both check variable domains. SampleSet's `best_feasible` and `best_feasible_id` also remain properties; `feasible_ids()` remains a method without arguments. Feasibility queries and sample selection do not take `min_role`.
+
+For `total_violation()` and `constraints_df`, the order is `EVALUATION_ONLY < FEASIBILITY_CHECK < ACTIVE`; `min_role` includes rows at or above the minimum. The default total violation uses `FEASIBILITY_CHECK`, matching the constraints checked by `feasible`; `ACTIVE` matches `feasible_relaxed`. `constraints_df` replaces `removed=` with this selector, defaults to `EVALUATION_ONLY` to include all rows, and always includes `role`. Request `include=["inactive_reason"]` for reasons.
+
+The v1 schema is unchanged and v1 export rejects a true skip flag; use v2 to preserve it. See the [migration guide](../migration/python_sdk_v2_to_v3.md) for the full API mapping.
+
+The `ommx.v2` protobuf format is still pre-release; its version is separate from the Python SDK version. This update does not guarantee compatibility with earlier pre-release v2 data. Field numbers, types, and structure may change, and unchanged field numbers are not a compatibility commitment. `required_features` remains the mechanism for rejecting unsupported semantic extensions.
+
+Indicator result properties and DataFrame columns now use `indicator_on` for the indicator's ON/OFF state at the evaluated candidate, independently of constraint role.
+
+Indicator configuration uses `trigger_value=0` or `trigger_value=1` (the default), replacing the boolean `activate_on_zero`. The integer property and DataFrame column describe when the body applies; `indicator_on` remains the evaluated boolean result. Instance-class clauses use `allowed_indicator_trigger_values`, and unsupported values are reported by `IndicatorTriggerNotAllowed` with `trigger_value` and `allowed_trigger_values`.
+
+OneHot/SOS1 result properties rename `active_variable` to `selected_variable`, including per-sample mappings. DataFrame columns use `selected_variable` and `selected_variable.<sample_id>`. This reports selection at a candidate, independently of variable or constraint membership in the Active Formulation. Evaluation behavior is unchanged.
+
+The Active Formulation also names its variables explicitly: use `active_decision_variables` and `DecisionVariableRole.Active`. The `state_role` value is `"active"`. Adapters consume active variables and active constraints; row-level `used_ids` retain their reference meaning.
+
+### Reject v1 exports that would discard special-constraint results ([#1380](https://github.com/Jij-Inc/ommx/pull/1380))
+
+`to_v1_bytes()` is a compatibility serialization format for older OMMX SDKs;
+v3 features that cannot be represented in v1 require `to_v2_bytes()`.
+`Solution.to_v1_bytes()` and `SampleSet.to_v1_bytes()` now raise `RuntimeError`
+when Indicator, OneHot, or SOS1 results are retained, including Indicators that
+are OFF, satisfied constraints, and inactive rows. Use `to_v2_bytes()` to preserve them.
+Regular-only v1 exports remain available when they satisfy the other v1 export
+restrictions; existing v1 readers retain their behavior.
+`from_v1_bytes()` is documented as compatibility import that aims to recover
+legacy data without changing its mathematical meaning. Current recovery limits
+are explicit; implementation improvements are tracked separately in
+[#1381](https://github.com/Jij-Inc/ommx/issues/1381).
+See the [migration guide](../migration/python_sdk_v2_to_v3.md) for versioned serialization.
+
+### Preserve reporting expressions during transformations ([#1363](https://github.com/Jij-Inc/ommx/pull/1363))
+
+`Instance.substitute()`, `ParametricInstance.substitute()`, and integer encoding
+preserve named functions, inactive constraints, and existing output objectives
+as Interpretation Context. Evaluation reconstructs substituted variables before
+interpreting these expressions. Substitution rejects targets that are already
+fixed or dependent; to change their representation, start from the original
+model or substitute the remaining independent variables.
+
+`Instance.partial_evaluate()` also retains named-function expressions. If you
+need a simplified standalone expression, call `NamedFunction.partial_evaluate()`
+explicitly. See {meth}`~ommx.Instance.substitute` and
+{meth}`~ommx.Instance.partial_evaluate` for the reconstruction contract.
 
 ### Require Python 3.11 and add Python 3.15 SDK support ([#1343](https://github.com/Jij-Inc/ommx/pull/1343))
 
@@ -93,6 +305,35 @@ also depends on the underlying solver's Python support.
 
 The SDK now allows pandas 3. PyArrow remains a required runtime
 dependency for storing and loading Artifact DataFrames in Parquet format.
+
+### Indicator constraints triggered at zero ([#1373](https://github.com/Jij-Inc/ommx/pull/1373))
+
+Indicators can enforce their body when the controlling binary variable is zero
+or one. Use `trigger_value=0` for the zero case; the default remains one.
+For example, add an equality that applies only when `z` is zero:
+
+```python
+from ommx import Instance
+
+instance = Instance.minimize()
+z = instance.new_binary("z")
+x = instance.new_binary("x")
+instance.add_indicator_constraint((x == 1).with_indicator(z, trigger_value=0))
+```
+
+PySCIPOpt and Big-M conversion support both trigger values. Instance classes
+can restrict the allowed values, and v2 serialization declares the required
+feature for zero-triggered Indicators so unsupported readers reject them.
+See the Indicator trigger values section in the
+[migration guide](../migration/python_sdk_v2_to_v3.md).
+
+### Reduce binary powers in Indicator bodies ([#1357](https://github.com/Jij-Inc/ommx/pull/1357))
+
+`Instance.reduce_binary_power()` now reduces powers in active Indicator bodies
+as well as the active objective and regular constraints. It preserves
+Interpretation Context expressions, labels, and constraint context. If
+coefficient arithmetic fails, the entire instance remains unchanged.
+See {meth}`~ommx.Instance.reduce_binary_power`.
 
 ## 3.0.0 Beta 9
 
@@ -148,7 +389,7 @@ assert not instance.evaluate({x.id: 0.4}).feasible
 
 The value set must be non-empty and contain unique, finite numbers. OMMX
 preserves the exact set through evaluation, sampling, and v1/v2 serialization.
-The bounds give its minimum and maximum. MPS export rejects a solver-used
+The bounds give its minimum and maximum. MPS export rejects an active
 finite-domain variable because bounds cannot represent an arbitrary set of allowed values.
 See {meth}`~ommx.DecisionVariable.finite_domain` for the domain and DataFrame representation.
 
@@ -184,14 +425,14 @@ before fixed penalties. `to_qubo()` and `to_hubo()` use this order, so constrain
 are rewritten before their squares expand the objective. Acyclic substitution
 resolves assignment dependencies and visits each polynomial's terms once.
 
-Constraints removed by the penalty phase now store their encoded expressions.
+Constraints deactivated by the penalty phase now store their encoded expressions.
 Their evaluated values and the original output objective are preserved through
 decision-variable reconstruction. See {meth}`~ommx.Instance.prepare`.
 
 ### ⚠ Unique constraint numbers across families ([#1309](https://github.com/Jij-Inc/ommx/pull/1309))
 
 Constraint numbers are now unique across regular, Indicator, OneHot, and SOS1
-constraints, including removed constraints, within each `Instance` or
+constraints, including inactive constraints, within each `Instance` or
 `ParametricInstance`. Automatic additions and transformations allocate from this
 shared space. Evaluation preserves the identities in `Solution` and `SampleSet`.
 
@@ -214,7 +455,7 @@ frame = solution.constraints_df(kind="regular")
 
 Collections retain their owner and fetch a row only when indexed by a typed ID.
 Integer keys are rejected. Model values are attached handles; result values are
-individual snapshots including retained removed constraints and their metadata.
+individual snapshots including retained inactive constraints and their metadata.
 The family-specific model properties are consolidated into `.constraints` and
 `.removed_constraints`; `get_constraint_by_id`, `get_removed_constraint_by_id`,
 and result `constraint_ids` are replaced by indexing and iteration. Use `.detach()`
@@ -247,20 +488,23 @@ types, so adding a special-constraint family does not change their public
 return types. Concrete-ID indexing keeps precise overloads. Solver consumers
 explicitly reject unsupported families instead of silently omitting constraints.
 
-Attached rows compare by owner identity and typed ID; removed and result rows
+Attached rows compare by owner identity and typed ID; inactive and result rows
 compare their snapshot data and metadata. Collections and their views use that
 row equality. Typed IDs support `copy` and `deepcopy`, and `.get()` preserves
 both the concrete row type and the default value's type. Invalid lookup keys
 report the required typed-ID input without exposing internal enum extraction.
 
-`extract_constraints(name)` now searches every family. On `Instance` and
-`ParametricInstance` it returns attached objects keyed by subscript tuples; on
-`Solution` and `SampleSet` it returns nonnegative violations. **Regular constraints
+On `Instance` and `ParametricInstance`, `extract_active_constraints(name)` searches
+every family of active constraints and returns attached objects keyed by subscript
+tuples. On `Solution` and `SampleSet`, `extract_constraints(name)` searches every
+family and returns nonnegative violations. **Regular constraints
 now return violations instead of signed function values.** Parameters are ignored,
 as in variable extraction; duplicate subscripts across families raise `ValueError`.
 
-All four owners provide `constraint_names: set[str]` for the same scope as
-`extract_constraints`. `ParametricInstance.decision_variable_names` lists variable
+`Instance` and `ParametricInstance` provide `active_constraint_names: set[str]`;
+`Solution` and `SampleSet` provide `constraint_names: set[str]`. Each name query
+has the same scope as its corresponding extraction method.
+`ParametricInstance.decision_variable_names` lists variable
 names without including parameters. Unnamed rows are excluded and names are deduplicated.
 
 ### 🆕 Create states from variable names and subscripts ([#1273](https://github.com/Jij-Inc/ommx/pull/1273))
@@ -399,7 +643,7 @@ previously accepted.
 
 To migrate your code, use {meth}`~ommx.Solution.total_violation` in place of
 `total_violation_l1()`; `total_violation_l2()` has been removed. The total sums
-violations of regular, Indicator, OneHot, SOS1, and removed constraints.
+violations of regular, Indicator, OneHot, SOS1, and inactive constraints.
 
 ```python
 # Beta 6 syntax. See the migration guide for the current typed-ID API.
@@ -681,7 +925,7 @@ claimed formulation fails validation,
 {class}`~ommx.Sos1BigMPromotionBatchRejectedError` is raised and the `Instance`
 remains unchanged. The returned {class}`~ommx.Sos1BigMPromotion` is a batch
 report whose `promoted` map identifies the new SOS1 constraint. Membership,
-selector reconstruction, and removed rows can be queried from the Instance.
+selector reconstruction, and inactive rows can be queried from the Instance.
 
 ### 🆕 Incremental constructors for interval-domain variables ([#1185](https://github.com/Jij-Inc/ommx/pull/1185))
 
@@ -841,8 +1085,8 @@ APIs use the shared Rust-to-Python error boundary directly. Missing or unknown
 caller-owned state, invalid caller-provided values, and recoverable
 dependent-variable assertions raise `ValueError`. Direct function and
 polynomial partial evaluation preserves `CoefficientError`, while coefficient
-failures from `Instance`-owned dependency normalization and removed-constraint
-restoration fall back to `RuntimeError`.
+failures from `Instance`-owned dependency normalization and inactive-constraint
+activation fall back to `RuntimeError`.
 
 Decision-variable insertion and substitution, `Function.content_factor`, and
 OneHot/SOS1 construction also use this boundary directly. Duplicate decision
@@ -888,7 +1132,7 @@ the magnitude.
 
 `prepare()` updates the instance in place. When you evaluate returned solutions
 and samples, OMMX can restore source-variable values and check constraints that
-were removed during preparation. If a later preparation step fails, changes
+became inactive during preparation. If a later preparation step fails, changes
 from earlier completed steps remain. If you are migrating from v2 or Beta 2,
 replace OpenJij's model-conversion options and the prerelease
 `OpenJijPreparation*` APIs with this common workflow. See
@@ -1405,9 +1649,9 @@ assert state.entries == {1: 2.0, 2: 3.0, 5: 6.0, 10: 5.0, 99: 4.0}
 
 ### ⚠ Decision variable role queries on `Instance` ([#946](https://github.com/Jij-Inc/ommx/pull/946))
 
-The Python SDK no longer exposes `DecisionVariableUsage` or `DecisionVariableUsageEntry` objects. Use {attr}`~ommx.Instance.used_decision_variables` when adapters need the solver input variables, and use {meth}`~ommx.Instance.decision_variable_role`, {meth}`~ommx.Instance.decision_variable_roles`, {meth}`~ommx.Instance.fixed_decision_variables`, {meth}`~ommx.Instance.dependent_decision_variable_ids`, and {meth}`~ommx.Instance.irrelevant_decision_variable_ids` to query state roles directly from the owning Instance.
+The Python SDK no longer exposes `DecisionVariableUsage` or `DecisionVariableUsageEntry` objects. Use {attr}`~ommx.Instance.active_decision_variables` when adapters need the solver input variables, and use {meth}`~ommx.Instance.decision_variable_role`, {meth}`~ommx.Instance.decision_variable_roles`, {meth}`~ommx.Instance.fixed_decision_variables`, {meth}`~ommx.Instance.dependent_decision_variable_ids`, and {meth}`~ommx.Instance.irrelevant_decision_variable_ids` to query state roles directly from the owning Instance.
 
-{meth}`~ommx.Instance.decision_variables_df` continues to include the `state_role` column, so DataFrame-based workflows can inspect `used`, `fixed`, `dependent`, and `irrelevant` roles without constructing a separate usage object.
+{meth}`~ommx.Instance.decision_variables_df` continues to include the `state_role` column, so DataFrame-based workflows can inspect `active`, `fixed`, `dependent`, and `irrelevant` roles without constructing a separate usage object.
 
 ### ⚠ Fixed decision-variable values are owned by instances ([#959](https://github.com/Jij-Inc/ommx/pull/959))
 
@@ -1834,7 +2078,7 @@ See the GitHub Release above for full details. The following summarizes the main
 
 ### ⚠ Removal of the `Constraint.id` field ([#806](https://github.com/Jij-Inc/ommx/pull/806))
 
-The `id` field (along with the `.id` getter, `set_id()`, and `id=` constructor argument) is removed from {class}`~ommx.Constraint` and its variants ({class}`~ommx.IndicatorConstraint` / {class}`~ommx.OneHotConstraint` / {class}`~ommx.Sos1Constraint` / {class}`~ommx.EvaluatedConstraint` / {class}`~ommx.SampledConstraint` / {class}`~ommx.RemovedConstraint`). A constraint's ID now exists only as the key of the `dict[int, Constraint]` passed to {meth}`Instance.from_components <ommx.Instance.from_components>`.
+The `id` field (along with the `.id` getter, `set_id()`, and `id=` constructor argument) is removed from {class}`~ommx.Constraint` and its variants ({class}`~ommx.IndicatorConstraint` / {class}`~ommx.OneHotConstraint` / {class}`~ommx.Sos1Constraint` / {class}`~ommx.EvaluatedConstraint` / {class}`~ommx.SampledConstraint` / `RemovedConstraint`). A constraint's ID now exists only as the key of the `dict[int, Constraint]` passed to {meth}`Instance.from_components <ommx.Instance.from_components>`.
 
 ```python
 # Before (2.5.1)
@@ -1856,7 +2100,7 @@ In addition to regular constraints, the following three special constraint types
 - {class}`~ommx.OneHotConstraint` — replaces the previous `ConstraintHints.OneHot` metadata
 - {class}`~ommx.Sos1Constraint` — replaces the previous `ConstraintHints.Sos1` metadata
 
-For concrete usage, evaluation-result access, and the Indicator relax / restore workflow, see {class}`~ommx.IndicatorConstraint`, {class}`~ommx.OneHotConstraint`, {class}`~ommx.Sos1Constraint`.
+For concrete usage, evaluation-result access, and the Indicator deactivation / activation workflow, see {class}`~ommx.IndicatorConstraint`, {class}`~ommx.OneHotConstraint`, {class}`~ommx.Sos1Constraint`.
 
 Accordingly, the legacy `ConstraintHints` / `OneHot` / `Sos1` classes, the `Instance.constraint_hints` property, and the PySCIPOpt Adapter's `use_sos1` flag are removed.
 

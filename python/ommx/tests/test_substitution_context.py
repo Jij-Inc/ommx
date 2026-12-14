@@ -14,8 +14,26 @@ from ommx import (
     Parameter,
     ParametricInstance,
     Polynomial,
+    Rng,
     Sense,
 )
+
+
+@pytest.mark.parametrize("unknown_target", [False, True], ids=["rhs", "target"])
+def test_instance_rejects_undefined_substitution_ids_atomically(unknown_target):
+    instance = Instance.minimize()
+    x = instance.new_binary("x")
+    instance.objective = x
+    before = instance.to_v2_bytes()
+
+    assignments = {55: x} if unknown_target else {x.id: DecisionVariable.binary(55)}
+    with pytest.raises(ValueError, match=r"Undefined variable ID.*VariableID\(55\)"):
+        instance.substitute(assignments)
+
+    assert instance.to_v2_bytes() == before
+    state = instance.random_state(Rng())
+    assert set(state.entries) == {x.id}
+    assert instance.evaluate(state).objective == state.entries[x.id]
 
 
 @pytest.mark.parametrize("parametric", [False, True])
@@ -31,7 +49,7 @@ def test_substitution_rejects_undefined_ids_atomically(
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, y, z],
-        constraints={7: x <= 1},
+        active_constraints={7: x <= 1},
         named_functions=[NamedFunction(id=9, function=x + y)],
     )
     if previous is not None:
@@ -72,7 +90,7 @@ def test_substitution_rounding_cannot_transport_optimality(parametric, existing_
         sense=Sense.Minimize,
         objective=2**22 * x - b,
         decision_variables=[x, b],
-        constraints={},
+        active_constraints={},
     )
     if existing_output:
         instance.convert_active_objective(Sense.Maximize)
@@ -110,7 +128,7 @@ def test_substitution_composes_caller_optimality_assumption(
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, y, z],
-        constraints={},
+        active_constraints={},
     )
     source_objective = source.objective
     if existing_guarantee is not None:
@@ -167,7 +185,7 @@ def test_substitution_composes_guarantee_without_active_objective_change(
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, y, z],
-        constraints={},
+        active_constraints={},
     )
     instance.convert_active_objective(Sense.Maximize)
     target = instance.as_parametric_instance() if parametric else instance
@@ -194,7 +212,7 @@ def test_exact_encoding_does_not_restore_lost_substitution_guarantee(
         sense=Sense.Minimize,
         objective=x + y,
         decision_variables=[x, y, z],
-        constraints={},
+        active_constraints={},
     )
     instance.convert_active_objective(Sense.Maximize)
     if invalidate_first:
@@ -216,7 +234,7 @@ def test_substitution_without_distinct_output_keeps_identical_objective_ordering
         sense=Sense.Minimize,
         objective=b,
         decision_variables=[x, y, b],
-        constraints={},
+        active_constraints={},
     )
     target = instance.as_parametric_instance() if parametric else instance
     target.substitute({0: y})
@@ -240,7 +258,7 @@ def test_reassigning_dependency_is_rejected_without_changing_output(parametric):
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, y, z],
-        constraints={},
+        active_constraints={},
         named_functions=[NamedFunction(id=9, function=x)],
     )
     target = instance.as_parametric_instance() if parametric else instance
@@ -285,7 +303,7 @@ def test_substitution_rejects_fixed_targets_atomically(
         sense=Sense.Minimize,
         objective=x + z,
         decision_variables=[x, y, z],
-        constraints={},
+        active_constraints={},
     )
     if normalize_dependency:
         instance.substitute({0: y})
@@ -307,7 +325,7 @@ def test_integer_encoding_cannot_replace_existing_representation(first, second):
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x],
-        constraints={},
+        active_constraints={},
     )
     getattr(instance, first)({0})
     before = instance.to_v2_bytes()
@@ -329,19 +347,19 @@ def test_partial_evaluate_preserves_reporting_context(path):
         sense=Sense.Minimize,
         objective=0 if path == "fixed_only" else x + y,
         decision_variables=[x, y, z],
-        constraints={7: x + y == 1},
+        active_constraints={7: x + y == 1},
         named_functions=[
             NamedFunction(id=9, function=metric, name="metric", subscripts=[4])
         ],
-        one_hot_constraints={8: OneHotConstraint(variables=[x, y])}
+        active_one_hot_constraints={8: OneHotConstraint(variables=[x, y])}
         if path == "one_hot"
         else {},
     )
-    instance.relax_constraint(7, "retained source")
+    instance.deactivate_constraint(7, "retained source")
     if path == "dependent":
         instance.substitute({2: 2 * x})
     before = instance.to_v2_bytes()
-    removed = instance.removed_constraints[ConstraintID(7)].function
+    inactive = instance.inactive_constraints[ConstraintID(7)].function
     fixed = instance.partial_evaluate({0: 1.0000005}, atol=1e-6)
     assert instance.to_v2_bytes() == before
     for result in (fixed, Instance.from_v2_bytes(fixed.to_v2_bytes())):
@@ -349,7 +367,7 @@ def test_partial_evaluate_preserves_reporting_context(path):
         assert nf.function == metric
         assert nf.name == "metric"
         assert nf.subscripts == [4]
-        assert result.removed_constraints[ConstraintID(7)].function == removed
+        assert result.inactive_constraints[ConstraintID(7)].function == inactive
         assert result.fixed_decision_variables()[0] == 1
         if path == "one_hot":
             assert result.fixed_decision_variables()[1] == 0
@@ -375,7 +393,7 @@ def test_partial_evaluate_does_not_expand_reporting_coefficients(active):
         sense=Sense.Minimize,
         objective=x if active else 0,
         decision_variables=[x, y],
-        constraints={},
+        active_constraints={},
         named_functions=[NamedFunction(id=9, function=metric)],
     )
     fixed = instance.partial_evaluate({1: 2})
@@ -397,7 +415,7 @@ def test_substitution_preserves_named_function_for_reconstructed_values(
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, *bits],
-        constraints={7: x <= 1},
+        active_constraints={7: x <= 1},
         named_functions=[NamedFunction(id=9, function=metric, name="source_metric")],
     )
     if existing_output:
@@ -466,7 +484,7 @@ def test_substitution_active_overflow_is_atomic(operation, assume_preserves_opti
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, *bits],
-        constraints={7: overflowing <= 0},
+        active_constraints={7: overflowing <= 0},
         named_functions=[NamedFunction(id=9, function=x * x)],
     )
     instance.convert_active_objective(Sense.Maximize)
@@ -496,7 +514,7 @@ def test_substitution_only_in_context_does_not_capture_objective(operation):
         sense=Sense.Minimize,
         objective=0,
         decision_variables=[x, *bits],
-        constraints={},
+        active_constraints={},
         named_functions=[NamedFunction(id=9, function=source)],
     )
     if operation == "parametric":
@@ -533,7 +551,7 @@ def test_parametric_substitution_keeps_source_until_parameter_specialization(
         objective=x,
         decision_variables=[x, b],
         parameters=[p],
-        constraints={},
+        active_constraints={},
         named_functions=[NamedFunction(id=9, function=x * x + p)],
     )
     source = instance.named_functions[0].function
@@ -561,7 +579,7 @@ def test_substitution_allows_intentionally_restricted_domain(parametric):
         sense=Sense.Minimize,
         objective=x,
         decision_variables=[x, b],
-        constraints={},
+        active_constraints={},
         named_functions=[NamedFunction(id=9, function=x * x)],
     )
     if parametric:
