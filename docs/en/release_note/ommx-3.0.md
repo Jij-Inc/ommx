@@ -1,6 +1,12 @@
 # OMMX Python SDK 3.0.x
 
-## Unreleased
+## 3.0.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
+
+### 🛠 Remove duplicate `Py_tp_repr` slot warnings on Python 3.15 ([#1450](https://github.com/Jij-Inc/ommx/pull/1450))
+
+Removed redundant `__repr__` definitions on enum types (`DecisionVariableRole`, `Sense`, `Equality`, `Optimality`, and `Relaxation`) so importing `ommx` on Python 3.15 no longer emits duplicate `Py_tp_repr` slot deprecation warnings. The `repr()` output is unchanged.
 
 ## 3.0.0
 

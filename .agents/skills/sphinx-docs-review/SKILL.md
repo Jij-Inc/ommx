@@ -14,11 +14,6 @@ generation pipeline. A file being under `docs/` is not sufficient by itself.
 For example, a PyO3 docstring parse failure needs this workflow; reordering a
 Tutorial's explanation of feasibility does not.
 
-Reader prerequisites, concept order, cognitive load, and independent reading
-paths belong to `book-reading-review`. Use both only when the request actually
-includes both concerns; neither skill requires loading the other or running
-its checks merely because documentation changed.
-
 Treat generated files as evidence of the handwritten source/configuration, not
 as the first review surface. Start from the owner of the documentation behavior,
 then sample generated artifacts to confirm the behavior is reflected correctly.
