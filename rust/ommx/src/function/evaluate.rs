@@ -520,10 +520,8 @@ impl Evaluate for Function {
         atol: crate::ATol,
     ) -> crate::Result<Self::SampledOutput> {
         match self {
-            Function::Zero => Sampled::constants(samples.iter().map(|(id, _)| *id), 0.0),
-            Function::Constant(c) => {
-                Sampled::constants(samples.iter().map(|(id, _)| *id), c.into_inner())
-            }
+            Function::Zero => Ok(samples.constant_for_ids(0.0)),
+            Function::Constant(c) => Ok(samples.constant_for_ids(c.into_inner())),
             Function::Linear(f) => ensure_finite_sampled_results(
                 "polynomial function",
                 f.evaluate_samples(samples, atol)?,

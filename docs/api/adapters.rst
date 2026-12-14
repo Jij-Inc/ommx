@@ -19,13 +19,20 @@ input. The :class:`~ommx_pyscipopt_adapter.OMMXPySCIPOptAdapter` Reference has a
 complete example of selecting a policy, preparing a model, and solving it
 without further preparation.
 
+When constructing an Adapter directly, keep the supplied Instance unchanged
+from construction until you finish using that Adapter. This includes configuring
+or running the backend via ``solver_input`` or ``sampler_input`` and decoding its
+results. The Adapter may retain the Instance by reference for evaluation. If you need
+to edit the original in the meantime, pass ``copy.copy(instance)`` to the
+constructor. For ``*_without_preparation``, keep the input unchanged for the
+duration of the call.
+
 Packages developed in this repository
 -------------------------------------
 
-Until the 3.0.0 stable release, this Reference and the Book both describe
-``main``. Follow the :doc:`installation guide </getting_started/install>` to
-choose the latest published prerelease or install the SDK and adapters from
-the same ``main`` checkout. Use ``main`` for features not yet released.
+Follow the :doc:`installation guide </getting_started/install>` to install the latest
+stable SDK and adapters from PyPI. For unreleased features, install the SDK and
+adapters from the same ``main`` checkout.
 
 .. list-table::
    :header-rows: 1

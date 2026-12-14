@@ -1943,7 +1943,7 @@ impl Instance {
 
     /// Evaluate the given {class}`~ommx.State` into a {class}`~ommx.Solution`.
     ///
-    /// Accepts a State, an ID-to-value mapping, or an iterable of ID/value pairs.
+    /// Accepts a State or an ID-to-value mapping.
     /// This checks one candidate against this problem's variable domains and
     /// constraints and computes its output objective; it does not search for a
     /// better candidate or prove optimality. An infeasible candidate can still
@@ -2775,7 +2775,9 @@ impl Instance {
     ///
     /// **Args:**
     /// - `assignments`: A dict mapping decision variable IDs to the function
-    ///   expressions that should replace them.
+    ///   expressions that should replace them. Register each target and every
+    ///   variable in its replacement expression with this Instance first.
+    ///   An unknown ID raises ``ValueError`` and leaves the Instance unchanged.
     ///
     /// **Important:**
     /// This method performs an algebraic rewrite. It does not automatically

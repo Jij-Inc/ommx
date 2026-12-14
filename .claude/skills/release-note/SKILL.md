@@ -41,26 +41,6 @@ Do NOT include:
    - `docs/en/release_note/ommx-{version}.md`
    - `docs/ja/release_note/ommx-{version}.md`
 
-5. Append entries to both files following the existing format:
-   - Use `###` headings with PR link: `### Feature name ([#NNN](https://github.com/Jij-Inc/ommx/pull/NNN))`
-   - Place under appropriate `##` section (New Features, Bug Fixes, Breaking Changes, etc.)
-   - Include code examples if the change adds new API
-   - English first, then write the Japanese version as a natural translation (not machine-translated tone)
+5. Follow the shared [Python SDK entry format](../../../.agents/skills/release-note/SKILL.md#python-sdk-entry-format) for heading examples, emoji, and sort order. Include a code example for new APIs. Write the English entry first, then translate it naturally into Japanese.
 
 6. Show the user the diff of what was added for review.
-
-## Format reference
-
-English:
-```markdown
-### Feature name ([#123](https://github.com/Jij-Inc/ommx/pull/123))
-
-Description of the change from the user's perspective. Include code examples for new API.
-```
-
-Japanese:
-```markdown
-### 機能名 ([#123](https://github.com/Jij-Inc/ommx/pull/123))
-
-ユーザー視点での変更の説明。新しいAPIにはコード例を含める。
-```

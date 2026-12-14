@@ -1,30 +1,30 @@
 # Install the Python SDK and adapters
 
-**Until the 3.0.0 stable release, both the Book and API Reference describe `main`.** You can install either the latest published prerelease or the source on `main`.
+Install the Python SDK from PyPI to use the latest stable release. Choose the source checkout if you need an unreleased change.
 
 | Installation | Choose it when |
 |---|---|
-| Latest prerelease | You want to start with published packages. A compatible wheel avoids building the SDK locally. |
-| `main` | You need changes that have not been released yet, or want to work from the same source as the current documentation. |
+| Latest stable release | You want to start with published packages. A compatible wheel avoids building the SDK locally. |
+| `main` | You need a change that is available on the development branch. |
 
-A prerelease can lag behind the documentation. If a documented API is not yet available in your installed release, use `main`. Start with the SDK and add an adapter when you need a solver.
+Start with the SDK and add an adapter when you need a solver.
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/). These instructions use Python 3.12, which uv can install if needed.
 
 (install-python-sdk)=
 ## 1. Install the Python SDK
 
-### Latest prerelease
+### Latest stable release
 
 Create a working project outside the OMMX repository:
 
 ```sh
 uv init --bare --python 3.12 ommx-work
 cd ommx-work
-uv add --python 3.12 --prerelease=allow ommx
+uv add --python 3.12 ommx
 ```
 
-This selects the latest compatible published version, including prereleases, and records the dependencies in `pyproject.toml` and `uv.lock`. Run subsequent commands for this route from `ommx-work`.
+This selects the latest stable release compatible with your environment and records the dependencies in `pyproject.toml` and `uv.lock`. Run subsequent commands for this route from `ommx-work`.
 
 ### main
 
@@ -51,15 +51,15 @@ To run an example saved as a script, use `uv run --no-sync python example.py`. T
 (install-adapters)=
 ## 2. Add an adapter when you need a solver
 
-Use the commands for the same installation route as your SDK. For prereleases, `uv add` resolves the SDK and adapters together in your working project. For `main`, `--inexact` keeps other adapters and Notebook packages you have already added.
+Use the commands for the same installation route as your SDK. For published packages, `uv add` resolves the SDK and adapters together in your working project. For `main`, `--inexact` keeps other adapters and Notebook packages you have already added.
 
 (install-pyscipopt-adapter)=
 ### PySCIPOpt Adapter
 
-Latest prerelease:
+Latest stable release:
 
 ```sh
-uv add --prerelease=allow ommx-pyscipopt-adapter
+uv add ommx-pyscipopt-adapter
 ```
 
 main:
@@ -73,10 +73,10 @@ The {class}`~ommx_pyscipopt_adapter.OMMXPySCIPOptAdapter` Reference contains com
 (install-highs-adapter)=
 ### HiGHS Adapter
 
-Latest prerelease:
+Latest stable release:
 
 ```sh
-uv add --prerelease=allow ommx-highs-adapter
+uv add ommx-highs-adapter
 ```
 
 main:
@@ -90,10 +90,10 @@ The {class}`~ommx_highs_adapter.OMMXHighsAdapter` Reference includes a complete 
 (install-python-mip-adapter)=
 ### Python-MIP Adapter
 
-Latest prerelease:
+Latest stable release:
 
 ```sh
-uv add --prerelease=allow ommx-python-mip-adapter
+uv add ommx-python-mip-adapter
 ```
 
 main:
@@ -107,10 +107,10 @@ Use {class}`~ommx_python_mip_adapter.OMMXPythonMIPAdapter` to solve an OMMX prob
 (install-openjij-adapter)=
 ### OpenJij Adapter
 
-Latest prerelease:
+Latest stable release:
 
 ```sh
-uv add --prerelease=allow ommx-openjij-adapter
+uv add ommx-openjij-adapter
 ```
 
 main:
@@ -123,7 +123,7 @@ This also installs OpenJij itself. Other adapters and solver license setup are u
 
 ## 3. Add Notebook and plotting tools when needed
 
-For the prerelease project, record additional tools as dependencies:
+For your PyPI-based project, record additional tools as dependencies:
 
 ```sh
 uv add ipykernel
@@ -141,14 +141,14 @@ In a Jupyter-capable editor, select your chosen directory's `.venv` as the kerne
 uv run --no-sync python -m ipykernel install --user --name ommx-book --display-name "OMMX Book"
 ```
 
-For plotting, use `uv add matplotlib` in the prerelease project or `uv pip install matplotlib` in the `main` checkout.
+For plotting, use `uv add matplotlib` in your PyPI-based project or `uv pip install matplotlib` in the `main` checkout.
 
 ## Update the environment
 
-For the latest prerelease, update the SDK and all adapters recorded in the project together:
+In your PyPI-based project, update the SDK and all adapters recorded in the project together:
 
 ```sh
-uv sync --upgrade --prerelease=allow
+uv sync --upgrade
 ```
 
 For `main`:
@@ -170,10 +170,10 @@ uv run --no-sync ommx --version
 uv run --no-sync ommx --help
 ```
 
-To install only the CLI without the Python SDK, get the `main` source as above and build it with Rust from the checkout root:
+To install the latest stable standalone CLI with the Rust toolchain, run
 
 ```sh
-cargo install --locked --path rust/ommx --features cli
+cargo install --locked --features cli ommx
 ommx --version
 ommx --help
 ```

@@ -6,6 +6,7 @@ import collections.abc
 import datetime
 import enum
 import numpy
+from ommx import _typing
 from ommx import adapter
 from ommx import display
 from ommx.experiment import attachments
@@ -189,11 +190,7 @@ ToSamples: TypeAlias = (
     | collections.abc.Mapping[int, ToState]
     | collections.abc.Iterable[ToState]
 )
-ToState: TypeAlias = (
-    State
-    | collections.abc.Mapping[int, float]
-    | collections.abc.Iterable[tuple[int, float]]
-)
+ToState: TypeAlias = State | collections.abc.Mapping[int, float]
 VariableIDLike: TypeAlias = builtins.int | DecisionVariable | AttachedDecisionVariable
 r"""
 A variable ID or decision-variable object. APIs using this type consume only the OMMX variable identity, not kind or bound metadata.
@@ -1957,7 +1954,7 @@ class Constraint:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** {class}`~ommx.EvaluatedConstraint` containing the evaluated value. Query feasibility with ``is_feasible(atol=...)``
@@ -1972,7 +1969,7 @@ class Constraint:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** Self (modified in-place) for method chaining
@@ -7172,7 +7169,7 @@ class Instance:
         r"""
         Evaluate the given {class}`~ommx.State` into a {class}`~ommx.Solution`.
 
-        Accepts a State, an ID-to-value mapping, or an iterable of ID/value pairs.
+        Accepts a State or an ID-to-value mapping.
         This checks one candidate against this problem's variable domains and
         constraints and computes its output objective; it does not search for a
         better candidate or prove optimality. An infeasible candidate can still
@@ -7225,10 +7222,9 @@ class Instance:
         candidate for its **Active Formulation**. See {class}`~ommx.Instance` for these
         two roles of the intermediate representation.
 
-        Accepts a {class}`~ommx.State`, an ID-to-value mapping, or an iterable of ID/value
-        pairs. The returned State contains exactly the decision-variable IDs retained by
-        this Instance. Supply every active variable; missing active values are errors,
-        not opportunities to choose defaults.
+        Accepts a {class}`~ommx.State` or an ID-to-value mapping. The returned State
+        contains exactly the decision-variable IDs retained by this Instance.
+        Supply a value for every active variable. A missing active value raises an error.
 
         Use {meth}`~ommx.Instance.evaluate` to populate a candidate and then evaluate its
         objective, variable domains, and constraints, or
@@ -7408,9 +7404,8 @@ class Instance:
         the retained expressions. Calling {meth}`~ommx.NamedFunction.partial_evaluate`
         on an individual named function still rewrites that function's expression.
 
-        `state` accepts a {class}`~ommx.State`, an ID-to-value mapping, or an iterable of
-        `(variable_id, value)` pairs. `atol` is the absolute tolerance; `None` uses
-        the default from {func}`~ommx.get_default_atol`.
+        `state` accepts a {class}`~ommx.State` or an ID-to-value mapping. `atol` is the
+        absolute tolerance. Passing `None` uses the default from {func}`~ommx.get_default_atol`.
 
         **A fixed subproblem is not necessarily equivalent to the original**
 
@@ -8137,7 +8132,9 @@ class Instance:
 
         **Args:**
         - `assignments`: A dict mapping decision variable IDs to the function
-          expressions that should replace them.
+          expressions that should replace them. Register each target and every
+          variable in its replacement expression with this Instance first.
+          An unknown ID raises ``ValueError`` and leaves the Instance unchanged.
 
         **Important:**
         This method performs an algebraic rewrite. It does not automatically
@@ -10363,7 +10360,7 @@ class NamedFunction:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** {class}`~ommx.EvaluatedNamedFunction` containing the evaluated value
@@ -10378,7 +10375,7 @@ class NamedFunction:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** Self (modified in-place) for method chaining
@@ -11803,8 +11800,13 @@ class Polynomial:
     def __rmul__(self, lhs: Function) -> Function: ...
     def __iadd__(self, rhs: Polynomial) -> Polynomial: ...
     def __new__(
-        cls, terms: typing.Mapping[typing.Sequence[builtins.int], builtins.float]
-    ) -> Polynomial: ...
+        cls, terms: typing.Mapping[_typing._MonomialKey, builtins.float]
+    ) -> Polynomial:
+        r"""
+        `terms` maps each monomial to its coefficient. Each key is a `Sequence[int]`
+        of decision variable IDs. For example, `(0, 0, 2)` represents $x_0^2 x_2$,
+        and `()` represents the constant term.
+        """
     def almost_equal(
         self, other: Polynomial, atol: builtins.float = 1e-06
     ) -> builtins.bool: ...
@@ -13857,9 +13859,9 @@ class Samples:
 
     **Choose sample IDs or assign them automatically**
 
-    A dictionary from sample IDs to States or variable-value dictionaries preserves
+    A mapping from sample IDs to States or variable-value mappings preserves
     the supplied IDs. Use these IDs to associate results with a sampler's records.
-    An iterable of States or variable-value dictionaries assigns IDs from 0 in
+    An iterable of States or variable-value mappings assigns IDs from 0 in
     iteration order.
 
     >>> from ommx import Samples, State
@@ -13881,8 +13883,10 @@ class Samples:
     **Accepted inputs**
 
     The constructor also accepts an existing Samples object, one State, or a
-    nonempty variable-value dictionary. A single assignment receives sample ID 0.
-    An empty dictionary or empty iterable creates no samples; use ``[{}]`` or
+    nonempty variable-value mapping. A single assignment receives sample ID 0.
+    If all values convert to floats, the mapping represents a single assignment,
+    even when those values also implement the mapping protocol.
+    An empty mapping or empty iterable creates no samples. Use ``[{}]`` or
     ``State({})`` to represent one empty assignment.
 
     >>> single = Samples({5: 1.0})
@@ -15300,8 +15304,8 @@ class State:
     >>> result = instance.evaluate(candidate)
     >>> assert result.feasible and result.objective == 1.0
 
-    APIs accepting a State also accept an ID-to-value mapping or an iterable of
-    ID/value pairs. The assignment must use the IDs of the Instance being evaluated.
+    APIs accepting a State also accept an ID-to-value mapping. To use an iterable of pairs,
+    pass `dict(pairs)`. Use the variable IDs of the Instance being evaluated.
     After transforming a problem, evaluate the returned candidate with that
     transformed Instance so that its recorded fixed values, dependencies, retained
     constraints, and output objective can be interpreted correctly.
@@ -15405,7 +15409,6 @@ class DecisionVariableRole(enum.Enum):
     """
 
     def __hash__(self) -> builtins.int: ...
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15433,7 +15436,6 @@ class Equality(enum.Enum):
         r"""
         Convert to Protocol Buffer equality value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15464,7 +15466,6 @@ class Optimality(enum.Enum):
         r"""
         Convert to Protocol Buffer optimality value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15491,7 +15492,6 @@ class Relaxation(enum.Enum):
         r"""
         Convert to Protocol Buffer relaxation value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15519,7 +15519,6 @@ class Sense(enum.Enum):
         r"""
         Convert to Protocol Buffer sense value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 def _run_cli(args: typing.Sequence[builtins.str]) -> builtins.int: ...

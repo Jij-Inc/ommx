@@ -106,8 +106,15 @@ impl<T> Sampled<T> {
     /// Returns [`DuplicatedSampleIDError`] in the error chain if an ID occurs
     /// more than once.
     pub fn constants(ids: impl Iterator<Item = SampleID>, value: T) -> crate::Result<Self> {
-        let mut offsets =
-            FnvHashMap::with_capacity_and_hasher(ids.size_hint().0, Default::default());
+        // The iterator length bounds input items, not distinct IDs. Even an
+        // infinite iterator can fail on its second item. Limit speculative
+        // reservation to 1 MiB of entries and grow as unique IDs arrive.
+        const MAX_PREALLOC: usize = (1 << 20) / size_of::<(SampleID, usize)>();
+        let capacity = match ids.size_hint() {
+            (lower, Some(_)) => lower.min(MAX_PREALLOC),
+            (_, None) => 0,
+        };
+        let mut offsets = FnvHashMap::with_capacity_and_hasher(capacity, Default::default());
         for id in ids {
             match offsets.entry(id) {
                 std::collections::hash_map::Entry::Occupied(_) => {
@@ -118,11 +125,23 @@ impl<T> Sampled<T> {
                 }
             }
         }
-        if offsets.is_empty() {
-            return Ok(Self::default());
-        }
-        let data = vec![value];
-        Ok(Self { offsets, data })
+        Ok(Self::from_constant_offsets(offsets, value))
+    }
+
+    // Function evaluation already has unique IDs. Build its result directly
+    // from the keys, without sorting or speculatively sizing from user input.
+    pub(crate) fn constant_for_ids<U>(&self, value: U) -> Sampled<U> {
+        let offsets = self.offsets.keys().map(|&id| (id, 0)).collect();
+        Sampled::from_constant_offsets(offsets, value)
+    }
+
+    fn from_constant_offsets(offsets: FnvHashMap<SampleID, usize>, value: T) -> Self {
+        let data = if offsets.is_empty() {
+            Vec::new()
+        } else {
+            vec![value]
+        };
+        Self { offsets, data }
     }
 
     /// Append one value under every supplied sample ID.
@@ -495,6 +514,18 @@ mod tests {
         let empty = Sampled::<i32>::new(Vec::<Vec<SampleID>>::new(), []).unwrap();
         assert!(empty.data.is_empty());
         assert!(empty.ids().is_empty());
+    }
+
+    #[test]
+    fn constants_reject_an_unbounded_repeated_id() {
+        let error = Sampled::constants(std::iter::repeat(SampleID(7)), 10).unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<DuplicatedSampleIDError>()
+                .unwrap()
+                .id(),
+            SampleID(7),
+        );
     }
 
     #[test]
