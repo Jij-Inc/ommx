@@ -47,7 +47,7 @@ def spy_instance(monkeypatch):
 
 
 def test_python_sdk_explicitly_advertises_fixed_protocol_ids():
-    assert getattr(receiver, DECLARATION)() == [1, 2]
+    assert getattr(receiver, DECLARATION)() == [1, 2, 3]
     endpoints = [DECLARATION] + [
         f"_bridge_protobuf_v{version}_{kind}_from_bytes"
         for version in (1, 2)
@@ -59,6 +59,15 @@ def test_python_sdk_explicitly_advertises_fixed_protocol_ids():
             "parametric_instance",
             "solution",
             "sample_set",
+        )
+    ]
+    endpoints += [
+        f"_bridge_protobuf_v2_constraints_{kind}_from_bytes"
+        for kind in (
+            "constraint",
+            "indicator_constraint",
+            "inactive_constraint",
+            "inactive_indicator_constraint",
         )
     ]
     for endpoint in endpoints:

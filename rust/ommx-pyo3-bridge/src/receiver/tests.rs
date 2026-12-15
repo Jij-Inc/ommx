@@ -33,6 +33,14 @@ macro_rules! config {
             sample_set: |py, _| $value.into_py_any(py),
         }
     };
+    (ProtobufV2ConstraintsReceiverConfig, $value:expr) => {
+        ProtobufV2ConstraintsReceiverConfig {
+            constraint: |py, _, _| $value.into_py_any(py),
+            indicator_constraint: |py, _, _| $value.into_py_any(py),
+            inactive_constraint: |py, _, _, _| $value.into_py_any(py),
+            inactive_indicator_constraint: |py, _, _, _| $value.into_py_any(py),
+        }
+    };
 }
 
 fn v1() -> ProtobufV1ReceiverConfig {
@@ -41,6 +49,10 @@ fn v1() -> ProtobufV1ReceiverConfig {
 
 fn v2() -> ProtobufV2ReceiverConfig {
     config!(ProtobufV2ReceiverConfig, 2)
+}
+
+fn v2_constraints() -> ProtobufV2ConstraintsReceiverConfig {
+    config!(ProtobufV2ConstraintsReceiverConfig, 3)
 }
 
 fn advertised(module: &Bound<'_, PyModule>) -> Vec<u32> {
@@ -61,8 +73,14 @@ fn advertisement_matches_registered_endpoints_without_public_classes() {
             (vec![], vec![]),
             (vec![v1().into()], vec![1]),
             (vec![v2().into()], vec![2]),
+            (vec![v2_constraints().into()], vec![3]),
             (vec![v2().into(), v1().into()], vec![2, 1]),
             (vec![v1().into(), v2().into()], vec![1, 2]),
+            (
+                vec![v1().into(), v2().into(), v2_constraints().into()],
+                vec![1, 2, 3],
+            ),
+            (vec![v2_constraints().into(), v1().into()], vec![3, 1]),
         ] {
             // Registration needs no Python classes or public byte decoders.
             let module = PyModule::new(py, "sdk").unwrap();
@@ -86,6 +104,18 @@ fn advertisement_matches_registered_endpoints_without_public_classes() {
                     }
                 }
             }
+            for endpoint in [
+                protocol::V2_CONSTRAINTS_CONSTRAINT,
+                protocol::V2_CONSTRAINTS_INDICATOR_CONSTRAINT,
+                protocol::V2_CONSTRAINTS_INACTIVE_CONSTRAINT,
+                protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+            ] {
+                if expected.contains(&3) {
+                    assert!(module.getattr(endpoint).unwrap().is_callable());
+                } else {
+                    assert!(!module.hasattr(endpoint).unwrap());
+                }
+            }
             assert!(!module.hasattr("Instance").unwrap());
             assert!(!module.hasattr("Receiver").unwrap());
             assert!(!module.hasattr("ProtocolDeclaration").unwrap());
@@ -100,6 +130,11 @@ fn duplicate_protocols_are_rejected_before_registration() {
         for configs in [
             vec![v1().into(), v2().into(), v1().into()],
             vec![v2().into(), v1().into(), v2().into()],
+            vec![
+                v2_constraints().into(),
+                v1().into(),
+                v2_constraints().into(),
+            ],
         ] {
             let module = PyModule::new(py, "sdk").unwrap();
             let before = module.dict().copy().unwrap();
@@ -129,13 +164,109 @@ fn invalid_exception_type_does_not_publish_receivers() {
 fn occupied_endpoint_does_not_publish_partial_support() {
     Python::initialize();
     Python::attach(|py| {
+        for endpoint in [
+            protocol::V2_SAMPLE_SET,
+            protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+        ] {
+            let module = PyModule::new(py, "sdk").unwrap();
+            module.add(endpoint, 123).unwrap();
+            let before = module.dict().copy().unwrap();
+            let error =
+                register(&module, [v1().into(), v2().into(), v2_constraints().into()]).unwrap_err();
+            assert!(error.get_type(py).is(py.get_type::<TestBridgeError>()));
+            assert!(error.to_string().contains(endpoint));
+            assert!(module.dict().eq(before).unwrap());
+        }
+    });
+}
+
+#[test]
+fn constraint_wire_arguments_reach_factories_unchanged() {
+    Python::initialize();
+    Python::attach(|py| {
+        fn active(py: Python<'_>, body: &[u8], context: &[u8]) -> PyResult<Py<PyAny>> {
+            (PyBytes::new(py, body), PyBytes::new(py, context)).into_py_any(py)
+        }
+        fn inactive(
+            py: Python<'_>,
+            body: &[u8],
+            context: &[u8],
+            metadata: &[u8],
+        ) -> PyResult<Py<PyAny>> {
+            (
+                PyBytes::new(py, body),
+                PyBytes::new(py, context),
+                PyBytes::new(py, metadata),
+            )
+                .into_py_any(py)
+        }
+        let config = ProtobufV2ConstraintsReceiverConfig {
+            constraint: active,
+            indicator_constraint: active,
+            inactive_constraint: inactive,
+            inactive_indicator_constraint: inactive,
+        };
         let module = PyModule::new(py, "sdk").unwrap();
-        module.add(protocol::V2_SAMPLE_SET, 123).unwrap();
-        let before = module.dict().copy().unwrap();
-        let error = register(&module, [v1().into(), v2().into()]).unwrap_err();
-        assert!(error.get_type(py).is(py.get_type::<TestBridgeError>()));
-        assert!(error.to_string().contains(protocol::V2_SAMPLE_SET));
-        assert!(module.dict().eq(before).unwrap());
+        register(&module, [config.into()]).unwrap();
+        let body = PyBytes::new(py, b"\x00\xffbody");
+        let context = PyBytes::new(py, b"\x00\xffcontext");
+        let metadata = PyBytes::new(py, b"\x00\xffmetadata");
+        for endpoint in [
+            protocol::V2_CONSTRAINTS_CONSTRAINT,
+            protocol::V2_CONSTRAINTS_INDICATOR_CONSTRAINT,
+        ] {
+            let args = (&body, &context).into_pyobject(py).unwrap();
+            let actual = module.getattr(endpoint).unwrap().call1(&args).unwrap();
+            assert!(actual.eq(args).unwrap());
+        }
+        for endpoint in [
+            protocol::V2_CONSTRAINTS_INACTIVE_CONSTRAINT,
+            protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+        ] {
+            let args = (&body, &context, &metadata).into_pyobject(py).unwrap();
+            let actual = module.getattr(endpoint).unwrap().call1(&args).unwrap();
+            assert!(actual.eq(args).unwrap());
+        }
+    });
+}
+
+#[test]
+fn constraint_factory_errors_keep_their_python_classification() {
+    Python::initialize();
+    Python::attach(|py| {
+        let config = ProtobufV2ConstraintsReceiverConfig {
+            constraint: |_, _, _| Err(TestBridgeError::new_err("invalid payload")),
+            indicator_constraint: |_, _, _| Err(PyValueError::new_err("constructor failed")),
+            inactive_constraint: |_, _, _, _| Err(TestBridgeError::new_err("invalid metadata")),
+            inactive_indicator_constraint: |_, _, _, _| {
+                Err(PyValueError::new_err("constructor failed"))
+            },
+        };
+        let module = PyModule::new(py, "sdk").unwrap();
+        register(&module, [config.into()]).unwrap();
+        let bytes = PyBytes::new(py, b"\xff");
+        for (endpoint, inactive, bridge_error) in [
+            (protocol::V2_CONSTRAINTS_CONSTRAINT, false, true),
+            (protocol::V2_CONSTRAINTS_INDICATOR_CONSTRAINT, false, false),
+            (protocol::V2_CONSTRAINTS_INACTIVE_CONSTRAINT, true, true),
+            (
+                protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+                true,
+                false,
+            ),
+        ] {
+            let callback = module.getattr(endpoint).unwrap();
+            let error = if inactive {
+                callback.call1((&bytes, &bytes, &bytes)).unwrap_err()
+            } else {
+                callback.call1((&bytes, &bytes)).unwrap_err()
+            };
+            if bridge_error {
+                assert!(error.is_instance_of::<TestBridgeError>(py));
+            } else {
+                assert!(error.is_instance_of::<PyValueError>(py));
+            }
+        }
     });
 }
 

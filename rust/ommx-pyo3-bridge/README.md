@@ -43,15 +43,15 @@ fn objective(py: Python<'_>) -> PyResult<PyFunction> {
 
 At runtime this return value is an `ommx.Function`. `pyo3-stub-gen` also emits
 `ommx.Function` in the generated stub. The crate provides the same pattern for
-`PyConstraint`, `PyDecisionVariable`, `PyInstance`, `PyParametricInstance`,
-`PySolution`, and `PySampleSet`. Each wrapper owns a completed Python object
-and is constructed through `Target::transfer`.
+`PyConstraint`, `PyIndicatorConstraint`, `PyInactiveConstraint`,
+`PyInactiveIndicatorConstraint`, `PyDecisionVariable`, `PyInstance`,
+`PyParametricInstance`, `PySolution`, and `PySampleSet`. Each wrapper owns a
+completed Python object and is constructed through `Target::transfer`.
 
 ## Sender and receiver contract
 
-This crate serves two independently built extensions: a producer such as
-JijModeling, and the installed OMMX Python SDK. They communicate through a
-Python callable contract.
+This crate serves two independently built extensions: a producer and the
+installed OMMX Python SDK. They communicate through a Python callable contract.
 
 | Side | Responsibility |
 | --- | --- |
@@ -207,6 +207,8 @@ Python reference without an intermediate Rust value.
 Pass Rust SDK values or complete protobuf messages to `transfer`; `Py*`
 wrappers are output values. Components with owner-side data use tuples:
 `(Constraint, ConstraintContext)` and `(VariableID, DecisionVariable, ModelingLabel)`.
+`ProtobufV2Constraints` also accepts indicator rows with their context and
+inactive rows with their context and `InactiveConstraintMetadata`.
 
 There is no SDK version comparison, attribute-based capability inference, or
 global negotiation cache. Unknown IDs are ignored. A missing SDK, exception
@@ -239,7 +241,7 @@ Independently built senders do not define their own exception classes, so
 missing bridge APIs raise `ImportError` because the expected SDK interface is
 unavailable. No Rust exception object or layout is shared across extensions.
 
-Python v3 advertises both protocols. A future Python v2 compatibility release
+Python v3 advertises all three protocols. A future Python v2 compatibility release
 must explicitly advertise the contracts it implements and provide the same
 top-level class aliases and receivers. This change does not by itself make
 existing Python v2 releases compatible with negotiated transfers.
@@ -250,10 +252,16 @@ existing Python v2 releases compatible with negotiated transfers.
 their numeric order does not express preference. A protocol defines payloads,
 receiver signatures, and ownership, independently of SDK release numbers.
 
-| ID | Rust marker | Root representation |
+| ID | Rust marker | Transfer scope and representation |
 | --- | --- | --- |
-| 1 | `ProtobufV1` | `ommx.v1` protobuf messages |
-| 2 | `ProtobufV2` | `ommx.v2` protobuf messages |
+| 1 | `ProtobufV1` | Roots and established components using `ommx.v1` protobuf messages |
+| 2 | `ProtobufV2` | Roots and established components using normalized protobuf messages |
+| 3 | `ProtobufV2Constraints` | Standalone regular and indicator rows, including inactive rows, using `ommx.v2` protobuf messages |
+
+`ProtobufV2Constraints` adds a separate constraint contract; IDs 1 and 2 retain
+their existing receivers and supported types. It does not transfer functions,
+decision variables, or roots. Resolve a separate `ProtobufV1` or `ProtobufV2`
+target when those types are also needed.
 
 The root types are `Instance`, `ParametricInstance`, `Solution`, and `SampleSet`.
 They use private receivers on `ommx._ommx_rust`, named
@@ -309,21 +317,93 @@ to reinterpret such payloads. A future shared-memory or Arrow transfer would
 get a new marker, ID, and `TransferVia::Payload` type; payloads are not required
 to be byte buffers and own their resources until import or drop.
 
+### Standalone constraints
+
+Use `ProtobufV2Constraints` to return a regular or indicator constraint,
+including its inactive form, without constructing an `Instance`:
+
+```rust,no_run
+# #[cfg(feature = "sender")]
+# mod example {
+use ommx::{
+    ConstraintContext, Equality, InactiveConstraintMetadata, IndicatorConstraint,
+    IndicatorTriggerValue,
+};
+use ommx_pyo3_bridge::{
+    resolve_target, BridgeError, ProtobufV2Constraints, PyInactiveIndicatorConstraint,
+    TransferProtocolId,
+};
+use pyo3::prelude::*;
+
+#[pyo3_stub_gen::derive::gen_stub_pyfunction]
+#[pyfunction]
+fn retained_indicator(py: Python<'_>) -> PyResult<PyInactiveIndicatorConstraint> {
+    let target = resolve_target::<ProtobufV2Constraints>(py)?.ok_or_else(|| {
+        BridgeError::no_supported_protocol(py, &[TransferProtocolId::ProtobufV2Constraints])
+    })?;
+    let row = IndicatorConstraint::new(
+        0.into(),
+        Equality::LessThanOrEqualToZero,
+        ommx::linear!(1).into(),
+        IndicatorTriggerValue::One,
+    );
+    let metadata = InactiveConstraintMetadata {
+        reason: "example.retain_for_evaluation".into(),
+        skip_feasibility_check: true,
+        ..Default::default()
+    };
+    target.transfer(py, (row, ConstraintContext::default(), metadata))
+}
+# }
+```
+
+The Python return type and generated stub are `ommx.InactiveIndicatorConstraint`.
+The configured trigger is variable 0 equaling one, independent of inactive
+membership. `skip_feasibility_check: true` retains the row for
+evaluation without including it in normal feasibility checks when inserted
+into an Instance. `false` retains its participation in those checks.
+
+The four receiver names start with `_bridge_protobuf_v2_constraints_` under
+`ommx._ommx_rust`:
+
+| Python type / Rust output wrapper | Receiver suffix and arguments | Rust source |
+| --- | --- | --- |
+| `Constraint` / `PyConstraint` | `constraint_from_bytes(regular_constraint, context)` | `(Constraint, ConstraintContext)` |
+| `IndicatorConstraint` / `PyIndicatorConstraint` | `indicator_constraint_from_bytes(indicator_constraint, context)` | `(IndicatorConstraint, ConstraintContext)` |
+| `InactiveConstraint` / `PyInactiveConstraint` | `inactive_constraint_from_bytes(regular_constraint, context, metadata)` | `(Constraint, ConstraintContext, InactiveConstraintMetadata)` |
+| `InactiveIndicatorConstraint` / `PyInactiveIndicatorConstraint` | `inactive_indicator_constraint_from_bytes(indicator_constraint, context, metadata)` | `(IndicatorConstraint, ConstraintContext, InactiveConstraintMetadata)` |
+
+Every argument is protobuf bytes: `ommx.v2.RegularConstraint` or
+`ommx.v2.IndicatorConstraint` for the row, `ommx.v2.ConstraintContext` for its
+modeling label and provenance, and `ommx.v2.InactiveConstraintMetadata` for
+the inactive reason, parameters, and `skip_feasibility_check`. The contract
+preserves all of these values, including either indicator trigger value.
+
+These are standalone created-stage rows. They do not carry a constraint ID;
+their eventual owning collection assigns their identity. The Instance owns
+validation of references to decision variables. Context and inactive metadata
+travel with the row without inventing an owning Instance or changing the
+mathematical body.
+
 ## Configure Python SDK receivers
 
-The Python SDK supplies a [`ProtobufV1ReceiverConfig`] and/or
-[`ProtobufV2ReceiverConfig`]. These are distinct concrete types, each defining
-the required factory signatures for its protocol. Both currently require
-factories for all seven canonical classes: `Function`, `Constraint`,
-`DecisionVariable`, `Instance`, `ParametricInstance`, `Solution`, and
-`SampleSet`.
+The Python SDK supplies a [`ProtobufV1ReceiverConfig`],
+[`ProtobufV2ReceiverConfig`], and/or [`ProtobufV2ConstraintsReceiverConfig`].
+These are distinct concrete types, each defining the required factory
+signatures for its protocol. The first two require factories for seven
+canonical classes: `Function`, `Constraint`, `DecisionVariable`, `Instance`,
+`ParametricInstance`, `Solution`, and `SampleSet`. The constraint protocol
+requires four factories: `constraint`, `indicator_constraint`,
+`inactive_constraint`, and `inactive_indicator_constraint`.
 
 Factories receive the protocol's wire arguments unchanged. ProtobufV1 factories
 accept `(Python, &[u8])` containing complete v1 messages. ProtobufV2 uses the
 same shape for roots and Function, `(Python, &[u8], &[u8])` for Constraint,
 and `(Python, u64, &[u8], &[u8])` for DecisionVariable, matching the argument
-table above. Borrowed bytes remain valid for the call; factories return owned
-Python objects. Future protocols may use representations other than bytes.
+table above. ProtobufV2Constraints uses `(Python, &[u8], &[u8])` for regular
+and indicator rows, and `(Python, &[u8], &[u8], &[u8])` for their inactive
+forms. Borrowed bytes remain valid for the call; factories return owned Python
+objects. Future protocols may use representations other than bytes.
 
 Each SDK factory parses and validates with its own SDK, then constructs the
 promised Python class. The bridge does not decode into an intermediate Rust
@@ -340,7 +420,8 @@ the complete list to [`register_receivers`] once during SDK initialization:
 
 ```rust,no_run
 use ommx_pyo3_bridge::{
-    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ReceiverConfig, ReceiverConfig,
+    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ConstraintsReceiverConfig,
+    ProtobufV2ReceiverConfig, ReceiverConfig,
 };
 use pyo3::{prelude::*, types::PyType};
 
@@ -349,8 +430,9 @@ fn install_receivers(
     bridge_error: &Bound<'_, PyType>,
     v1: ProtobufV1ReceiverConfig,
     v2: ProtobufV2ReceiverConfig,
+    constraints: ProtobufV2ConstraintsReceiverConfig,
 ) -> PyResult<()> {
-    let configs: Vec<ReceiverConfig> = vec![v1.into(), v2.into()];
+    let configs: Vec<ReceiverConfig> = vec![v1.into(), v2.into(), constraints.into()];
     register_receivers(module, bridge_error, configs)
 }
 ```

@@ -21,6 +21,10 @@ assert_type(instance(), ommx.Instance)
 assert_type(parametric_instance(), ommx.ParametricInstance)
 assert_type(solution(), ommx.Solution)
 assert_type(sample_set(), ommx.SampleSet)
+assert_type(fixture.regular_constraint(), ommx.Constraint)
+assert_type(fixture.indicator_constraint(), ommx.IndicatorConstraint)
+assert_type(fixture.inactive_constraint(), ommx.InactiveConstraint)
+assert_type(fixture.inactive_indicator_constraint(), ommx.InactiveIndicatorConstraint)
 
 # Route parameters and different Rust source types never enter Python stubs.
 assert_type(fixture.negotiated_instance(), ommx.Instance)

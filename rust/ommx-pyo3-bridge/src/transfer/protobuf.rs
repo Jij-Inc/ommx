@@ -1,4 +1,4 @@
-//! Codecs for the two registered protobuf transfer contracts.
+//! Codecs for the ProtobufV1 and ProtobufV2 transfer contracts.
 
 use super::*;
 use crate::protocol;
@@ -233,11 +233,24 @@ impl Export<ProtobufV2, PyDecisionVariable>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PyInactiveConstraint, PyInactiveIndicatorConstraint, PyIndicatorConstraint};
     use ommx::Parse as _;
     use proptest::{prelude::*, string::string_regex};
 
     fn export<T: TransferVia<ProtobufV2>>(value: impl Export<ProtobufV2, T>) -> T::Payload {
         value.export().unwrap()
+    }
+
+    fn export_row<T: TransferVia<ProtobufV2Constraints>>(
+        value: impl Export<ProtobufV2Constraints, T>,
+    ) -> T::Payload {
+        value.export().unwrap()
+    }
+
+    fn decode_metadata(bytes: &[u8]) -> ommx::InactiveConstraintMetadata {
+        ommx::v2::InactiveConstraintMetadata::decode(bytes)
+            .unwrap()
+            .into()
     }
 
     fn deeply_composed_function(operation_count: usize) -> ommx::Function {
@@ -331,6 +344,64 @@ mod tests {
                 .unwrap();
             prop_assert_eq!(actual_constraint, expected_constraint);
             prop_assert_eq!(actual_context, expected_context);
+        }
+
+        #[test]
+        fn constraint_row_payloads_preserve_body_context_and_inactive_metadata(
+            constraint in arbitrary_constraint(),
+            context in arbitrary_context(),
+            indicator_id in any::<u64>(),
+            trigger_one in any::<bool>(),
+            reason in short_string(),
+            parameters in proptest::collection::vec((short_string(), short_string()), 0..5),
+            skip_feasibility_check in any::<bool>(),
+        ) {
+            let indicator = ommx::IndicatorConstraint::new(
+                indicator_id.into(),
+                constraint.equality,
+                constraint.function().clone(),
+                if trigger_one {
+                    ommx::IndicatorTriggerValue::One
+                } else {
+                    ommx::IndicatorTriggerValue::Zero
+                },
+            );
+            let metadata = ommx::InactiveConstraintMetadata {
+                reason,
+                parameters: parameters.into_iter().collect(),
+                skip_feasibility_check,
+            };
+            let (body, ctx) = export_row::<PyConstraint>((constraint.clone(), context.clone()));
+            let (inactive_body, inactive_ctx, inactive_metadata) = export_row::<PyInactiveConstraint>((
+                constraint.clone(), context.clone(), metadata.clone(),
+            ));
+            for (body, ctx) in [(body, ctx), (inactive_body, inactive_ctx)] {
+                prop_assert_eq!(
+                    ommx::v2::RegularConstraint::decode(body.as_slice()).unwrap().parse(&()).unwrap(),
+                    constraint.clone(),
+                );
+                prop_assert_eq!(
+                    ommx::v2::ConstraintContext::decode(ctx.as_slice()).unwrap().parse(&()).unwrap(),
+                    context.clone(),
+                );
+            }
+            prop_assert_eq!(decode_metadata(&inactive_metadata), metadata.clone());
+
+            let (body, ctx) = export_row::<PyIndicatorConstraint>((indicator.clone(), context.clone()));
+            let (inactive_body, inactive_ctx, inactive_metadata) = export_row::<PyInactiveIndicatorConstraint>((
+                indicator.clone(), context.clone(), metadata.clone(),
+            ));
+            for (body, ctx) in [(body, ctx), (inactive_body, inactive_ctx)] {
+                prop_assert_eq!(
+                    ommx::v2::IndicatorConstraint::decode(body.as_slice()).unwrap().parse(&()).unwrap(),
+                    indicator.clone(),
+                );
+                prop_assert_eq!(
+                    ommx::v2::ConstraintContext::decode(ctx.as_slice()).unwrap().parse(&()).unwrap(),
+                    context.clone(),
+                );
+            }
+            prop_assert_eq!(decode_metadata(&inactive_metadata), metadata);
         }
 
         #[test]

@@ -2,6 +2,7 @@
 //! retain the selected protocol and loaded SDK for subsequent transfers.
 
 mod protobuf;
+mod protobuf_v2_constraints;
 
 use crate::{BridgeError, TransferProtocolId};
 use pyo3::{exceptions::PyImportError, prelude::*, types::PyType};
@@ -28,6 +29,34 @@ pub struct ProtobufV1;
 /// Transfer through normalized roots and the established detached receivers.
 #[derive(Debug)]
 pub struct ProtobufV2;
+/// Transfer detached regular and indicator constraints, including inactive rows.
+/// Uses v2 protobuf messages; other component and root types use [`ProtobufV2`].
+///
+/// Standalone indicator and inactive rows require this contract:
+///
+/// ```compile_fail
+/// use ommx_pyo3_bridge::{ProtobufV2, PyIndicatorConstraint, Target};
+/// use pyo3::prelude::*;
+/// fn unsupported(py: Python<'_>, target: Target<ProtobufV2>, row: ommx::IndicatorConstraint)
+///     -> PyResult<PyIndicatorConstraint>
+/// {
+///     target.transfer(py, (row, ommx::ConstraintContext::default()))
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use ommx_pyo3_bridge::{ProtobufV1, PyInactiveConstraint, Target};
+/// use pyo3::prelude::*;
+/// fn unsupported(py: Python<'_>, target: Target<ProtobufV1>, row: ommx::Constraint)
+///     -> PyResult<PyInactiveConstraint>
+/// {
+///     target.transfer(py, (
+///         row, ommx::ConstraintContext::default(), ommx::InactiveConstraintMetadata::default(),
+///     ))
+/// }
+/// ```
+#[derive(Debug)]
+pub struct ProtobufV2Constraints;
 
 macro_rules! protocol_marker {
     ($name:ident) => {
@@ -40,6 +69,7 @@ macro_rules! protocol_marker {
 }
 protocol_marker!(ProtobufV1);
 protocol_marker!(ProtobufV2);
+protocol_marker!(ProtobufV2Constraints);
 
 /// A Python return type that can be reconstructed through protocol `P`.
 ///

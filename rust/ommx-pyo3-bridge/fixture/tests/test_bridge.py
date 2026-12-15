@@ -291,6 +291,19 @@ def test_generated_stub_uses_canonical_ommx_types() -> None:
     assert "import ommx" in stub
     assert "def function() -> ommx.Function:" in stub
     assert "def constraint() -> ommx.Constraint:" in stub
+    assert "def regular_constraint() -> ommx.Constraint:" in stub
+    assert (
+        "def indicator_constraint(trigger_value: builtins.int = 1) -> ommx.IndicatorConstraint:"
+        in stub
+    )
+    assert (
+        "def inactive_constraint(skip_feasibility_check: builtins.bool = False) -> ommx.InactiveConstraint:"
+        in stub
+    )
+    assert (
+        "def inactive_indicator_constraint(trigger_value: builtins.int = 1, skip_feasibility_check: builtins.bool = False) -> ommx.InactiveIndicatorConstraint:"
+        in stub
+    )
     assert "def decision_variable() -> ommx.DecisionVariable:" in stub
     assert "def instance() -> ommx.Instance:" in stub
     assert "def parametric_instance() -> ommx.ParametricInstance:" in stub

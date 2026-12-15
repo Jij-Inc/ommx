@@ -14,6 +14,9 @@ __all__ = [
     "decision_variable",
     "function",
     "has_legacy_hint",
+    "inactive_constraint",
+    "inactive_indicator_constraint",
+    "indicator_constraint",
     "instance",
     "invalid_instance",
     "negotiated_instance",
@@ -22,6 +25,7 @@ __all__ = [
     "negotiated_solution",
     "parametric_instance",
     "raw_v1_instance",
+    "regular_constraint",
     "sample_set",
     "solution",
     "v1_constraint",
@@ -49,6 +53,12 @@ def function() -> ommx.Function: ...
 
 def has_legacy_hint(bytes: bytes) -> builtins.bool: ...
 
+def inactive_constraint(skip_feasibility_check: builtins.bool = False) -> ommx.InactiveConstraint: ...
+
+def inactive_indicator_constraint(trigger_value: builtins.int = 1, skip_feasibility_check: builtins.bool = False) -> ommx.InactiveIndicatorConstraint: ...
+
+def indicator_constraint(trigger_value: builtins.int = 1) -> ommx.IndicatorConstraint: ...
+
 def instance() -> ommx.Instance: ...
 
 def invalid_instance() -> ommx.Instance: ...
@@ -64,6 +74,8 @@ def negotiated_solution() -> ommx.Solution: ...
 def parametric_instance() -> ommx.ParametricInstance: ...
 
 def raw_v1_instance() -> ommx.Instance: ...
+
+def regular_constraint() -> ommx.Constraint: ...
 
 def sample_set() -> ommx.SampleSet: ...
 

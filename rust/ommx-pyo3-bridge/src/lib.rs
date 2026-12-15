@@ -8,11 +8,13 @@ mod transfer;
 pub use error::BridgeError;
 pub use protocol::TransferProtocolId;
 pub use receiver::{
-    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ReceiverConfig, ReceiverConfig,
+    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ConstraintsReceiverConfig,
+    ProtobufV2ReceiverConfig, ReceiverConfig,
 };
 #[cfg(feature = "sender")]
 pub use transfer::{
-    resolve_target, Export, ProtobufV1, ProtobufV2, Target, TransferProtocol, TransferVia,
+    resolve_target, Export, ProtobufV1, ProtobufV2, ProtobufV2Constraints, Target,
+    TransferProtocol, TransferVia,
 };
 
 #[cfg(feature = "sender")]
@@ -56,6 +58,12 @@ output_wrapper!(PyFunction, "Function");
 #[cfg(feature = "sender")]
 output_wrapper!(PyConstraint, "Constraint");
 #[cfg(feature = "sender")]
+output_wrapper!(PyIndicatorConstraint, "IndicatorConstraint");
+#[cfg(feature = "sender")]
+output_wrapper!(PyInactiveConstraint, "InactiveConstraint");
+#[cfg(feature = "sender")]
+output_wrapper!(PyInactiveIndicatorConstraint, "InactiveIndicatorConstraint");
+#[cfg(feature = "sender")]
 output_wrapper!(PyDecisionVariable, "DecisionVariable");
 #[cfg(feature = "sender")]
 output_wrapper!(PyInstance, "Instance");
@@ -74,6 +82,18 @@ mod tests {
     fn stub_types_are_canonical_top_level_ommx_classes() {
         assert_eq!(PyFunction::type_output().name, "ommx.Function");
         assert_eq!(PyConstraint::type_output().name, "ommx.Constraint");
+        assert_eq!(
+            PyIndicatorConstraint::type_output().name,
+            "ommx.IndicatorConstraint"
+        );
+        assert_eq!(
+            PyInactiveConstraint::type_output().name,
+            "ommx.InactiveConstraint"
+        );
+        assert_eq!(
+            PyInactiveIndicatorConstraint::type_output().name,
+            "ommx.InactiveIndicatorConstraint"
+        );
         assert_eq!(
             PyDecisionVariable::type_output().name,
             "ommx.DecisionVariable"

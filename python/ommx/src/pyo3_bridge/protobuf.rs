@@ -24,6 +24,27 @@ pub fn constraint_v2(
     ))
 }
 
+pub fn indicator_constraint_v2(
+    constraint: &[u8],
+    context: &[u8],
+) -> ommx::Result<(ommx::IndicatorConstraint, ommx::ConstraintContext)> {
+    Ok((
+        decode::<ommx::v2::IndicatorConstraint>(constraint, "ommx.v2.IndicatorConstraint")?
+            .parse(&())?,
+        decode::<ommx::v2::ConstraintContext>(context, "ommx.v2.ConstraintContext")?.parse(&())?,
+    ))
+}
+
+pub fn inactive_metadata_v2(bytes: &[u8]) -> ommx::Result<ommx::InactiveConstraintMetadata> {
+    Ok(
+        decode::<ommx::v2::InactiveConstraintMetadata>(
+            bytes,
+            "ommx.v2.InactiveConstraintMetadata",
+        )?
+        .into(),
+    )
+}
+
 pub fn constraint_v1(bytes: &[u8]) -> ommx::Result<(ommx::Constraint, ommx::ConstraintContext)> {
     let (_, constraint, context) =
         decode::<ommx::v1::Constraint>(bytes, "ommx.v1.Constraint")?.parse(&())?;
@@ -83,5 +104,86 @@ mod tests {
         let context = ommx::v2::ConstraintContext::default().encode_to_vec();
         let (actual, _) = constraint_v2(&constraint, &context).unwrap();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn indicator_receiver_preserves_body_and_context() {
+        let context = ommx::ConstraintContext {
+            label: ommx::ModelingLabel {
+                name: Some("capacity".into()),
+                subscripts: vec![2, -3],
+                parameters: [("location".into(), "north".into())].into_iter().collect(),
+                description: Some("Conditional capacity".into()),
+            },
+            provenance: vec![
+                ommx::Provenance::IndicatorConstraint(7.into()),
+                ommx::Provenance::OneHotConstraint(8.into()),
+                ommx::Provenance::Sos1Constraint(9.into()),
+            ],
+        };
+        let context_bytes = ommx::v2::ConstraintContext::from(context.clone()).encode_to_vec();
+        for trigger in [
+            ommx::IndicatorTriggerValue::Zero,
+            ommx::IndicatorTriggerValue::One,
+        ] {
+            let expected = ommx::IndicatorConstraint::new(
+                4.into(),
+                ommx::Equality::LessThanOrEqualToZero,
+                (ommx::Function::from(ommx::linear!(1)) - ommx::coeff!(3.0)).unwrap(),
+                trigger,
+            );
+            let bytes = ommx::v2::IndicatorConstraint::from(expected.clone()).encode_to_vec();
+            assert_eq!(
+                indicator_constraint_v2(&bytes, &context_bytes).unwrap(),
+                (expected, context.clone()),
+            );
+        }
+    }
+
+    #[test]
+    fn indicator_receiver_rejects_invalid_body_and_context() {
+        let valid = ommx::IndicatorConstraint::new(
+            4.into(),
+            ommx::Equality::EqualToZero,
+            ommx::Function::from(ommx::linear!(1)),
+            ommx::IndicatorTriggerValue::One,
+        );
+        let valid = ommx::v2::IndicatorConstraint::from(valid);
+        let mut invalid_trigger = valid.clone();
+        invalid_trigger.trigger_value = Some(2);
+        let mut invalid_equality = valid.clone();
+        invalid_equality.equality = i32::MAX;
+        let mut missing_function = valid.clone();
+        missing_function.function = None;
+        for bytes in [
+            vec![0xff],
+            invalid_trigger.encode_to_vec(),
+            invalid_equality.encode_to_vec(),
+            missing_function.encode_to_vec(),
+        ] {
+            assert!(indicator_constraint_v2(&bytes, &[]).is_err());
+        }
+        let mut missing_source = ommx::v2::ConstraintContext::default();
+        missing_source
+            .provenance
+            .push(ommx::v2::Provenance::default());
+        for bytes in [vec![0xff], missing_source.encode_to_vec()] {
+            assert!(indicator_constraint_v2(&valid.encode_to_vec(), &bytes).is_err());
+        }
+    }
+
+    #[test]
+    fn inactive_metadata_receiver_preserves_both_feasibility_roles() {
+        for skip_feasibility_check in [false, true] {
+            let expected = ommx::InactiveConstraintMetadata {
+                reason: "example.preprocess".into(),
+                parameters: [("weight".into(), "2.5".into())].into_iter().collect(),
+                skip_feasibility_check,
+            };
+            let bytes =
+                ommx::v2::InactiveConstraintMetadata::from(expected.clone()).encode_to_vec();
+            assert_eq!(inactive_metadata_v2(&bytes).unwrap(), expected);
+        }
+        assert!(inactive_metadata_v2(&[0xff]).is_err());
     }
 }

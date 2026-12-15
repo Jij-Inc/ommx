@@ -3,9 +3,13 @@
 mod protobuf;
 
 use crate::{
-    Constraint, DecisionVariable, Function, Instance, ParametricInstance, SampleSet, Solution,
+    Constraint, DecisionVariable, Function, InactiveConstraint, InactiveIndicatorConstraint,
+    IndicatorConstraint, Instance, ParametricInstance, SampleSet, Solution,
 };
-use ommx_pyo3_bridge::{register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ReceiverConfig};
+use ommx_pyo3_bridge::{
+    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ConstraintsReceiverConfig,
+    ProtobufV2ReceiverConfig,
+};
 use pyo3::{prelude::*, IntoPyObjectExt};
 
 pyo3_stub_gen::create_exception!(
@@ -107,10 +111,51 @@ fn v2() -> ProtobufV2ReceiverConfig {
     }
 }
 
+fn v2_constraints() -> ProtobufV2ConstraintsReceiverConfig {
+    ProtobufV2ConstraintsReceiverConfig {
+        constraint: |py, constraint, context| {
+            let (value, context) = parse(
+                protobuf::constraint_v2(constraint, context),
+                "ProtobufV2Constraints",
+            )?;
+            Constraint::from_parts(value, context).into_py_any(py)
+        },
+        indicator_constraint: |py, constraint, context| {
+            let (value, context) = parse(
+                protobuf::indicator_constraint_v2(constraint, context),
+                "ProtobufV2Constraints",
+            )?;
+            IndicatorConstraint::from_parts(value, context).into_py_any(py)
+        },
+        inactive_constraint: |py, constraint, context, metadata| {
+            let (value, context) = parse(
+                protobuf::constraint_v2(constraint, context),
+                "ProtobufV2Constraints",
+            )?;
+            let metadata = parse(
+                protobuf::inactive_metadata_v2(metadata),
+                "ProtobufV2Constraints",
+            )?;
+            InactiveConstraint::from_parts(value, context, metadata).into_py_any(py)
+        },
+        inactive_indicator_constraint: |py, constraint, context, metadata| {
+            let (value, context) = parse(
+                protobuf::indicator_constraint_v2(constraint, context),
+                "ProtobufV2Constraints",
+            )?;
+            let metadata = parse(
+                protobuf::inactive_metadata_v2(metadata),
+                "ProtobufV2Constraints",
+            )?;
+            InactiveIndicatorConstraint::from_parts(value, context, metadata).into_py_any(py)
+        },
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     register_receivers(
         module,
         &module.py().get_type::<BridgeError>(),
-        [v1().into(), v2().into()],
+        [v1().into(), v2().into(), v2_constraints().into()],
     )
 }

@@ -1,5 +1,6 @@
 //! Downstream PyO3 extension used to exercise the bridge across a DSO boundary.
 
+mod constraints;
 mod transfer;
 
 use ommx::{Evaluate as _, ParametricInstance};
@@ -159,6 +160,7 @@ fn sample_set(py: Python<'_>) -> PyResult<PySampleSet> {
 
 #[pymodule(gil_used = false)]
 fn ommx_pyo3_bridge_fixture(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    constraints::register(module)?;
     transfer::register(module)?;
     module.add_function(wrap_pyfunction!(bridge_error_type, module)?)?;
     module.add_function(wrap_pyfunction!(function, module)?)?;
