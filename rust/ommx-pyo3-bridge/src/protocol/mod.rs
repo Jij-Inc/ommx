@@ -15,18 +15,16 @@ pub const V2_SAMPLE_SET: &str = "_bridge_protobuf_v2_sample_set_from_bytes";
 pub const V2_FUNCTION: &str = "_bridge_protobuf_v2_function_from_bytes";
 pub const V2_CONSTRAINT: &str = "_bridge_protobuf_v2_constraint_from_bytes";
 pub const V2_DECISION_VARIABLE: &str = "_bridge_protobuf_v2_decision_variable_from_bytes";
-pub const V2_CONSTRAINTS_CONSTRAINT: &str = "_bridge_protobuf_v2_constraints_constraint_from_bytes";
-pub const V2_CONSTRAINTS_INDICATOR_CONSTRAINT: &str =
-    "_bridge_protobuf_v2_constraints_indicator_constraint_from_bytes";
-pub const V2_CONSTRAINTS_INACTIVE_CONSTRAINT: &str =
-    "_bridge_protobuf_v2_constraints_inactive_constraint_from_bytes";
-pub const V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT: &str =
-    "_bridge_protobuf_v2_constraints_inactive_indicator_constraint_from_bytes";
+pub const V2_INDICATOR_CONSTRAINT: &str = "_bridge_protobuf_v2_indicator_constraint_from_bytes";
+pub const V2_INACTIVE_CONSTRAINT: &str = "_bridge_protobuf_v2_inactive_constraint_from_bytes";
+pub const V2_INACTIVE_INDICATOR_CONSTRAINT: &str =
+    "_bridge_protobuf_v2_inactive_indicator_constraint_from_bytes";
 pub const V1_FUNCTION: &str = "_bridge_protobuf_v1_function_from_bytes";
 pub const V1_CONSTRAINT: &str = "_bridge_protobuf_v1_constraint_from_bytes";
 pub const V1_DECISION_VARIABLE: &str = "_bridge_protobuf_v1_decision_variable_from_bytes";
 
-/// Fixed transfer contracts, independent of SDK and protobuf version numbers.
+/// Stable transfer contracts, independent of SDK and protobuf version numbers.
+/// Optional receivers may be added without changing existing endpoint contracts.
 /// IDs are never reused and their numeric order does not express preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
@@ -36,8 +34,6 @@ pub enum TransferProtocolId {
     ProtobufV1 = 1,
     /// Normalized protobuf roots and detached component reconstruction.
     ProtobufV2 = 2,
-    /// Detached regular and indicator rows, including inactive membership metadata.
-    ProtobufV2Constraints = 3,
 }
 
 impl std::fmt::Display for TransferProtocolId {
@@ -45,7 +41,6 @@ impl std::fmt::Display for TransferProtocolId {
         f.write_str(match self {
             Self::ProtobufV1 => "protobuf v1",
             Self::ProtobufV2 => "protobuf v2",
-            Self::ProtobufV2Constraints => "protobuf v2 constraints",
         })
     }
 }

@@ -2,11 +2,11 @@
 
 mod protobuf_v1;
 mod protobuf_v2;
-mod protobuf_v2_constraints;
+mod protobuf_v2_extensions;
 
 pub use protobuf_v1::ProtobufV1ReceiverConfig;
 pub use protobuf_v2::ProtobufV2ReceiverConfig;
-pub use protobuf_v2_constraints::ProtobufV2ConstraintsReceiverConfig;
+pub use protobuf_v2_extensions::ProtobufV2ReceiverExtensions;
 
 use crate::{protocol, TransferProtocolId};
 use pyo3::{
@@ -27,8 +27,11 @@ pub enum ReceiverConfig {
     ProtobufV1(ProtobufV1ReceiverConfig),
     /// Receive the ProtobufV2 contract.
     ProtobufV2(ProtobufV2ReceiverConfig),
-    /// Receive the ProtobufV2Constraints contract.
-    ProtobufV2Constraints(ProtobufV2ConstraintsReceiverConfig),
+    /// Receive ProtobufV2 with the supplied optional constraint endpoints.
+    ProtobufV2WithExtensions {
+        config: ProtobufV2ReceiverConfig,
+        extensions: ProtobufV2ReceiverExtensions,
+    },
 }
 
 impl From<ProtobufV1ReceiverConfig> for ReceiverConfig {
@@ -43,18 +46,12 @@ impl From<ProtobufV2ReceiverConfig> for ReceiverConfig {
     }
 }
 
-impl From<ProtobufV2ConstraintsReceiverConfig> for ReceiverConfig {
-    fn from(config: ProtobufV2ConstraintsReceiverConfig) -> Self {
-        Self::ProtobufV2Constraints(config)
-    }
-}
-
 impl ReceiverConfig {
     fn id(&self) -> TransferProtocolId {
         match self {
             Self::ProtobufV1(_) => TransferProtocolId::ProtobufV1,
             Self::ProtobufV2(_) => TransferProtocolId::ProtobufV2,
-            Self::ProtobufV2Constraints(_) => TransferProtocolId::ProtobufV2Constraints,
+            Self::ProtobufV2WithExtensions { .. } => TransferProtocolId::ProtobufV2,
         }
     }
 
@@ -62,7 +59,11 @@ impl ReceiverConfig {
         match self {
             Self::ProtobufV1(config) => protobuf_v1::bindings(py, config),
             Self::ProtobufV2(config) => protobuf_v2::bindings(py, config),
-            Self::ProtobufV2Constraints(config) => protobuf_v2_constraints::bindings(py, config),
+            Self::ProtobufV2WithExtensions { config, extensions } => {
+                let mut bindings = protobuf_v2::bindings(py, config)?;
+                bindings.extend(protobuf_v2_extensions::bindings(py, extensions)?);
+                Ok(bindings)
+            }
         }
     }
 }

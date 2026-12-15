@@ -77,14 +77,22 @@ inside their respective extensions.
 Compatibility is determined by the selected protocol, not by matching SDK or
 bridge crate version numbers:
 
-- Once a protocol is published, its ID and callable contract must retain their
-  meaning. The underscore-prefixed receiver functions are internal to the
-  bridge, but independently distributed senders depend on them. Incompatible
-  contract changes, including adding required receiver functions, need a new
-  protocol ID.
-- Protocol support covers the transfer representation, not every payload
-  feature. Serializers and parsers decide whether a particular value is
-  supported. A failed transfer never automatically retries another protocol.
+- A published protocol ID identifies stable representation and endpoint
+  contracts. Existing endpoint names, signatures, payloads, ownership,
+  canonical Python types, and domain semantics must retain their meaning.
+  The underscore-prefixed functions are internal to the bridge, but
+  independently distributed senders depend on them.
+- A protocol may gain an optional named receiver when its representation
+  can preserve the supplied domain data losslessly, provided every existing
+  endpoint contract remains unchanged. The sender checks that type's receiver
+  before export; an older receiver without it fails explicitly.
+- Existing Python classes or protobuf wire compatibility alone do not make a
+  change compatible. If an older receiver could silently ignore new domain
+  semantics, use a separate endpoint whose availability can be checked or a
+  new protocol ID. Changing an existing endpoint's meaning requires a new ID.
+- Protocol support identifies the protocol family, not every future type or
+  payload feature. Serializers and parsers decide whether a particular value
+  is supported. A failed transfer never automatically retries another protocol.
 - A receiver can register old and new protocol configurations together during
   migration. Removing support breaks senders that rely on that protocol and
   must be treated as an explicit compatibility change.
@@ -186,7 +194,8 @@ SDK's `ommx._ommx_rust.BridgeError` class. It returns `Some`
 with a `Target<P>` if `P` is advertised, or `None` otherwise. Each probe reads
 the declaration anew; callers decide which protocol to try next and what to do
 if none are supported. Errors propagate with `?` instead of being interpreted
-as lack of support.
+as lack of support. A target confirms the protocol family; it does not promise
+that the receiver implements every optional type added to that family.
 
 The examples raise `BridgeError` when the loaded SDK supports none of the
 caller's requested protocols. This is a caller-owned compatibility decision
@@ -195,10 +204,12 @@ after a successful import and protocol probe.
 A successful target retains the selected protocol, loaded SDK module, and its
 exception class.
 `Target::transfer` resolves the type-specific reconstruction callable on that
-module, exports the payload, and imports it. Receiver lookup errors therefore
-occur at transfer, when the return type is known. Replacing `sys.modules["ommx"]`
-does not redirect an existing target, but modifying receivers on the retained
-module affects subsequent transfers. The target never rechecks protocol support.
+module before exporting the payload. A missing or non-callable receiver raises
+`ImportError` at transfer, when the return type is known, without exporting or
+trying another endpoint or protocol. After successful lookup, transfer exports
+and imports the payload. Replacing `sys.modules["ommx"]` does not redirect an
+existing target, but modifying receivers on the retained module affects
+subsequent transfers. The target never rechecks protocol support.
 
 The returned `PyInstance` internally owns the completed Python object. Returning
 it through PyO3 does not repeat the transfer. The wrapper holds a single owned
@@ -207,12 +218,14 @@ Python reference without an intermediate Rust value.
 Pass Rust SDK values or complete protobuf messages to `transfer`; `Py*`
 wrappers are output values. Components with owner-side data use tuples:
 `(Constraint, ConstraintContext)` and `(VariableID, DecisionVariable, ModelingLabel)`.
-`ProtobufV2Constraints` also accepts indicator rows with their context and
+`ProtobufV2` also accepts indicator rows with their context and
 inactive rows with their context and `InactiveConstraintMetadata`.
 
-There is no SDK version comparison, attribute-based capability inference, or
-global negotiation cache. Unknown IDs are ignored. A missing SDK, exception
-class, declaration API, or receiver raises `ImportError`. Non-callable bridge
+There is no SDK version comparison or global negotiation cache. Protocol
+selection uses the declaration; transfer checks its named type receiver rather
+than inferring support from public classes or decoding methods. Unknown IDs
+are ignored. A missing SDK, exception class, declaration API, or receiver
+raises `ImportError`. Non-callable bridge
 APIs also raise `ImportError`. Invalid declarations and export/import failures
 raise the SDK's `BridgeError`, with transfer failures identifying
 the Python type, protocol, and stage, with the underlying exception in
@@ -241,7 +254,7 @@ Independently built senders do not define their own exception classes, so
 missing bridge APIs raise `ImportError` because the expected SDK interface is
 unavailable. No Rust exception object or layout is shared across extensions.
 
-Python v3 advertises all three protocols. A future Python v2 compatibility release
+Python v3 advertises both protocols. A future Python v2 compatibility release
 must explicitly advertise the contracts it implements and provide the same
 top-level class aliases and receivers. This change does not by itself make
 existing Python v2 releases compatible with negotiated transfers.
@@ -255,13 +268,7 @@ receiver signatures, and ownership, independently of SDK release numbers.
 | ID | Rust marker | Transfer scope and representation |
 | --- | --- | --- |
 | 1 | `ProtobufV1` | Roots and established components using `ommx.v1` protobuf messages |
-| 2 | `ProtobufV2` | Roots and established components using normalized protobuf messages |
-| 3 | `ProtobufV2Constraints` | Standalone regular and indicator rows, including inactive rows, using `ommx.v2` protobuf messages |
-
-`ProtobufV2Constraints` adds a separate constraint contract; IDs 1 and 2 retain
-their existing receivers and supported types. It does not transfer functions,
-decision variables, or roots. Resolve a separate `ProtobufV1` or `ProtobufV2`
-target when those types are also needed.
+| 2 | `ProtobufV2` | Roots and components using normalized protobuf messages, with optional receivers for standalone indicator and inactive constraints |
 
 The root types are `Instance`, `ParametricInstance`, `Solution`, and `SampleSet`.
 They use private receivers on `ommx._ommx_rust`, named
@@ -319,7 +326,7 @@ to be byte buffers and own their resources until import or drop.
 
 ### Standalone constraints
 
-Use `ProtobufV2Constraints` to return a regular or indicator constraint,
+Use `ProtobufV2` to return a regular or indicator constraint,
 including its inactive form, without constructing an `Instance`:
 
 ```rust,no_run
@@ -330,7 +337,7 @@ use ommx::{
     IndicatorTriggerValue,
 };
 use ommx_pyo3_bridge::{
-    resolve_target, BridgeError, ProtobufV2Constraints, PyInactiveIndicatorConstraint,
+    resolve_target, BridgeError, ProtobufV2, PyInactiveIndicatorConstraint,
     TransferProtocolId,
 };
 use pyo3::prelude::*;
@@ -338,8 +345,8 @@ use pyo3::prelude::*;
 #[pyo3_stub_gen::derive::gen_stub_pyfunction]
 #[pyfunction]
 fn retained_indicator(py: Python<'_>) -> PyResult<PyInactiveIndicatorConstraint> {
-    let target = resolve_target::<ProtobufV2Constraints>(py)?.ok_or_else(|| {
-        BridgeError::no_supported_protocol(py, &[TransferProtocolId::ProtobufV2Constraints])
+    let target = resolve_target::<ProtobufV2>(py)?.ok_or_else(|| {
+        BridgeError::no_supported_protocol(py, &[TransferProtocolId::ProtobufV2])
     })?;
     let row = IndicatorConstraint::new(
         0.into(),
@@ -363,7 +370,7 @@ membership. `skip_feasibility_check: true` retains the row for
 evaluation without including it in normal feasibility checks when inserted
 into an Instance. `false` retains its participation in those checks.
 
-The four receiver names start with `_bridge_protobuf_v2_constraints_` under
+The constraint receiver names start with `_bridge_protobuf_v2_` under
 `ommx._ommx_rust`:
 
 | Python type / Rust output wrapper | Receiver suffix and arguments | Rust source |
@@ -372,6 +379,21 @@ The four receiver names start with `_bridge_protobuf_v2_constraints_` under
 | `IndicatorConstraint` / `PyIndicatorConstraint` | `indicator_constraint_from_bytes(indicator_constraint, context)` | `(IndicatorConstraint, ConstraintContext)` |
 | `InactiveConstraint` / `PyInactiveConstraint` | `inactive_constraint_from_bytes(regular_constraint, context, metadata)` | `(Constraint, ConstraintContext, InactiveConstraintMetadata)` |
 | `InactiveIndicatorConstraint` / `PyInactiveIndicatorConstraint` | `inactive_indicator_constraint_from_bytes(indicator_constraint, context, metadata)` | `(IndicatorConstraint, ConstraintContext, InactiveConstraintMetadata)` |
+
+The regular constraint receiver belongs to the base `ProtobufV2` contract.
+The other three receivers are optional extensions under the same protocol ID,
+2. Each can be supplied independently, and a target can use them alongside
+the base receivers for functions, decision variables, and roots.
+
+| Sender transfer | Base V2 receiver | V2 receiver with the corresponding optional factory |
+| --- | --- | --- |
+| Existing or new sender using an established type | Existing behavior | Existing behavior |
+| New sender returning an indicator or inactive constraint | `ImportError` before export | Canonical Python object after payload validation |
+
+Both receiver configurations advertise ID 2. `resolve_target::<ProtobufV2>`
+can therefore succeed even when a particular optional receiver is absent.
+Missing receivers, non-callable receivers, and payload errors never trigger
+fallback to a different endpoint or protocol.
 
 Every argument is protobuf bytes: `ommx.v2.RegularConstraint` or
 `ommx.v2.IndicatorConstraint` for the row, `ommx.v2.ConstraintContext` for its
@@ -387,23 +409,29 @@ mathematical body.
 
 ## Configure Python SDK receivers
 
-The Python SDK supplies a [`ProtobufV1ReceiverConfig`],
-[`ProtobufV2ReceiverConfig`], and/or [`ProtobufV2ConstraintsReceiverConfig`].
-These are distinct concrete types, each defining the required factory
-signatures for its protocol. The first two require factories for seven
-canonical classes: `Function`, `Constraint`, `DecisionVariable`, `Instance`,
-`ParametricInstance`, `Solution`, and `SampleSet`. The constraint protocol
-requires four factories: `constraint`, `indicator_constraint`,
-`inactive_constraint`, and `inactive_indicator_constraint`.
+The Python SDK supplies a [`ProtobufV1ReceiverConfig`] and/or
+[`ProtobufV2ReceiverConfig`]. These distinct concrete types each require
+factories for seven canonical classes: `Function`, `Constraint`,
+`DecisionVariable`, `Instance`, `ParametricInstance`, `Solution`, and
+`SampleSet`.
+
+[`ProtobufV2ReceiverExtensions`] adds optional factories for
+`indicator_constraint`, `inactive_constraint`, and
+`inactive_indicator_constraint`. Create it with `Default::default()` and
+assign `Some(factory)` to each supported field. It is non-exhaustive so that
+future optional fields do not require changes to existing callers. Unset
+fields publish no endpoint. The base configuration and its `config.into()`
+registration remain unchanged; `config.with_extensions(extensions)` returns
+a [`ReceiverConfig`] containing the base and optional receivers together.
 
 Factories receive the protocol's wire arguments unchanged. ProtobufV1 factories
 accept `(Python, &[u8])` containing complete v1 messages. ProtobufV2 uses the
 same shape for roots and Function, `(Python, &[u8], &[u8])` for Constraint,
 and `(Python, u64, &[u8], &[u8])` for DecisionVariable, matching the argument
-table above. ProtobufV2Constraints uses `(Python, &[u8], &[u8])` for regular
-and indicator rows, and `(Python, &[u8], &[u8], &[u8])` for their inactive
-forms. Borrowed bytes remain valid for the call; factories return owned Python
-objects. Future protocols may use representations other than bytes.
+table above. The optional indicator factory uses `(Python, &[u8], &[u8])`;
+the inactive factories use `(Python, &[u8], &[u8], &[u8])`. Borrowed bytes
+remain valid for the call; factories return owned Python objects. Future
+protocols may use representations other than bytes.
 
 Each SDK factory parses and validates with its own SDK, then constructs the
 promised Python class. The bridge does not decode into an intermediate Rust
@@ -420,8 +448,8 @@ the complete list to [`register_receivers`] once during SDK initialization:
 
 ```rust,no_run
 use ommx_pyo3_bridge::{
-    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ConstraintsReceiverConfig,
-    ProtobufV2ReceiverConfig, ReceiverConfig,
+    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ReceiverConfig,
+    ProtobufV2ReceiverExtensions, ReceiverConfig,
 };
 use pyo3::{prelude::*, types::PyType};
 
@@ -430,16 +458,18 @@ fn install_receivers(
     bridge_error: &Bound<'_, PyType>,
     v1: ProtobufV1ReceiverConfig,
     v2: ProtobufV2ReceiverConfig,
-    constraints: ProtobufV2ConstraintsReceiverConfig,
+    extensions: ProtobufV2ReceiverExtensions,
 ) -> PyResult<()> {
-    let configs: Vec<ReceiverConfig> = vec![v1.into(), v2.into(), constraints.into()];
+    let configs: Vec<ReceiverConfig> = vec![v1.into(), v2.with_extensions(extensions)];
     register_receivers(module, bridge_error, configs)
 }
 ```
 
 The list determines the supported protocols and their declaration order;
-there is no separate list of protocol IDs to keep in sync. Registration
-receives the SDK-defined `BridgeError` class alongside that list and uses it
+optional V2 receivers do not add an ID. Register the base V2 configuration
+with its extensions as one entry. There is no separate list of protocol IDs to
+keep in sync. Registration receives the SDK-defined `BridgeError` class
+alongside that list and uses it
 for registration failures. Sender-side errors use the same class via Python lookup.
 Registration prepares all private receivers and publishes the support
 declaration last.

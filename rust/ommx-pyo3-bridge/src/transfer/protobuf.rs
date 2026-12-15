@@ -241,12 +241,6 @@ mod tests {
         value.export().unwrap()
     }
 
-    fn export_row<T: TransferVia<ProtobufV2Constraints>>(
-        value: impl Export<ProtobufV2Constraints, T>,
-    ) -> T::Payload {
-        value.export().unwrap()
-    }
-
     fn decode_metadata(bytes: &[u8]) -> ommx::InactiveConstraintMetadata {
         ommx::v2::InactiveConstraintMetadata::decode(bytes)
             .unwrap()
@@ -371,8 +365,8 @@ mod tests {
                 parameters: parameters.into_iter().collect(),
                 skip_feasibility_check,
             };
-            let (body, ctx) = export_row::<PyConstraint>((constraint.clone(), context.clone()));
-            let (inactive_body, inactive_ctx, inactive_metadata) = export_row::<PyInactiveConstraint>((
+            let (body, ctx) = export::<PyConstraint>((constraint.clone(), context.clone()));
+            let (inactive_body, inactive_ctx, inactive_metadata) = export::<PyInactiveConstraint>((
                 constraint.clone(), context.clone(), metadata.clone(),
             ));
             for (body, ctx) in [(body, ctx), (inactive_body, inactive_ctx)] {
@@ -387,8 +381,8 @@ mod tests {
             }
             prop_assert_eq!(decode_metadata(&inactive_metadata), metadata.clone());
 
-            let (body, ctx) = export_row::<PyIndicatorConstraint>((indicator.clone(), context.clone()));
-            let (inactive_body, inactive_ctx, inactive_metadata) = export_row::<PyInactiveIndicatorConstraint>((
+            let (body, ctx) = export::<PyIndicatorConstraint>((indicator.clone(), context.clone()));
+            let (inactive_body, inactive_ctx, inactive_metadata) = export::<PyInactiveIndicatorConstraint>((
                 indicator.clone(), context.clone(), metadata.clone(),
             ));
             for (body, ctx) in [(body, ctx), (inactive_body, inactive_ctx)] {

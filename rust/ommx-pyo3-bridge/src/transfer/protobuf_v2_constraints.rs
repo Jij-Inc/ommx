@@ -1,18 +1,15 @@
 //! Codecs for detached constraint rows and their owner-supplied metadata.
 
-use super::{sealed, Export, ProtobufV2Constraints, TransferVia};
-use crate::{
-    protocol, PyConstraint, PyInactiveConstraint, PyInactiveIndicatorConstraint,
-    PyIndicatorConstraint,
-};
+use super::{sealed, Export, ProtobufV2, TransferVia};
+use crate::{protocol, PyInactiveConstraint, PyInactiveIndicatorConstraint, PyIndicatorConstraint};
 use ommx::Message;
 use pyo3::{prelude::*, types::PyBytes};
 
 macro_rules! row {
     ($wrapper:ident, $domain:ident, $wire:ident, $endpoint:ident) => {
-        impl sealed::Type<ProtobufV2Constraints> for $wrapper {}
+        impl sealed::Type<ProtobufV2> for $wrapper {}
 
-        impl TransferVia<ProtobufV2Constraints> for $wrapper {
+        impl TransferVia<ProtobufV2> for $wrapper {
             type Payload = (Vec<u8>, Vec<u8>);
             const PYTHON_NAME: &'static str = concat!("ommx.", stringify!($domain));
 
@@ -34,7 +31,7 @@ macro_rules! row {
             }
         }
 
-        impl Export<ProtobufV2Constraints, $wrapper> for (ommx::$domain, ommx::ConstraintContext) {
+        impl Export<ProtobufV2, $wrapper> for (ommx::$domain, ommx::ConstraintContext) {
             fn export(self) -> ommx::Result<(Vec<u8>, Vec<u8>)> {
                 Ok((
                     ommx::v2::$wire::from(self.0).encode_to_vec(),
@@ -46,23 +43,17 @@ macro_rules! row {
 }
 
 row!(
-    PyConstraint,
-    Constraint,
-    RegularConstraint,
-    V2_CONSTRAINTS_CONSTRAINT
-);
-row!(
     PyIndicatorConstraint,
     IndicatorConstraint,
     IndicatorConstraint,
-    V2_CONSTRAINTS_INDICATOR_CONSTRAINT
+    V2_INDICATOR_CONSTRAINT
 );
 
 macro_rules! inactive_row {
     ($wrapper:ident, $domain:ident, $wire:ident, $name:literal, $endpoint:ident) => {
-        impl sealed::Type<ProtobufV2Constraints> for $wrapper {}
+        impl sealed::Type<ProtobufV2> for $wrapper {}
 
-        impl TransferVia<ProtobufV2Constraints> for $wrapper {
+        impl TransferVia<ProtobufV2> for $wrapper {
             type Payload = (Vec<u8>, Vec<u8>, Vec<u8>);
             const PYTHON_NAME: &'static str = concat!("ommx.", $name);
 
@@ -87,7 +78,7 @@ macro_rules! inactive_row {
             }
         }
 
-        impl Export<ProtobufV2Constraints, $wrapper>
+        impl Export<ProtobufV2, $wrapper>
             for (
                 ommx::$domain,
                 ommx::ConstraintContext,
@@ -110,12 +101,12 @@ inactive_row!(
     Constraint,
     RegularConstraint,
     "InactiveConstraint",
-    V2_CONSTRAINTS_INACTIVE_CONSTRAINT
+    V2_INACTIVE_CONSTRAINT
 );
 inactive_row!(
     PyInactiveIndicatorConstraint,
     IndicatorConstraint,
     IndicatorConstraint,
     "InactiveIndicatorConstraint",
-    V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT
+    V2_INACTIVE_INDICATOR_CONSTRAINT
 );

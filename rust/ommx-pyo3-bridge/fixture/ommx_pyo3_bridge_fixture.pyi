@@ -11,6 +11,7 @@ __all__ = [
     "composed_constraint",
     "composed_function",
     "constraint",
+    "constraint_export_count",
     "decision_variable",
     "function",
     "has_legacy_hint",
@@ -25,7 +26,6 @@ __all__ = [
     "negotiated_solution",
     "parametric_instance",
     "raw_v1_instance",
-    "regular_constraint",
     "sample_set",
     "solution",
     "v1_constraint",
@@ -46,6 +46,8 @@ def composed_constraint() -> ommx.Constraint: ...
 def composed_function() -> ommx.Function: ...
 
 def constraint() -> ommx.Constraint: ...
+
+def constraint_export_count() -> builtins.int: ...
 
 def decision_variable() -> ommx.DecisionVariable: ...
 
@@ -74,8 +76,6 @@ def negotiated_solution() -> ommx.Solution: ...
 def parametric_instance() -> ommx.ParametricInstance: ...
 
 def raw_v1_instance() -> ommx.Instance: ...
-
-def regular_constraint() -> ommx.Constraint: ...
 
 def sample_set() -> ommx.SampleSet: ...
 

@@ -291,7 +291,7 @@ def test_generated_stub_uses_canonical_ommx_types() -> None:
     assert "import ommx" in stub
     assert "def function() -> ommx.Function:" in stub
     assert "def constraint() -> ommx.Constraint:" in stub
-    assert "def regular_constraint() -> ommx.Constraint:" in stub
+    assert "def constraint_export_count() -> builtins.int:" in stub
     assert (
         "def indicator_constraint(trigger_value: builtins.int = 1) -> ommx.IndicatorConstraint:"
         in stub

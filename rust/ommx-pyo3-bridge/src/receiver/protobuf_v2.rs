@@ -4,7 +4,7 @@ use super::{bind_methods, Binding};
 use crate::protocol;
 use pyo3::{prelude::*, types::PyBytes};
 
-/// Python SDK factories for the complete ProtobufV2 transfer contract.
+/// Python SDK factories for the base ProtobufV2 transfer contract.
 ///
 /// Register with [`super::register_receivers`]. This type fixes the protocol ID,
 /// supported types, and wire arguments, without depending on a Rust SDK version.
@@ -19,6 +19,7 @@ use pyo3::{prelude::*, types::PyBytes};
 /// SDK maps payload errors to its `BridgeError`, while Python-owned errors keep
 /// their original classification. A sender adds transfer context and a cause.
 /// Other protocol configurations may define different inputs and ownership rules.
+/// Add optional constraint factories through [`Self::with_extensions`].
 pub struct ProtobufV2ReceiverConfig {
     /// Parse an `ommx.v1.Function` and construct `ommx.Function`.
     pub function: fn(Python<'_>, &[u8]) -> PyResult<Py<PyAny>>,
@@ -37,6 +38,19 @@ pub struct ProtobufV2ReceiverConfig {
     pub solution: fn(Python<'_>, &[u8]) -> PyResult<Py<PyAny>>,
     /// Parse an `ommx.v2.SampleSet` and construct `ommx.SampleSet`.
     pub sample_set: fn(Python<'_>, &[u8]) -> PyResult<Py<PyAny>>,
+}
+
+impl ProtobufV2ReceiverConfig {
+    /// Add optional constraint endpoints while retaining the ProtobufV2 protocol ID.
+    pub fn with_extensions(
+        self,
+        extensions: super::ProtobufV2ReceiverExtensions,
+    ) -> super::ReceiverConfig {
+        super::ReceiverConfig::ProtobufV2WithExtensions {
+            config: self,
+            extensions,
+        }
+    }
 }
 
 pub fn bindings(py: Python<'_>, config: ProtobufV2ReceiverConfig) -> PyResult<Vec<Binding>> {

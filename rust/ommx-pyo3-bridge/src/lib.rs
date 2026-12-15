@@ -8,13 +8,12 @@ mod transfer;
 pub use error::BridgeError;
 pub use protocol::TransferProtocolId;
 pub use receiver::{
-    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ConstraintsReceiverConfig,
-    ProtobufV2ReceiverConfig, ReceiverConfig,
+    register_receivers, ProtobufV1ReceiverConfig, ProtobufV2ReceiverConfig,
+    ProtobufV2ReceiverExtensions, ReceiverConfig,
 };
 #[cfg(feature = "sender")]
 pub use transfer::{
-    resolve_target, Export, ProtobufV1, ProtobufV2, ProtobufV2Constraints, Target,
-    TransferProtocol, TransferVia,
+    resolve_target, Export, ProtobufV1, ProtobufV2, Target, TransferProtocol, TransferVia,
 };
 
 #[cfg(feature = "sender")]

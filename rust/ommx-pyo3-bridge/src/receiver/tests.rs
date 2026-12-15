@@ -33,12 +33,11 @@ macro_rules! config {
             sample_set: |py, _| $value.into_py_any(py),
         }
     };
-    (ProtobufV2ConstraintsReceiverConfig, $value:expr) => {
-        ProtobufV2ConstraintsReceiverConfig {
-            constraint: |py, _, _| $value.into_py_any(py),
-            indicator_constraint: |py, _, _| $value.into_py_any(py),
-            inactive_constraint: |py, _, _, _| $value.into_py_any(py),
-            inactive_indicator_constraint: |py, _, _, _| $value.into_py_any(py),
+    (ProtobufV2ReceiverExtensions, $value:expr) => {
+        ProtobufV2ReceiverExtensions {
+            indicator_constraint: Some(|py, _, _| $value.into_py_any(py)),
+            inactive_constraint: Some(|py, _, _, _| $value.into_py_any(py)),
+            inactive_indicator_constraint: Some(|py, _, _, _| $value.into_py_any(py)),
         }
     };
 }
@@ -51,8 +50,8 @@ fn v2() -> ProtobufV2ReceiverConfig {
     config!(ProtobufV2ReceiverConfig, 2)
 }
 
-fn v2_constraints() -> ProtobufV2ConstraintsReceiverConfig {
-    config!(ProtobufV2ConstraintsReceiverConfig, 3)
+fn v2_extended() -> ReceiverConfig {
+    v2().with_extensions(config!(ProtobufV2ReceiverExtensions, 2))
 }
 
 fn advertised(module: &Bound<'_, PyModule>) -> Vec<u32> {
@@ -69,18 +68,15 @@ fn advertised(module: &Bound<'_, PyModule>) -> Vec<u32> {
 fn advertisement_matches_registered_endpoints_without_public_classes() {
     Python::initialize();
     Python::attach(|py| {
-        for (configs, expected) in [
-            (vec![], vec![]),
-            (vec![v1().into()], vec![1]),
-            (vec![v2().into()], vec![2]),
-            (vec![v2_constraints().into()], vec![3]),
-            (vec![v2().into(), v1().into()], vec![2, 1]),
-            (vec![v1().into(), v2().into()], vec![1, 2]),
-            (
-                vec![v1().into(), v2().into(), v2_constraints().into()],
-                vec![1, 2, 3],
-            ),
-            (vec![v2_constraints().into(), v1().into()], vec![3, 1]),
+        for (configs, expected, extended) in [
+            (vec![], vec![], false),
+            (vec![v1().into()], vec![1], false),
+            (vec![v2().into()], vec![2], false),
+            (vec![v2_extended()], vec![2], true),
+            (vec![v2().into(), v1().into()], vec![2, 1], false),
+            (vec![v1().into(), v2().into()], vec![1, 2], false),
+            (vec![v1().into(), v2_extended()], vec![1, 2], true),
+            (vec![v2_extended(), v1().into()], vec![2, 1], true),
         ] {
             // Registration needs no Python classes or public byte decoders.
             let module = PyModule::new(py, "sdk").unwrap();
@@ -105,12 +101,11 @@ fn advertisement_matches_registered_endpoints_without_public_classes() {
                 }
             }
             for endpoint in [
-                protocol::V2_CONSTRAINTS_CONSTRAINT,
-                protocol::V2_CONSTRAINTS_INDICATOR_CONSTRAINT,
-                protocol::V2_CONSTRAINTS_INACTIVE_CONSTRAINT,
-                protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+                protocol::V2_INDICATOR_CONSTRAINT,
+                protocol::V2_INACTIVE_CONSTRAINT,
+                protocol::V2_INACTIVE_INDICATOR_CONSTRAINT,
             ] {
-                if expected.contains(&3) {
+                if extended {
                     assert!(module.getattr(endpoint).unwrap().is_callable());
                 } else {
                     assert!(!module.hasattr(endpoint).unwrap());
@@ -130,11 +125,9 @@ fn duplicate_protocols_are_rejected_before_registration() {
         for configs in [
             vec![v1().into(), v2().into(), v1().into()],
             vec![v2().into(), v1().into(), v2().into()],
-            vec![
-                v2_constraints().into(),
-                v1().into(),
-                v2_constraints().into(),
-            ],
+            vec![v2().into(), v2_extended()],
+            vec![v2_extended(), v2().into()],
+            vec![v2_extended(), v2_extended()],
         ] {
             let module = PyModule::new(py, "sdk").unwrap();
             let before = module.dict().copy().unwrap();
@@ -142,6 +135,39 @@ fn duplicate_protocols_are_rejected_before_registration() {
             assert!(error.get_type(py).is(py.get_type::<TestBridgeError>()));
             assert!(error.to_string().contains("repeats ProtobufV"));
             assert!(module.dict().eq(before).unwrap());
+        }
+    });
+}
+
+#[test]
+fn optional_v2_receivers_publish_only_supplied_factories() {
+    Python::initialize();
+    Python::attach(|py| {
+        for selected in 0..8 {
+            let mut extensions = ProtobufV2ReceiverExtensions::default();
+            if selected & 1 != 0 {
+                extensions.indicator_constraint = Some(|py, _, _| 11.into_py_any(py));
+            }
+            if selected & 2 != 0 {
+                extensions.inactive_constraint = Some(|py, _, _, _| 12.into_py_any(py));
+            }
+            if selected & 4 != 0 {
+                extensions.inactive_indicator_constraint = Some(|py, _, _, _| 13.into_py_any(py));
+            }
+            let module = PyModule::new(py, "sdk").unwrap();
+            register(&module, [v2().with_extensions(extensions)]).unwrap();
+            assert_eq!(advertised(&module), vec![2]);
+            assert!(module
+                .getattr(protocol::V2_CONSTRAINT)
+                .unwrap()
+                .is_callable());
+            for (bit, endpoint) in [
+                (1, protocol::V2_INDICATOR_CONSTRAINT),
+                (2, protocol::V2_INACTIVE_CONSTRAINT),
+                (4, protocol::V2_INACTIVE_INDICATOR_CONSTRAINT),
+            ] {
+                assert_eq!(module.hasattr(endpoint).unwrap(), selected & bit != 0);
+            }
         }
     });
 }
@@ -166,13 +192,12 @@ fn occupied_endpoint_does_not_publish_partial_support() {
     Python::attach(|py| {
         for endpoint in [
             protocol::V2_SAMPLE_SET,
-            protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+            protocol::V2_INACTIVE_INDICATOR_CONSTRAINT,
         ] {
             let module = PyModule::new(py, "sdk").unwrap();
             module.add(endpoint, 123).unwrap();
             let before = module.dict().copy().unwrap();
-            let error =
-                register(&module, [v1().into(), v2().into(), v2_constraints().into()]).unwrap_err();
+            let error = register(&module, [v1().into(), v2_extended()]).unwrap_err();
             assert!(error.get_type(py).is(py.get_type::<TestBridgeError>()));
             assert!(error.to_string().contains(endpoint));
             assert!(module.dict().eq(before).unwrap());
@@ -200,28 +225,26 @@ fn constraint_wire_arguments_reach_factories_unchanged() {
             )
                 .into_py_any(py)
         }
-        let config = ProtobufV2ConstraintsReceiverConfig {
-            constraint: active,
-            indicator_constraint: active,
-            inactive_constraint: inactive,
-            inactive_indicator_constraint: inactive,
+        let extensions = ProtobufV2ReceiverExtensions {
+            indicator_constraint: Some(active),
+            inactive_constraint: Some(inactive),
+            inactive_indicator_constraint: Some(inactive),
         };
+        let mut config = v2();
+        config.constraint = active;
         let module = PyModule::new(py, "sdk").unwrap();
-        register(&module, [config.into()]).unwrap();
+        register(&module, [config.with_extensions(extensions)]).unwrap();
         let body = PyBytes::new(py, b"\x00\xffbody");
         let context = PyBytes::new(py, b"\x00\xffcontext");
         let metadata = PyBytes::new(py, b"\x00\xffmetadata");
-        for endpoint in [
-            protocol::V2_CONSTRAINTS_CONSTRAINT,
-            protocol::V2_CONSTRAINTS_INDICATOR_CONSTRAINT,
-        ] {
+        for endpoint in [protocol::V2_CONSTRAINT, protocol::V2_INDICATOR_CONSTRAINT] {
             let args = (&body, &context).into_pyobject(py).unwrap();
             let actual = module.getattr(endpoint).unwrap().call1(&args).unwrap();
             assert!(actual.eq(args).unwrap());
         }
         for endpoint in [
-            protocol::V2_CONSTRAINTS_INACTIVE_CONSTRAINT,
-            protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
+            protocol::V2_INACTIVE_CONSTRAINT,
+            protocol::V2_INACTIVE_INDICATOR_CONSTRAINT,
         ] {
             let args = (&body, &context, &metadata).into_pyobject(py).unwrap();
             let actual = module.getattr(endpoint).unwrap().call1(&args).unwrap();
@@ -234,26 +257,25 @@ fn constraint_wire_arguments_reach_factories_unchanged() {
 fn constraint_factory_errors_keep_their_python_classification() {
     Python::initialize();
     Python::attach(|py| {
-        let config = ProtobufV2ConstraintsReceiverConfig {
-            constraint: |_, _, _| Err(TestBridgeError::new_err("invalid payload")),
-            indicator_constraint: |_, _, _| Err(PyValueError::new_err("constructor failed")),
-            inactive_constraint: |_, _, _, _| Err(TestBridgeError::new_err("invalid metadata")),
-            inactive_indicator_constraint: |_, _, _, _| {
+        let extensions = ProtobufV2ReceiverExtensions {
+            indicator_constraint: Some(|_, _, _| Err(PyValueError::new_err("constructor failed"))),
+            inactive_constraint: Some(|_, _, _, _| {
+                Err(TestBridgeError::new_err("invalid metadata"))
+            }),
+            inactive_indicator_constraint: Some(|_, _, _, _| {
                 Err(PyValueError::new_err("constructor failed"))
-            },
+            }),
         };
+        let mut config = v2();
+        config.constraint = |_, _, _| Err(TestBridgeError::new_err("invalid payload"));
         let module = PyModule::new(py, "sdk").unwrap();
-        register(&module, [config.into()]).unwrap();
+        register(&module, [config.with_extensions(extensions)]).unwrap();
         let bytes = PyBytes::new(py, b"\xff");
         for (endpoint, inactive, bridge_error) in [
-            (protocol::V2_CONSTRAINTS_CONSTRAINT, false, true),
-            (protocol::V2_CONSTRAINTS_INDICATOR_CONSTRAINT, false, false),
-            (protocol::V2_CONSTRAINTS_INACTIVE_CONSTRAINT, true, true),
-            (
-                protocol::V2_CONSTRAINTS_INACTIVE_INDICATOR_CONSTRAINT,
-                true,
-                false,
-            ),
+            (protocol::V2_CONSTRAINT, false, true),
+            (protocol::V2_INDICATOR_CONSTRAINT, false, false),
+            (protocol::V2_INACTIVE_CONSTRAINT, true, true),
+            (protocol::V2_INACTIVE_INDICATOR_CONSTRAINT, true, false),
         ] {
             let callback = module.getattr(endpoint).unwrap();
             let error = if inactive {

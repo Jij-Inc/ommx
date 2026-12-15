@@ -15,7 +15,7 @@ mod sealed {
 }
 
 /// A bridge-owned transfer contract, including representation and ownership.
-/// New contracts get a new ID; codecs determine which values they can encode.
+/// Existing endpoints keep their contracts; optional receivers may be added.
 pub trait TransferProtocol: sealed::Protocol {
     /// Stable ID advertised by the Python receiver.
     const ID: TransferProtocolId;
@@ -26,38 +26,9 @@ pub trait TransferProtocol: sealed::Protocol {
 /// Transfer through the OMMX v1 protobuf representations.
 #[derive(Debug)]
 pub struct ProtobufV1;
-/// Transfer through normalized roots and the established detached receivers.
+/// Transfer through normalized roots and detached component receivers.
 #[derive(Debug)]
 pub struct ProtobufV2;
-/// Transfer detached regular and indicator constraints, including inactive rows.
-/// Uses v2 protobuf messages; other component and root types use [`ProtobufV2`].
-///
-/// Standalone indicator and inactive rows require this contract:
-///
-/// ```compile_fail
-/// use ommx_pyo3_bridge::{ProtobufV2, PyIndicatorConstraint, Target};
-/// use pyo3::prelude::*;
-/// fn unsupported(py: Python<'_>, target: Target<ProtobufV2>, row: ommx::IndicatorConstraint)
-///     -> PyResult<PyIndicatorConstraint>
-/// {
-///     target.transfer(py, (row, ommx::ConstraintContext::default()))
-/// }
-/// ```
-///
-/// ```compile_fail
-/// use ommx_pyo3_bridge::{ProtobufV1, PyInactiveConstraint, Target};
-/// use pyo3::prelude::*;
-/// fn unsupported(py: Python<'_>, target: Target<ProtobufV1>, row: ommx::Constraint)
-///     -> PyResult<PyInactiveConstraint>
-/// {
-///     target.transfer(py, (
-///         row, ommx::ConstraintContext::default(), ommx::InactiveConstraintMetadata::default(),
-///     ))
-/// }
-/// ```
-#[derive(Debug)]
-pub struct ProtobufV2Constraints;
-
 macro_rules! protocol_marker {
     ($name:ident) => {
         impl sealed::Protocol for $name {}
@@ -69,7 +40,6 @@ macro_rules! protocol_marker {
 }
 protocol_marker!(ProtobufV1);
 protocol_marker!(ProtobufV2);
-protocol_marker!(ProtobufV2Constraints);
 
 /// A Python return type that can be reconstructed through protocol `P`.
 ///
@@ -124,7 +94,8 @@ pub trait Export<P: TransferProtocol, T: TransferVia<P>> {
 /// Only [`resolve_target`] constructs a target, after checking the SDK's
 /// declaration. The protocol, SDK module, and SDK exception class stay fixed.
 /// Each transfer resolves its type-specific receiver on that module without
-/// probing protocols again.
+/// probing protocols again. Protocol support does not guarantee that every
+/// optional type-specific receiver is present.
 pub struct Target<P: TransferProtocol> {
     module: Py<PyModule>,
     error_type: Py<PyType>,
@@ -139,7 +110,8 @@ impl<P: TransferProtocol> Target<P> {
     /// pairs and source types fail to compile. The target can transfer multiple
     /// types supported by the same protocol.
     ///
-    /// A missing or non-callable receiver raises `ImportError` before export. Export
+    /// A missing or non-callable receiver raises `ImportError` before calling
+    /// [`Export::export`], including optional receivers absent in older SDKs. Export
     /// and import failures preserve the original cause and identify the type,
     /// protocol, and stage. No failure triggers another protocol probe.
     ///
@@ -207,6 +179,7 @@ fn transfer_error<P: TransferProtocol, T: TransferVia<P>>(
 /// another protocol. Import failures or a missing/malformed declaration return
 /// an error. Unknown IDs are ignored. Each probe reads the declaration anew;
 /// a successful target retains that SDK module and never renegotiates.
+/// Type-specific receiver availability is checked by [`Target::transfer`].
 pub fn resolve_target<P: TransferProtocol>(py: Python<'_>) -> PyResult<Option<Target<P>>> {
     let module = PyModule::import(py, "ommx")?;
     let error_type = BridgeError::from_module(&module)?;
