@@ -1,5 +1,31 @@
 # OMMX Python SDK 3.0.x
 
+## Unreleased
+
+### 🛠 Conservative optimality transport after substitution ([#1368](https://github.com/Jij-Inc/ommx/pull/1368))
+
+By default, every successful nonempty {meth}`~ommx.Instance.substitute` or
+{meth}`~ommx.ParametricInstance.substitute` call now sets a retained output
+objective's `preserves_optimality` to `False`, including one captured by that
+call. Reconstructing discrete variables can round their values and reverse
+objective ordering, so {meth}`~ommx.Instance.map_active_optimality` returns
+`Optimality.Unspecified` for that output objective. Its function and sense are
+retained. This conservative rule also applies to simple variable renaming.
+
+If the caller can guarantee ordering preservation, pass
+`substitute(assignments, assume_preserves_optimality=True)`. This is a caller
+assertion, not a check performed by OMMX, and must cover reconstruction including
+discrete rounding at the evaluation tolerances in use. For `ParametricInstance`,
+it must hold for every parameter value for which the result will be used.
+The guarantee becomes `previous_guarantee and assume_preserves_optimality`.
+A newly captured output objective starts with `previous_guarantee=True`.
+An assertion for this substitution cannot restore a guarantee lost earlier.
+
+Empty substitutions remain no-ops. Built-in `log_encode` and `unary_encode`
+retain their own guarantees but do not restore a flag already set to `False`.
+Generic substitution remains an algebraic operation whose equivalence is the
+caller's responsibility.
+
 ## 3.0.1
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
