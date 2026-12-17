@@ -396,9 +396,10 @@ impl Bound {
         if !self.lower.is_finite() && !self.upper.is_finite() {
             return Some(*self);
         }
-        let (finite_lower, finite_upper) = self.finite_feasible_extrema(atol);
         let lower = if self.lower.is_finite() {
-            let out = finite_lower.ceil();
+            let out = self
+                .integer_lower_fast(atol)
+                .unwrap_or_else(|| self.finite_feasible_lower(atol).ceil());
             if out == 0.0 {
                 0.0 // Avoid negative zero
             } else {
@@ -408,7 +409,14 @@ impl Bound {
             self.lower
         };
         let upper = if self.upper.is_finite() {
-            finite_upper.floor()
+            let out = self
+                .integer_upper_fast(atol)
+                .unwrap_or_else(|| self.finite_feasible_upper(atol).floor());
+            if out == 0.0 {
+                0.0 // Avoid negative zero
+            } else {
+                out
+            }
         } else {
             self.upper
         };
@@ -416,6 +424,64 @@ impl Bound {
             None
         } else {
             Some(Self { lower, upper })
+        }
+    }
+
+    #[inline]
+    fn integer_lower_fast(&self, atol: ATol) -> Option<f64> {
+        const EXACT_INT_LIMIT: f64 = (1_u64 << 52) as f64;
+        let eps = atol.into_inner();
+        if !eps.is_finite() {
+            return None;
+        }
+        let cand = (self.lower - eps).ceil();
+        if !cand.is_finite() || cand.abs() >= EXACT_INT_LIMIT {
+            return None;
+        }
+        if self.upper != f64::INFINITY && !((cand - 1.0) - self.upper).is_finite() {
+            return None;
+        }
+        if self.satisfies_lower(cand, atol) {
+            if !self.satisfies_lower(cand - 1.0, atol) {
+                Some(cand)
+            } else if !self.satisfies_lower(cand - 2.0, atol) {
+                Some(cand - 1.0)
+            } else {
+                None
+            }
+        } else if self.satisfies_lower(cand + 1.0, atol) {
+            Some(cand + 1.0)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn integer_upper_fast(&self, atol: ATol) -> Option<f64> {
+        const EXACT_INT_LIMIT: f64 = (1_u64 << 52) as f64;
+        let eps = atol.into_inner();
+        if !eps.is_finite() {
+            return None;
+        }
+        let cand = (self.upper + eps).floor();
+        if !cand.is_finite() || cand.abs() >= EXACT_INT_LIMIT {
+            return None;
+        }
+        if self.lower != f64::NEG_INFINITY && !(self.lower - (cand + 1.0)).is_finite() {
+            return None;
+        }
+        if self.satisfies_upper(cand, atol) {
+            if !self.satisfies_upper(cand + 1.0, atol) {
+                Some(cand)
+            } else if !self.satisfies_upper(cand + 2.0, atol) {
+                Some(cand + 1.0)
+            } else {
+                None
+            }
+        } else if self.satisfies_upper(cand - 1.0, atol) {
+            Some(cand - 1.0)
+        } else {
+            None
         }
     }
 
@@ -463,6 +529,26 @@ impl Bound {
         }
     }
 
+    #[inline]
+    fn satisfies_lower(&self, value: f64, atol: ATol) -> bool {
+        if self.lower == f64::NEG_INFINITY {
+            true
+        } else {
+            let residual = self.lower - value;
+            residual.is_finite() && atol.approx_le(residual, 0.0)
+        }
+    }
+
+    #[inline]
+    fn satisfies_upper(&self, value: f64, atol: ATol) -> bool {
+        if self.upper == f64::INFINITY {
+            true
+        } else {
+            let residual = value - self.upper;
+            residual.is_finite() && atol.approx_le(residual, 0.0)
+        }
+    }
+
     /// Check whether `value` is in the bound with absolute tolerance.
     ///
     /// A bound is interpreted as the conjunction of the residual constraints
@@ -472,23 +558,123 @@ impl Bound {
     /// side is unconstrained; non-finite values and overflow while evaluating a
     /// finite-endpoint residual are rejected.
     pub fn contains(&self, value: f64, atol: crate::ATol) -> bool {
-        if !value.is_finite() {
-            return false;
+        value.is_finite() && self.satisfies_lower(value, atol) && self.satisfies_upper(value, atol)
+    }
+
+    const ORDERED_KEY_SIGN_MASK: u64 = 1_u64 << 63;
+
+    #[inline]
+    fn ordered_key(value: f64) -> u64 {
+        debug_assert!(value.is_finite());
+        let bits = value.to_bits();
+        if bits & Self::ORDERED_KEY_SIGN_MASK == 0 {
+            bits | Self::ORDERED_KEY_SIGN_MASK
+        } else {
+            !bits
+        }
+    }
+
+    #[inline]
+    fn from_ordered_key(key: u64) -> f64 {
+        let bits = if key & Self::ORDERED_KEY_SIGN_MASK == 0 {
+            !key
+        } else {
+            key & !Self::ORDERED_KEY_SIGN_MASK
+        };
+        let value = f64::from_bits(bits);
+        debug_assert!(value.is_finite());
+        value
+    }
+
+    fn finite_feasible_lower(&self, atol: ATol) -> f64 {
+        if self.contains(-f64::MAX, atol) {
+            return -f64::MAX;
+        }
+        let seed = self.nearest_to_zero();
+        debug_assert!(seed.is_finite());
+        debug_assert!(self.contains(seed, atol));
+
+        let min_key = Self::ordered_key(-f64::MAX);
+        let seed_key = Self::ordered_key(seed);
+        let mut lower_false_or_first = min_key + 1;
+        let mut lower_true = seed_key;
+
+        if self.lower.is_finite() && atol.into_inner().is_finite() {
+            let approx = self.lower - atol.into_inner();
+            if approx.is_finite() {
+                let approx_key = Self::ordered_key(approx).clamp(lower_false_or_first, lower_true);
+                if self.contains(Self::from_ordered_key(approx_key), atol) {
+                    lower_true = approx_key;
+                    let probe = approx_key.saturating_sub(4).max(min_key);
+                    if !self.contains(Self::from_ordered_key(probe), atol) {
+                        lower_false_or_first = probe + 1;
+                    }
+                } else {
+                    lower_false_or_first = approx_key + 1;
+                    let probe = approx_key.saturating_add(4).min(seed_key);
+                    if self.contains(Self::from_ordered_key(probe), atol) {
+                        lower_true = probe;
+                    }
+                }
+            }
         }
 
-        let lower_satisfied = if self.lower == f64::NEG_INFINITY {
-            true
-        } else {
-            let residual = self.lower - value;
-            residual.is_finite() && atol.approx_le(residual, 0.0)
-        };
-        let upper_satisfied = if self.upper == f64::INFINITY {
-            true
-        } else {
-            let residual = value - self.upper;
-            residual.is_finite() && atol.approx_le(residual, 0.0)
-        };
-        lower_satisfied && upper_satisfied
+        while lower_false_or_first < lower_true {
+            let middle = lower_false_or_first + (lower_true - lower_false_or_first) / 2;
+            if self.contains(Self::from_ordered_key(middle), atol) {
+                lower_true = middle;
+            } else {
+                lower_false_or_first = middle + 1;
+            }
+        }
+
+        Self::from_ordered_key(lower_true)
+    }
+
+    fn finite_feasible_upper(&self, atol: ATol) -> f64 {
+        if self.contains(f64::MAX, atol) {
+            return f64::MAX;
+        }
+        let seed = self.nearest_to_zero();
+        debug_assert!(seed.is_finite());
+        debug_assert!(self.contains(seed, atol));
+
+        let seed_key = Self::ordered_key(seed);
+        let max_key = Self::ordered_key(f64::MAX);
+        let mut upper_true = seed_key;
+        let mut upper_false_or_last = max_key - 1;
+
+        if self.upper.is_finite() && atol.into_inner().is_finite() {
+            let approx = self.upper + atol.into_inner();
+            if approx.is_finite() {
+                let approx_key = Self::ordered_key(approx).clamp(upper_true, upper_false_or_last);
+                if self.contains(Self::from_ordered_key(approx_key), atol) {
+                    upper_true = approx_key;
+                    let probe = approx_key.saturating_add(4).min(max_key);
+                    if !self.contains(Self::from_ordered_key(probe), atol) {
+                        upper_false_or_last = probe - 1;
+                    }
+                } else {
+                    upper_false_or_last = approx_key - 1;
+                    let probe = approx_key.saturating_sub(4).max(seed_key);
+                    if self.contains(Self::from_ordered_key(probe), atol) {
+                        upper_true = probe;
+                    }
+                }
+            }
+        }
+
+        while upper_true < upper_false_or_last {
+            let distance = upper_false_or_last - upper_true;
+            let middle = upper_true + distance / 2 + distance % 2;
+            if self.contains(Self::from_ordered_key(middle), atol) {
+                upper_true = middle;
+            } else {
+                upper_false_or_last = middle - 1;
+            }
+        }
+
+        Self::from_ordered_key(upper_true)
     }
 
     /// Return the least and greatest finite `f64` values accepted by this
@@ -496,62 +682,16 @@ impl Bound {
     ///
     /// Membership is monotone on each side of an exactly feasible seed. A
     /// binary search over the total order of finite `f64` values therefore
-    /// derives the actual representable extrema without materializing
-    /// `lower - atol` or `upper + atol`. This remains crate-private because the
-    /// endpoints are an implementation tool for domain-owned normalization and
-    /// validation, not a new mathematical Bound representation.
+    /// derives the actual representable extrema without relying on
+    /// `lower - atol` or `upper + atol` for exactness. This remains
+    /// crate-private because the endpoints are an implementation tool for
+    /// domain-owned normalization and validation, not a new mathematical Bound
+    /// representation.
     pub(crate) fn finite_feasible_extrema(&self, atol: ATol) -> (f64, f64) {
-        const SIGN_MASK: u64 = 1_u64 << 63;
-
-        fn ordered_key(value: f64) -> u64 {
-            debug_assert!(value.is_finite());
-            let bits = value.to_bits();
-            if bits & SIGN_MASK == 0 {
-                bits | SIGN_MASK
-            } else {
-                !bits
-            }
-        }
-
-        fn from_ordered_key(key: u64) -> f64 {
-            let bits = if key & SIGN_MASK == 0 {
-                !key
-            } else {
-                key & !SIGN_MASK
-            };
-            let value = f64::from_bits(bits);
-            debug_assert!(value.is_finite());
-            value
-        }
-
-        let seed = self.nearest_to_zero();
-        debug_assert!(seed.is_finite());
-        debug_assert!(self.contains(seed, atol));
-
-        let mut lower_false_or_first = ordered_key(-f64::MAX);
-        let mut lower_true = ordered_key(seed);
-        while lower_false_or_first < lower_true {
-            let middle = lower_false_or_first + (lower_true - lower_false_or_first) / 2;
-            if self.contains(from_ordered_key(middle), atol) {
-                lower_true = middle;
-            } else {
-                lower_false_or_first = middle + 1;
-            }
-        }
-
-        let mut upper_true = ordered_key(seed);
-        let mut upper_false_or_last = ordered_key(f64::MAX);
-        while upper_true < upper_false_or_last {
-            let distance = upper_false_or_last - upper_true;
-            let middle = upper_true + distance / 2 + distance % 2;
-            if self.contains(from_ordered_key(middle), atol) {
-                upper_true = middle;
-            } else {
-                upper_false_or_last = middle - 1;
-            }
-        }
-
-        (from_ordered_key(lower_true), from_ordered_key(upper_true))
+        (
+            self.finite_feasible_lower(atol),
+            self.finite_feasible_upper(atol),
+        )
     }
 
     pub fn as_range(&self) -> RangeInclusive<f64> {
@@ -1056,6 +1196,230 @@ mod tests {
         insta::assert_debug_snapshot!(Bound::default().pow(3), @"Bound(-inf, inf)");
     }
 
+    fn finite_feasible_extrema_reference(bound: &Bound, atol: ATol) -> (f64, f64) {
+        let seed = bound.nearest_to_zero();
+        debug_assert!(seed.is_finite());
+        debug_assert!(bound.contains(seed, atol));
+
+        let mut lower_false_or_first = Bound::ordered_key(-f64::MAX);
+        let mut lower_true = Bound::ordered_key(seed);
+        while lower_false_or_first < lower_true {
+            let middle = lower_false_or_first + (lower_true - lower_false_or_first) / 2;
+            if bound.contains(Bound::from_ordered_key(middle), atol) {
+                lower_true = middle;
+            } else {
+                lower_false_or_first = middle + 1;
+            }
+        }
+
+        let mut upper_true = Bound::ordered_key(seed);
+        let mut upper_false_or_last = Bound::ordered_key(f64::MAX);
+        while upper_true < upper_false_or_last {
+            let distance = upper_false_or_last - upper_true;
+            let middle = upper_true + distance / 2 + distance % 2;
+            if bound.contains(Bound::from_ordered_key(middle), atol) {
+                upper_true = middle;
+            } else {
+                upper_false_or_last = middle - 1;
+            }
+        }
+
+        (
+            Bound::from_ordered_key(lower_true),
+            Bound::from_ordered_key(upper_true),
+        )
+    }
+
+    fn as_integer_bound_reference(bound: &Bound, atol: ATol) -> Option<Bound> {
+        if !bound.lower.is_finite() && !bound.upper.is_finite() {
+            return Some(*bound);
+        }
+        let (finite_lower, finite_upper) = finite_feasible_extrema_reference(bound, atol);
+        let lower = if bound.lower.is_finite() {
+            let out = finite_lower.ceil();
+            if out == 0.0 {
+                0.0
+            } else {
+                out
+            }
+        } else {
+            bound.lower
+        };
+        let upper = if bound.upper.is_finite() {
+            finite_upper.floor()
+        } else {
+            bound.upper
+        };
+        if upper < lower {
+            None
+        } else {
+            Some(Bound { lower, upper })
+        }
+    }
+
+    fn assert_bit_exact_bound(actual: Option<Bound>, expected: Option<Bound>, ctx: &str) {
+        match (actual, expected) {
+            (None, None) => {}
+            (Some(a), Some(e)) => {
+                assert_eq!(
+                    a.lower().to_bits(),
+                    e.lower().to_bits(),
+                    "lower mismatch for {ctx}: actual={a:?} expected={e:?}"
+                );
+                assert_eq!(
+                    a.upper().to_bits(),
+                    e.upper().to_bits(),
+                    "upper mismatch for {ctx}: actual={a:?} expected={e:?}"
+                );
+            }
+            (a, e) => panic!("Option mismatch for {ctx}: actual={a:?} expected={e:?}"),
+        }
+    }
+
+    fn assert_bit_exact_extrema(actual: (f64, f64), expected: (f64, f64), ctx: &str) {
+        assert_eq!(
+            actual.0.to_bits(),
+            expected.0.to_bits(),
+            "extrema lower mismatch for {ctx}: actual={actual:?} expected={expected:?}"
+        );
+        assert_eq!(
+            actual.1.to_bits(),
+            expected.1.to_bits(),
+            "extrema upper mismatch for {ctx}: actual={actual:?} expected={expected:?}"
+        );
+    }
+
+    #[test]
+    fn as_integer_bound_and_extrema_match_reference_on_edge_cases() {
+        let exact_limit = (1_u64 << 52) as f64;
+        let max_exact_int = (1_u64 << 53) as f64;
+        let endpoints = [
+            f64::NEG_INFINITY,
+            -f64::MAX,
+            -1.0e300,
+            -1.0e20,
+            -max_exact_int - 2.0,
+            -max_exact_int,
+            -exact_limit - 10.0,
+            -exact_limit - 1.0,
+            -exact_limit,
+            -exact_limit + 1.0,
+            -1.0e15,
+            -10.5,
+            -2.0,
+            -1.1,
+            -0.9,
+            -0.1,
+            -1.0e-6,
+            -1.0e-300,
+            -f64::MIN_POSITIVE,
+            -0.0,
+            0.0,
+            f64::MIN_POSITIVE,
+            1.0e-300,
+            1.0e-6,
+            0.1,
+            0.9,
+            1.1,
+            1.9,
+            2.0,
+            2.0 + 1.0e-6,
+            3.0 - 1.0e-6,
+            4.0 - 1.0e-6,
+            10.2,
+            10.3,
+            1.0e15,
+            exact_limit - 1.0,
+            exact_limit,
+            exact_limit + 1.0,
+            exact_limit + 10.0,
+            max_exact_int,
+            max_exact_int + 2.0,
+            1.0e20,
+            1.0e300,
+            f64::MAX,
+            f64::INFINITY,
+        ];
+        let atols = [
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            1.0e-15,
+            1.0e-6,
+            0.5,
+            1.0,
+            2.0,
+            1.0e15,
+            1.0e20,
+            f64::MAX,
+            f64::INFINITY,
+        ];
+
+        for &tol in &atols {
+            let atol = ATol::new(tol).unwrap();
+            for &lower in &endpoints {
+                for &upper in &endpoints {
+                    let Ok(bound) = Bound::new(lower, upper) else {
+                        continue;
+                    };
+                    let ctx = format!("bound={bound:?}, atol={tol:?}");
+                    assert_bit_exact_extrema(
+                        bound.finite_feasible_extrema(atol),
+                        finite_feasible_extrema_reference(&bound, atol),
+                        &ctx,
+                    );
+                    assert_bit_exact_bound(
+                        bound.as_integer_bound(atol),
+                        as_integer_bound_reference(&bound, atol),
+                        &ctx,
+                    );
+                }
+            }
+        }
+    }
+
+    fn edge_and_full_range_bounds() -> impl Strategy<Value = Bound> {
+        let exact_limit = (1_u64 << 52) as f64;
+        let endpoint = prop_oneof![
+            Just(f64::NEG_INFINITY),
+            Just(f64::INFINITY),
+            Just(-f64::MAX),
+            Just(f64::MAX),
+            Just(-1.0e300),
+            Just(1.0e300),
+            Just(-1.0e20),
+            Just(1.0e20),
+            Just(-1.0e15),
+            Just(1.0e15),
+            Just(-1.0e-300),
+            Just(1.0e-300),
+            Just(-0.0),
+            Just(0.0),
+            (-10_i64..=10).prop_map(move |d| exact_limit + d as f64),
+            (-10_i64..=10).prop_map(move |d| -exact_limit + d as f64),
+            -10.0_f64..=10.0,
+            any::<f64>().prop_filter("finite endpoint", |x| x.is_finite()),
+        ];
+        (endpoint.clone(), endpoint)
+            .prop_filter_map("valid bound", |(a, b)| Bound::new(a.min(b), a.max(b)).ok())
+    }
+
+    fn edge_and_full_range_atol() -> impl Strategy<Value = ATol> {
+        prop_oneof![
+            Just(f64::MIN_POSITIVE),
+            Just(1.0e-15),
+            Just(1.0e-6),
+            Just(0.5),
+            Just(1.0),
+            Just(2.0),
+            Just(1.0e15),
+            Just(1.0e20),
+            Just(f64::INFINITY),
+            1.0e-12_f64..10.0,
+            any::<f64>().prop_filter("positive finite atol", |x| x.is_finite() && *x > 0.0),
+        ]
+        .prop_map(|t| ATol::new(t).unwrap())
+    }
+
     fn bound_and_containing() -> BoxedStrategy<(Bound, f64)> {
         Bound::arbitrary()
             .prop_flat_map(|bound| (Just(bound), bound.arbitrary_containing(1e5)))
@@ -1076,6 +1440,72 @@ mod tests {
             prop_assert!(bound.contains(upper, atol));
             prop_assert!(!bound.contains(lower.next_down(), atol));
             prop_assert!(!bound.contains(upper.next_up(), atol));
+        }
+
+        #[test]
+        fn as_integer_bound_and_extrema_match_reference_standard(
+            bound in any::<Bound>(),
+            tolerance in 1.0e-12_f64..10.0,
+        ) {
+            let atol = ATol::new(tolerance).unwrap();
+            let ctx = format!("bound={bound:?}, atol={tolerance:?}");
+            assert_bit_exact_extrema(
+                bound.finite_feasible_extrema(atol),
+                finite_feasible_extrema_reference(&bound, atol),
+                &ctx,
+            );
+            assert_bit_exact_bound(
+                bound.as_integer_bound(atol),
+                as_integer_bound_reference(&bound, atol),
+                &ctx,
+            );
+        }
+
+        #[test]
+        fn as_integer_bound_and_extrema_match_reference_full_range(
+            bound in edge_and_full_range_bounds(),
+            atol in edge_and_full_range_atol(),
+        ) {
+            let ctx = format!("bound={bound:?}, atol={atol:?}");
+            assert_bit_exact_extrema(
+                bound.finite_feasible_extrema(atol),
+                finite_feasible_extrema_reference(&bound, atol),
+                &ctx,
+            );
+            assert_bit_exact_bound(
+                bound.as_integer_bound(atol),
+                as_integer_bound_reference(&bound, atol),
+                &ctx,
+            );
+        }
+
+        #[test]
+        fn as_integer_bound_matches_reference_near_integer_boundaries(
+            k in -1000_i64..=1000,
+            tolerance in 1.0e-12_f64..2.0,
+        ) {
+            let atol = ATol::new(tolerance).unwrap();
+            let kf = k as f64;
+            for (lower, upper) in [
+                (kf + tolerance, kf + 1.0 - tolerance),
+                (kf - tolerance, kf + tolerance),
+                (kf + tolerance, kf + tolerance),
+                (kf - tolerance, kf - tolerance),
+            ] {
+                if let Ok(bound) = Bound::new(lower, upper) {
+                    let ctx = format!("k={k}, bound={bound:?}, atol={tolerance:?}");
+                    assert_bit_exact_extrema(
+                        bound.finite_feasible_extrema(atol),
+                        finite_feasible_extrema_reference(&bound, atol),
+                        &ctx,
+                    );
+                    assert_bit_exact_bound(
+                        bound.as_integer_bound(atol),
+                        as_integer_bound_reference(&bound, atol),
+                        &ctx,
+                    );
+                }
+            }
         }
 
         #[test]

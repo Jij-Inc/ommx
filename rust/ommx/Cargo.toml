@@ -150,3 +150,7 @@ harness = false
 [[bench]]
 name = "variable_reference"
 harness = false
+
+[[bench]]
+name = "bound_and_atol"
+harness = false
