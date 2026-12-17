@@ -48797,6 +48797,7 @@
     "ommx.ToSamples": "ommx",
     "ommx.ToState": "ommx",
     "ommx.VariableIDLike": "ommx",
+    "ommx.__version__": "ommx",
     "ommx.artifact.AnonymousArtifactRef": "ommx.artifact",
     "ommx.artifact.ArchiveDescriptor": "ommx.artifact",
     "ommx.artifact.ArchiveManifest": "ommx.artifact",
