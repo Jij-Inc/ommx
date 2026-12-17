@@ -8,6 +8,7 @@ from ommx import DecisionVariable, Function, Instance
 
 
 def test_version_matches_python_distribution() -> None:
+    assert "__version__" in ommx.__all__
     assert isinstance(ommx.__version__, str)
     assert ommx.__version__ == importlib.metadata.version("ommx")
 
