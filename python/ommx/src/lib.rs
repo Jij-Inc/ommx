@@ -315,6 +315,8 @@ fn _ommx_rust(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+pyo3_stub_gen::reexport_module_members!("ommx" from "ommx._version"; "__version__");
+
 pyo3_stub_gen::reexport_module_members!("ommx" from "ommx._ommx_rust";
     // Enums
     "Sense",

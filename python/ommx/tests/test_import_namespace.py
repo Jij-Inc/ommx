@@ -1,8 +1,15 @@
 import importlib
+import importlib.metadata
 
 import pytest
 
+import ommx
 from ommx import DecisionVariable, Function, Instance
+
+
+def test_version_matches_python_distribution() -> None:
+    assert isinstance(ommx.__version__, str)
+    assert ommx.__version__ == importlib.metadata.version("ommx")
 
 
 def test_domain_classes_are_importable_from_top_level() -> None:
