@@ -48,7 +48,6 @@ impl $host {
     }
 
     pub fn activate_constraint(&mut self, id: ConstraintID) -> Result<()> {
-        let fixed_state = self.fixed_state();
         let dependency = &self.decision_variable_dependency;
         let mut constraint = self
             .constraint_collection
@@ -62,7 +61,18 @@ impl $host {
             crate::substitute_acyclic(&mut constraint.stage.function, dependency)
                 .map_err(|error| normalize_activation_error("constraint", id, error.into()))?;
         }
-        if !fixed_state.entries.is_empty() {
+        let fixed_values = self.fixed_decision_variable_values();
+        if !fixed_values.is_empty() {
+            // Expanding dependencies can introduce new fixed IDs. Look up only
+            // the IDs in the expanded row, even when the model has many more.
+            let fixed_state: v1::State = constraint
+                .required_ids()
+                .into_iter()
+                .filter_map(|var| {
+                    fixed_values.get(&var).map(|&value| (var.into_inner(), value))
+                })
+                .collect();
+            // Even an empty projection can trigger closed-expression folding.
             constraint
                 .partial_evaluate(&fixed_state, ATol::default())
                 .map_err(|error| normalize_activation_error("constraint", id, error))?;
@@ -221,6 +231,108 @@ mod tests {
     use super::*;
     use crate::{coeff, constraint::Equality, linear, DecisionVariable, Sense, Substitute};
     use std::collections::BTreeMap;
+
+    proptest::proptest! {
+        #[test]
+        fn activation_matches_partial_evaluation_with_all_fixed_values(function: Function) {
+            let id = ConstraintID::from(1);
+            let mut variables: BTreeMap<_, _> = function
+                .required_ids()
+                .into_iter()
+                .map(|var| (var, DecisionVariable::continuous()))
+                .collect();
+            // Always include a fixed value outside the generated function.
+            variables.insert(VariableID::from(100), DecisionVariable::continuous());
+            let state: v1::State = variables
+                .keys()
+                .filter(|var| var.into_inner() % 2 == 0)
+                .map(|var| (var.into_inner(), var.into_inner() as f64))
+                .collect();
+            let mut row = Constraint::equal_to_zero(function);
+            let mut instance = Instance::new(
+                Sense::Minimize,
+                Function::Zero,
+                variables,
+                BTreeMap::from([(id, row.clone())]),
+            )
+            .unwrap();
+            instance
+                .deactivate_constraint(id, "test".into(), [], true)
+                .unwrap();
+            instance.partial_evaluate(&state, ATol::default()).unwrap();
+            let mut expected = instance.clone();
+            let result = row.partial_evaluate(&state, ATol::default());
+            let actual = instance.activate_constraint(id);
+            match result {
+                Ok(()) => {
+                    actual.unwrap();
+                    expected.constraint_collection.activate_row(id, row).unwrap();
+                }
+                Err(error) => {
+                    let error = normalize_activation_error("constraint", id, error);
+                    assert_eq!(actual.unwrap_err().to_string(), error.to_string());
+                }
+            }
+            assert_eq!(instance, expected);
+        }
+    }
+
+    #[test]
+    fn parametric_activation_keeps_parameters_introduced_by_dependencies() {
+        let id = ConstraintID::from(1);
+        let row = Constraint::equal_to_zero(Function::from(linear!(3)));
+        let dependency =
+            crate::AcyclicAssignments::new([(3.into(), Function::from(linear!(1) + linear!(2)))])
+                .unwrap();
+        let mut instance = ParametricInstance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (1.into(), DecisionVariable::continuous()),
+                (3.into(), DecisionVariable::continuous()),
+            ]))
+            .parameters(crate::ParameterTable::from_ids([2.into()].into()))
+            .fixed_decision_variable_values(BTreeMap::from([(1.into(), 3.0)]))
+            .decision_variable_dependency(dependency)
+            .active_constraints(BTreeMap::new())
+            .inactive_constraints(BTreeMap::from([(id, (row, Default::default()))]))
+            .build()
+            .unwrap();
+
+        instance.activate_constraint(id).unwrap();
+        assert_eq!(
+            instance.active_constraints()[&id].function(),
+            &Function::from(linear!(2) + coeff!(3.0)),
+        );
+    }
+
+    #[test]
+    fn activation_folds_closed_expressions_only_when_the_model_has_fixed_values() {
+        let id = ConstraintID::from(1);
+        let overflow = Function::try_from(f64::MAX).unwrap().powi(2);
+        let mut instance = Instance::new(
+            Sense::Minimize,
+            Function::Zero,
+            BTreeMap::from([(1.into(), DecisionVariable::continuous())]),
+            BTreeMap::from([(id, Constraint::equal_to_zero(overflow))]),
+        )
+        .unwrap();
+        instance
+            .deactivate_constraint(id, "test".into(), [], true)
+            .unwrap();
+        instance.clone().activate_constraint(id).unwrap();
+
+        instance
+            .partial_evaluate(&v1::State::from_iter([(1, 0.0)]), ATol::default())
+            .unwrap();
+        let before = instance.clone();
+        let error = instance.activate_constraint(id).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<crate::FunctionEvaluationError>(),
+            Some(crate::FunctionEvaluationError::NonFiniteResult { .. })
+        ));
+        assert_eq!(instance, before);
+    }
 
     #[test]
     fn test_activate_constraint_with_fixed_variable() {
@@ -446,6 +558,10 @@ mod tests {
             .active_constraints()
             .get(&ConstraintID::from(1))
             .unwrap();
+        assert_eq!(
+            activated.stage.function,
+            Function::from(linear!(2) + coeff!(-7.0))
+        );
         assert!(!activated.required_ids().contains(&VariableID::from(3)));
         assert!(!activated.required_ids().contains(&VariableID::from(1)));
         assert!(activated.required_ids().contains(&VariableID::from(2)));
