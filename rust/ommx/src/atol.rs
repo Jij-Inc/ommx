@@ -1,7 +1,8 @@
 use approx::AbsDiffEq;
 use ordered_float::{FloatIsNan, NotNan};
 use std::ops::{Add, Deref, Neg, Sub};
-use std::sync::{LazyLock, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
 
 use crate::Coefficient;
 
@@ -41,7 +42,7 @@ impl From<FloatIsNan> for AtolError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ATol(NotNan<f64>);
 
-static DEFAULT_ATOL: LazyLock<RwLock<f64>> = LazyLock::new(|| {
+static DEFAULT_ATOL: LazyLock<AtomicU64> = LazyLock::new(|| {
     let default_value = match std::env::var("OMMX_DEFAULT_ATOL") {
         Ok(s) => {
             match s.parse::<f64>() {
@@ -64,7 +65,7 @@ static DEFAULT_ATOL: LazyLock<RwLock<f64>> = LazyLock::new(|| {
         Err(_) => 1e-6,
     };
 
-    RwLock::new(default_value)
+    AtomicU64::new(default_value.to_bits())
 });
 
 impl Deref for ATol {
@@ -145,10 +146,7 @@ impl ATol {
     #[tracing::instrument(skip_all)]
     pub fn set_default(value: f64) -> crate::Result<()> {
         let atol = Self::new(value)?;
-        let mut default = DEFAULT_ATOL.write().map_err(|e| {
-            crate::error!("Failed to acquire write lock for DEFAULT_ATOL: poisoned lock: {e}")
-        })?;
-        *default = atol.into_inner();
+        DEFAULT_ATOL.store(atol.into_inner().to_bits(), Ordering::Release);
         tracing::info!("ATol default value changed to: {value}");
         Ok(())
     }
@@ -191,12 +189,11 @@ impl PartialOrd<Coefficient> for ATol {
 }
 
 impl Default for ATol {
+    #[inline]
     fn default() -> Self {
-        let default_value = match DEFAULT_ATOL.read() {
-            Ok(guard) => *guard,
-            Err(_) => 1e-6,
-        };
-        ATol(NotNan::new(default_value).unwrap())
+        let bits = DEFAULT_ATOL.load(Ordering::Acquire);
+        // Invariant: `DEFAULT_ATOL` is only initialized or updated with validated positive non-NaN f64 values.
+        ATol(NotNan::new(f64::from_bits(bits)).unwrap())
     }
 }
 
