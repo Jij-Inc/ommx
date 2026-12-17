@@ -52,15 +52,16 @@ impl Instance {
             )?;
         }
 
-        // 2. Substitute fixed variables (those with substituted_value set)
-        //    This comes after dependency substitution to handle variables introduced by expansion.
-        let fixed_state: v1::State = v1::State {
-            entries: self
-                .decision_variables
-                .iter()
-                .filter_map(|(id, dv)| dv.substituted_value().map(|v| (id.into_inner(), v)))
-                .collect(),
-        };
+        // 2. Look up only the variables referenced by the expanded constraint.
+        //    Scanning all decision variables for every restored row is costly on sparse models.
+        let fixed_state: v1::State = constraint
+            .required_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let value = self.decision_variables.get(&id)?.substituted_value()?;
+                Some((id.into_inner(), value))
+            })
+            .collect();
         if !fixed_state.entries.is_empty() {
             constraint.partial_evaluate(&fixed_state, ATol::default())?;
         }
@@ -77,6 +78,61 @@ mod tests {
     use super::*;
     use crate::{coeff, constraint::Equality, linear, DecisionVariable, Sense, Substitute};
     use std::collections::BTreeMap;
+
+    proptest::proptest! {
+        #[test]
+        fn restore_matches_partial_evaluation_with_all_fixed_values(function: Function) {
+            let id = ConstraintID::from(1);
+            let mut variables: BTreeMap<_, _> = function
+                .required_ids()
+                .into_iter()
+                .map(|var| (var, DecisionVariable::continuous(var)))
+                .collect();
+            // Include an unrelated fixed variable even when the row uses only free variables.
+            variables.insert(100.into(), DecisionVariable::continuous(100.into()));
+            let fixed: v1::State = variables
+                .keys()
+                .filter(|var| var.into_inner() % 2 == 0)
+                .map(|var| (var.into_inner(), var.into_inner() as f64))
+                .collect();
+            let mut expected = Constraint::equal_to_zero(id, function);
+            let mut instance = Instance::new(
+                Sense::Minimize,
+                Function::Zero,
+                variables,
+                BTreeMap::from([(id, expected.clone())]),
+            ).unwrap();
+            instance.relax_constraint(id, "test".into(), []).unwrap();
+            instance.partial_evaluate(&fixed, ATol::default()).unwrap();
+
+            expected.partial_evaluate(&fixed, ATol::default()).unwrap();
+            instance.restore_constraint(id).unwrap();
+            assert_eq!(instance.constraints[&id], expected);
+            assert!(instance.removed_constraints.is_empty());
+        }
+    }
+
+    #[test]
+    fn restore_preserves_removed_constraint_on_overflow() {
+        let id = ConstraintID::from(1);
+        let row = Constraint::equal_to_zero(id, crate::quadratic!(1, 1).into());
+        let mut instance = Instance::new(
+            Sense::Minimize,
+            Function::Zero,
+            BTreeMap::from([(1.into(), DecisionVariable::continuous(1.into()))]),
+            BTreeMap::from([(id, row)]),
+        )
+        .unwrap();
+        instance.relax_constraint(id, "test".into(), []).unwrap();
+        instance
+            .partial_evaluate(&v1::State::from_iter([(1, 1e200)]), ATol::default())
+            .unwrap();
+
+        let before = instance.clone();
+        let error = instance.restore_constraint(id).unwrap_err();
+        assert!(error.to_string().contains("non-finite coefficient"));
+        assert_eq!(instance, before);
+    }
 
     /// Test that restore_constraint correctly substitutes fixed variables.
     ///
@@ -330,6 +386,10 @@ mod tests {
         // After x3 = x1 + x2: x1 + x2 - 10
         // After x1 = 3: x2 - 7
         let restored_constraint = instance.constraints.get(&ConstraintID::from(1)).unwrap();
+        assert_eq!(
+            restored_constraint.function,
+            Function::from(linear!(2) + coeff!(-7.0))
+        );
         let required_ids = restored_constraint.required_ids();
 
         // x3 should NOT be in the required IDs (it's been substituted)
