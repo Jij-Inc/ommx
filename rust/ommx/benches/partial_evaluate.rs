@@ -3,9 +3,11 @@ use criterion::{
     criterion_group, criterion_main, AxisScale, BenchmarkId, Criterion, PlotConfiguration,
 };
 use ommx::{
+    linear,
     random::{arbitrary_state, random_deterministic, sample_deterministic},
-    Evaluate, Linear, LinearParameters, Polynomial, PolynomialParameters, Quadratic,
-    QuadraticParameters, VariableID, VariableIDSet,
+    Constraint, ConstraintID, DecisionVariable, Evaluate, Function, Instance, Linear,
+    LinearParameters, Polynomial, PolynomialParameters, Quadratic, QuadraticParameters, Sense,
+    VariableID, VariableIDSet,
 };
 use proptest::prelude::Arbitrary;
 
@@ -150,6 +152,56 @@ fn partial_evaluate_polynomial_one(c: &mut Criterion) {
     );
 }
 
+/// Restoring 128 sparse constraints used to scan all 4,097 variables per row.
+/// Half the rows reference the variable fixed while they were relaxed.
+fn restore_sparse_constraints(c: &mut Criterion) {
+    let variables = (0..=4096)
+        .map(VariableID::from)
+        .map(|id| (id, DecisionVariable::continuous(id)))
+        .collect();
+    let constraints = (0..128)
+        .map(|id| {
+            let function = linear!(0) + linear!(id + 2);
+            let function = if id % 2 == 0 {
+                function + linear!(1)
+            } else {
+                function
+            };
+            let id = ConstraintID::from(id);
+            (id, Constraint::equal_to_zero(id, function.into()))
+        })
+        .collect();
+    let mut instance =
+        Instance::new(Sense::Minimize, Function::Zero, variables, constraints).unwrap();
+    let fixed = (2..=4096).map(|id| (id, 1.0)).collect();
+    instance
+        .partial_evaluate(&fixed, ommx::ATol::default())
+        .unwrap();
+    for id in 0..128 {
+        instance
+            .relax_constraint(id.into(), "presolve".into(), [])
+            .unwrap();
+    }
+    instance
+        .partial_evaluate(
+            &ommx::v1::State::from_iter([(1, 2.0)]),
+            ommx::ATol::default(),
+        )
+        .unwrap();
+
+    c.bench_function("restore-128-sparse-constraints-4096-fixed", |b| {
+        b.iter_batched_ref(
+            || instance.clone(),
+            |instance| {
+                for id in 0..128 {
+                    instance.restore_constraint(id.into()).unwrap();
+                }
+            },
+            criterion::BatchSize::LargeInput,
+        )
+    });
+}
+
 criterion_group!(
     benches,
     partial_evaluate_linear_all,
@@ -161,5 +213,6 @@ criterion_group!(
     partial_evaluate_polynomial_all,
     partial_evaluate_polynomial_half,
     partial_evaluate_polynomial_one,
+    restore_sparse_constraints,
 );
 criterion_main!(benches);
