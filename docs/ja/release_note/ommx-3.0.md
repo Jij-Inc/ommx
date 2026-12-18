@@ -1,18 +1,86 @@
 # OMMX Python SDK 3.0.x
 
-```{note}
-Python SDK 3.0.0にはAPIの破壊的な変更が含まれます。マイグレーションガイドを [Python SDK v2 to v3 Migration Guide](../migration/python_sdk_v2_to_v3.md) にまとめてあります。
-```
-
 ## Unreleased
 
-### pandasのバージョン間でsummaryの列ラベルの型を統一 ([#1404](https://github.com/Jij-Inc/ommx/pull/1404))
+### 🛠 pandas のバージョン間で summary の列ラベルの型を統一 ([#1404](https://github.com/Jij-Inc/ommx/pull/1404))
 
-`SampleSet.summary.columns` は、空の結果を含め、pandas 2・3 のどちらでも
-`object` 型の Index になります。列名と列順、各列の値の型、および行を識別する
-`sample_id` index は、引き続きドキュメントに記載したスキーマを維持します。
+空の結果を含め、pandas 2・3 のどちらでも `SampleSet.summary.columns` の
+dtype が `object` になります。列名と列順、各列の値の型、行 index の
+`sample_id` は変わりません。
 
-### 空のSampleSetでもsummaryのスキーマを維持 ([#1401](https://github.com/Jij-Inc/ommx/pull/1401))
+## 3.0.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
+
+### 🛠 Python 3.15 での重複 `Py_tp_repr` スロット警告を解消 ([#1450](https://github.com/Jij-Inc/ommx/pull/1450))
+
+列挙型（`DecisionVariableRole`、`Sense`、`Equality`、`Optimality`、`Relaxation`）の重複していた `__repr__` 定義を削除し、Python 3.15 で `ommx` をインポートした際の `Py_tp_repr` スロット重複に関する非推奨警告を解消しました。`repr()` の出力は変わりません。
+
+## 3.0.0
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.0)
+
+Python SDK と HiGHS、OpenJij、PySCIPOpt、Python-MIP の各アダプターは
+バージョン `3.0.0` です。SDK の利用には Python 3.11 以降が必要です。
+
+2.x から更新する場合は、[v2 から v3 への移行ガイド](../migration/python_sdk_v2_to_v3.md)を参照してください。
+
+### 🛠 MILP アダプターで二値変数の境界を保持 ([#1427](https://github.com/Jij-Inc/ommx/pull/1427))
+
+HiGHS、PySCIPOpt、Python-MIP で、上下限によって 0 または 1 に固定した二値変数が、
+求解時に逆の値を取る問題を修正しました。Python-MIP のモデルを
+`model_to_instance()` で読み込む場合も、この上下限を保持します。
+
+### 🛠 マッピングから Samples を作るときにサンプル ID を保持 ([#1415](https://github.com/Jij-Inc/ommx/pull/1415))
+
+`Samples` に `collections.UserDict` などのマッピングを渡せます。
+例えば `Samples(UserDict({7: {0: 37}}))` は、サンプル 7 の変数 0 に値 37 を割り当てます。
+変数 ID から数値への空でないマッピングを渡した場合は、サンプル ID が 0 の候補を 1 件作ります。
+
+### 🛠 変数 ID 順に状態の値を取得 ([#1412](https://github.com/Jij-Inc/ommx/pull/1412))
+
+`State.keys()`、`values()`、`items()` と状態の表示順を、変数 ID の昇順に統一しました。
+`solution.state` からキーと値を別々に取得しても、同じ位置のキーと値が対応します。
+
+### 🛠 `Instance.substitute` で未登録の変数 ID を検出 ([#1414](https://github.com/Jij-Inc/ommx/pull/1414))
+
+置換対象の変数と置換式で参照する変数は、あらかじめ同じインスタンスに登録してください。
+未登録の ID があると `ValueError` が発生します。元のインスタンスは変更されず、
+引き続き状態を生成・評価できます。
+
+### 🛠 制約のメソッドチェーンで同じオブジェクトを返す ([#1406](https://github.com/Jij-Inc/ommx/pull/1406))
+
+単独の `Constraint`、`IndicatorConstraint`、`OneHotConstraint`、
+`Sos1Constraint` のメタデータ setter が、同じ Python オブジェクトを返すように
+なりました。`c.set_name("limit").set_subscripts([1])` の返り値を代入しなくても、
+両方の変更が `c` に反映されます。`Constraint` のメタデータ追加メソッドと
+`partial_evaluate()` も同様に修正しました。
+
+### 🛠 無限区間や大きな変数定義域でのテスト用状態生成を修正 ([#1403](https://github.com/Jij-Inc/ommx/pull/1403))
+
+`Instance.random_state` と `random_samples` は、solver adapterも利用できる
+テスト・デバッグ用の公開APIとして維持します。区間の端点が `[-100, 100]` や
+`i64` の範囲を超えていても、変数の定義域に属する有限値を生成します。
+無限区間では、定義域内で0に最も近い点を中心とする半径
+`unbounded_sampling_radius = 100` の範囲と、定義域との共通部分を使います。
+有限区間にはこの半径による制限を適用しません。
+境界との差がoverflowする値は、OMMXの定義域検証に合わせて生成範囲から除きます。
+空区間によるpanicと、それに伴って同じ `Rng` が利用不能になる問題を修正しました。
+
+一様分布、バージョン間での生成列の一致、制約の実行可能性、関数評価の成功は
+保証しません。実行不能なInstanceでも生成でき、異なるsample groupの状態が
+同じ値になる場合もあります。
+
+### 🛠 不正な変数参照を ValueError で報告 ([#1400](https://github.com/Jij-Inc/ommx/pull/1400))
+
+`Instance` と `ParametricInstance` の構築や制約追加で未定義の変数を参照すると、
+`ValueError` を返すようになりました。`Instance` の目的関数設定も同じ例外を返します。
+固定済み変数・依存変数をアクティブな目的関数や制約で参照した場合や、パラメータを
+Indicator の制御変数・OneHot/SOS1 の構成変数として指定した場合も `ValueError` になります。
+エラーメッセージには検証対象の参照集合に含まれる該当IDを列挙し、設定に失敗した場合は
+モデルを変更しません。
+
+### 🛠 空のSampleSetでもsummaryのスキーマを維持 ([#1401](https://github.com/Jij-Inc/ommx/pull/1401))
 
 `SampleSet.summary` は、常に `objective`（`float64`）、`feasible`（`bool`）の
 順で列を返し、indexは名前が `sample_id`、型が `uint64` になります。
@@ -20,7 +88,7 @@ Python SDK 3.0.0にはAPIの破壊的な変更が含まれます。マイグレ�
 結合を行えます。非空の結果でも、以前は `int64` と推論されていた小さなサンプルIDを
 `uint64` に統一します。実行可能性と目的値が同じ候補はサンプルIDの昇順に並びます。
 
-### HiGHS アダプターで有限の境界値を保持 ([#1395](https://github.com/Jij-Inc/ommx/pull/1395))
+### 🛠 HiGHS アダプターで有限の境界値を保持 ([#1395](https://github.com/Jij-Inc/ommx/pull/1395))
 
 HiGHS アダプターは、`1e20` 以上の値も含め、変数と制約の有限の境界値を
 モデル構築から求解まで保持するようになりました。境界なしを表すのは、
@@ -32,6 +100,32 @@ HiGHS に設定された実行可能性の許容誤差を適用します。
 求解の呼び出しが失敗した場合やモデルの状態がエラーの場合は、解をデコードせず
 `OMMXHighsAdapterError` を送出します。大きな有限境界によって数値的な問題が
 生じる可能性は残りますが、その失敗を `InfeasibleDetected` として扱うことはありません。
+
+### ⚠ 具象アダプターに `@final` を追加 ([#1419](https://github.com/Jij-Inc/ommx/pull/1419))
+
+HiGHS、OpenJij SA、PySCIPOpt、Python-MIP の具象アダプターを継承すると、
+型チェックでエラーになります。独自のアダプターを実装する場合は、
+`ommx.adapter.SolverAdapter` または `ommx.adapter.SamplerAdapter` を継承してください。
+
+### ⚠ OpenJij が渡された Instance を参照で保持 ([#1418](https://github.com/Jij-Inc/ommx/pull/1418))
+
+`OMMXOpenJijSAAdapter(instance)` を直接構築する場合は、結果のデコードを含め、
+Adapter を使い終えるまで `instance` を変更せずに保ってください。
+サンプリング中に元の問題を編集する場合は、コンストラクタに `copy.copy(instance)` を
+渡してください。クラスメソッドの `sample` と `solve` は引き続き準備用のコピーを作成します。
+
+### ⚠ 候補を 1 件渡すときは State またはマッピングを使用 ([#1413](https://github.com/Jij-Inc/ommx/pull/1413))
+
+1 件の候補を受け取る API には `State` または `Mapping[int, float]` を渡してください。
+変数 ID と値のペアをリストやジェネレーターで持っている場合は、`State(dict(pairs))` で変換できます。
+タプルをキーにすると `TypeError` が発生します。複数の候補をまとめて渡す場合、
+`Samples` は引き続き候補の iterable を受け付けます。
+
+### 🆕 係数のマッピングから Polynomial を構築 ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
+
+`Polynomial(terms={(0, 1): 2.0, (): 1.0})` は多項式 `2 x₀ x₁ + 1` を表します。
+各項の変数 ID をキーにまとめ、定数項には空のタプル `()` を使います。
+`collections.UserDict` など、辞書以外のマッピングも渡せます。
 
 ## 3.0.0 Release Candidate 1
 

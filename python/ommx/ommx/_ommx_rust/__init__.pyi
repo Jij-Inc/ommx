@@ -6,6 +6,7 @@ import collections.abc
 import datetime
 import enum
 import numpy
+from ommx import _typing
 from ommx import adapter
 from ommx import display
 from ommx.experiment import attachments
@@ -189,11 +190,7 @@ ToSamples: TypeAlias = (
     | collections.abc.Mapping[int, ToState]
     | collections.abc.Iterable[ToState]
 )
-ToState: TypeAlias = (
-    State
-    | collections.abc.Mapping[int, float]
-    | collections.abc.Iterable[tuple[int, float]]
-)
+ToState: TypeAlias = State | collections.abc.Mapping[int, float]
 VariableIDLike: TypeAlias = builtins.int | DecisionVariable | AttachedDecisionVariable
 r"""
 A variable ID or decision-variable object. APIs using this type consume only the OMMX variable identity, not kind or bound metadata.
@@ -1957,7 +1954,7 @@ class Constraint:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** {class}`~ommx.EvaluatedConstraint` containing the evaluated value. Query feasibility with ``is_feasible(atol=...)``
@@ -1972,7 +1969,7 @@ class Constraint:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** Self (modified in-place) for method chaining
@@ -5831,7 +5828,12 @@ class Instance:
         >>> assert (solution.sense, solution.objective) == (Sense.Minimize, 2.0)
         """
     @objective.setter
-    def objective(self, value: ToFunction) -> None: ...
+    def objective(self, value: ToFunction) -> None:
+        r"""
+        Set the objective, rejecting undefined, fixed, or dependent variable
+        references with {class}`ValueError`. Failure preserves both the current
+        objective and output objective.
+        """
     @property
     def output_objective(self) -> typing.Optional[OutputObjective]:
         r"""
@@ -6226,6 +6228,9 @@ class Instance:
         {class}`TypeError`; keys that become duplicates raise {class}`ValueError`.
         Returned collections always use typed IDs.
 
+        Raises {class}`ValueError` if an objective, constraint, or named function
+        references an undefined decision-variable ID.
+
         **Args:**
         - `sense`: Optimization sense (minimize or maximize)
         - `objective`: Objective function
@@ -6584,9 +6589,9 @@ class Instance:
         - `description`: Optional description for the inserted constraint
 
         Raises {class}`ValueError` if the constraint references an undefined
-        decision variable or one currently used as a substitution-dependency
-        key, matching the validation performed by other constraint-insertion
-        paths.
+        decision variable, a fixed variable, or a substitution-dependency key.
+        Declare missing variables or substitute fixed values and dependency
+        expressions before retrying. Failure leaves this instance unchanged.
         """
     def add_indicator_constraint(
         self, constraint: IndicatorConstraint
@@ -6600,18 +6605,24 @@ class Instance:
         new id.
 
         Raises {class}`ValueError` if the constraint references an undefined
-        decision variable or one currently used as a substitution-dependency
-        key.
+        decision variable, a fixed variable, or a substitution-dependency key.
+        Failure leaves this instance unchanged.
         """
     def add_one_hot_constraint(
         self, constraint: OneHotConstraint
     ) -> AttachedOneHotConstraint:
         r"""
         Add a one-hot constraint to this instance.
+
+        Raises {class}`ValueError` for undefined, fixed, or dependent variable
+        references. Failure leaves this instance unchanged.
         """
     def add_sos1_constraint(self, constraint: Sos1Constraint) -> AttachedSos1Constraint:
         r"""
         Add a SOS1 constraint to this instance.
+
+        Raises {class}`ValueError` for undefined, fixed, or dependent variable
+        references. Failure leaves this instance unchanged.
         """
     def lower_special_constraints(
         self,
@@ -7158,7 +7169,7 @@ class Instance:
         r"""
         Evaluate the given {class}`~ommx.State` into a {class}`~ommx.Solution`.
 
-        Accepts a State, an ID-to-value mapping, or an iterable of ID/value pairs.
+        Accepts a State or an ID-to-value mapping.
         This checks one candidate against this problem's variable domains and
         constraints and computes its output objective; it does not search for a
         better candidate or prove optimality. An infeasible candidate can still
@@ -7211,10 +7222,9 @@ class Instance:
         candidate for its **Active Formulation**. See {class}`~ommx.Instance` for these
         two roles of the intermediate representation.
 
-        Accepts a {class}`~ommx.State`, an ID-to-value mapping, or an iterable of ID/value
-        pairs. The returned State contains exactly the decision-variable IDs retained by
-        this Instance. Supply every active variable; missing active values are errors,
-        not opportunities to choose defaults.
+        Accepts a {class}`~ommx.State` or an ID-to-value mapping. The returned State
+        contains exactly the decision-variable IDs retained by this Instance.
+        Supply a value for every active variable. A missing active value raises an error.
 
         Use {meth}`~ommx.Instance.evaluate` to populate a candidate and then evaluate its
         objective, variable domains, and constraints, or
@@ -7394,9 +7404,8 @@ class Instance:
         the retained expressions. Calling {meth}`~ommx.NamedFunction.partial_evaluate`
         on an individual named function still rewrites that function's expression.
 
-        `state` accepts a {class}`~ommx.State`, an ID-to-value mapping, or an iterable of
-        `(variable_id, value)` pairs. `atol` is the absolute tolerance; `None` uses
-        the default from {func}`~ommx.get_default_atol`.
+        `state` accepts a {class}`~ommx.State` or an ID-to-value mapping. `atol` is the
+        absolute tolerance. Passing `None` uses the default from {func}`~ommx.get_default_atol`.
 
         **A fixed subproblem is not necessarily equivalent to the original**
 
@@ -7488,17 +7497,30 @@ class Instance:
         """
     def random_state(self, rng: Rng) -> State:
         r"""
-        Generate a random state for this instance using the provided random number generator.
+        Generate a state for tests and debugging, including solver-adapter tests.
 
         This method generates random values only for the Active Formulation's
         decision variables, as exposed by {attr}`~ommx.Instance.active_decision_variables`.
-        Generated values respect the bounds of each variable type.
+        Generated values are finite and belong to each variable's domain. Semi variables
+        may be zero outside their stored interval; finite-domain values come from the
+        enumerated set. Constraint feasibility and successful function evaluation are
+        not guaranteed, so infeasible instances can also be sampled.
+
+        Infinite intervals use a fixed ``unbounded_sampling_radius`` of 100 around the
+        point in the bound closest to zero, intersected with the bound. For
+        example, ``[101, +inf)`` uses ``[101, 201]``, while ``[-50, +inf)`` uses
+        ``[-50, 100]``. Finite intervals are not restricted by this radius.
+        Values whose bound residuals overflow are excluded consistently with
+        domain validation.
+        At floating-point limits the window may contain just one representable value.
+        Generation emphasizes test cases such as endpoints: it is not uniform and
+        the distribution and seeded sequence may change between versions.
 
         **Args:**
         - `rng`: Random number generator to use for generating the state.
 
         **Returns:**
-        A randomly generated state that satisfies the variable bounds of this instance.
+        A randomly generated state that satisfies the variable domains of this instance.
         Only contains values for active decision variables.
 
         # Examples
@@ -7536,15 +7558,18 @@ class Instance:
         max_sample_id: typing.Optional[builtins.int] = None,
     ) -> Samples:
         r"""
-        Generate random samples for this instance.
+        Generate samples for tests and debugging using the same domain rules as
+        {meth}`random_state`. Constraint feasibility is not guaranteed.
 
         The generated samples will contain ``num_samples`` sample entries divided into
         ``num_different_samples`` groups, where each group shares the same state but has
         different sample IDs.
+        Independently generated groups may contain equal states; the requested group
+        count does not guarantee that many distinct state values.
 
         **Args:**
         - `rng`: Random number generator
-        - `num_different_samples`: Number of different states to generate
+        - `num_different_samples`: Number of independently generated state groups
         - `num_samples`: Total number of samples to generate
         - `max_sample_id`: Maximum sample ID (default: ``num_samples``)
 
@@ -8107,7 +8132,9 @@ class Instance:
 
         **Args:**
         - `assignments`: A dict mapping decision variable IDs to the function
-          expressions that should replace them.
+          expressions that should replace them. Register each target and every
+          variable in its replacement expression with this Instance first.
+          An unknown ID raises ``ValueError`` and leaves the Instance unchanged.
 
         **Important:**
         This method performs an algebraic rewrite. It does not automatically
@@ -10333,7 +10360,7 @@ class NamedFunction:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** {class}`~ommx.EvaluatedNamedFunction` containing the evaluated value
@@ -10348,7 +10375,7 @@ class NamedFunction:
 
         **Args:**
 
-        - `state`: A State object, dict[int, float], or iterable of (int, float) tuples
+        - `state`: A State object or a mapping from variable IDs to values
         - `atol`: Optional absolute tolerance for evaluation
 
         **Returns:** Self (modified in-place) for method chaining
@@ -11219,7 +11246,8 @@ class ParametricInstance:
         Returned collections always use typed IDs.
 
         Raises {class}`ValueError` if a decision variable and parameter use the
-        same ID.
+        same ID, an expression references an undeclared ID, or a parameter is
+        used as an indicator control or OneHot/SOS1 member.
 
         **Parameterize objective coefficients, weights, and a capacity**
 
@@ -11483,7 +11511,8 @@ class ParametricInstance:
 
         Raises {class}`ValueError` if the constraint references an id that is
         neither a defined decision variable nor a defined parameter, or if it
-        references an id currently used as a substitution-dependency key.
+        references a fixed variable or a substitution-dependency key.
+        Failure leaves this instance unchanged.
         """
     def add_indicator_constraint(
         self, constraint: IndicatorConstraint
@@ -11498,18 +11527,27 @@ class ParametricInstance:
 
         Raises {class}`ValueError` if the constraint references an id that
         is neither a defined decision variable nor a defined parameter, or
-        if it references an id currently used as a substitution-dependency
-        key.
+        if it references a fixed variable or a substitution-dependency key.
+        A parameter cannot be used as the indicator control and also raises
+        {class}`ValueError`. Failure leaves this instance unchanged.
         """
     def add_one_hot_constraint(
         self, constraint: OneHotConstraint
     ) -> AttachedOneHotConstraint:
         r"""
         Add a one-hot constraint to this parametric instance.
+
+        Raises {class}`ValueError` for undefined, fixed, or dependent variable
+        references, or parameters used as members. Failure leaves this instance
+        unchanged.
         """
     def add_sos1_constraint(self, constraint: Sos1Constraint) -> AttachedSos1Constraint:
         r"""
         Add a SOS1 constraint to this parametric instance.
+
+        Raises {class}`ValueError` for undefined, fixed, or dependent variable
+        references, or parameters used as members. Failure leaves this instance
+        unchanged.
         """
     def get_decision_variable_by_id(
         self, variable_id: builtins.int
@@ -11762,8 +11800,13 @@ class Polynomial:
     def __rmul__(self, lhs: Function) -> Function: ...
     def __iadd__(self, rhs: Polynomial) -> Polynomial: ...
     def __new__(
-        cls, terms: typing.Mapping[typing.Sequence[builtins.int], builtins.float]
-    ) -> Polynomial: ...
+        cls, terms: typing.Mapping[_typing._MonomialKey, builtins.float]
+    ) -> Polynomial:
+        r"""
+        `terms` maps each monomial to its coefficient. Each key is a `Sequence[int]`
+        of decision variable IDs. For example, `(0, 0, 2)` represents $x_0^2 x_2$,
+        and `()` represents the constant term.
+        """
     def almost_equal(
         self, other: Polynomial, atol: builtins.float = 1e-06
     ) -> builtins.bool: ...
@@ -12326,6 +12369,10 @@ class RemoteArtifactTransportError(RemoteArtifactError):
 
 @typing.final
 class Rng:
+    r"""
+    Deterministic proptest generator for public test and debugging utilities.
+    Generated distributions and sequences may change between versions.
+    """
     def __new__(cls) -> Rng:
         r"""
         Create a new random number generator with a deterministic seed.
@@ -13812,9 +13859,9 @@ class Samples:
 
     **Choose sample IDs or assign them automatically**
 
-    A dictionary from sample IDs to States or variable-value dictionaries preserves
+    A mapping from sample IDs to States or variable-value mappings preserves
     the supplied IDs. Use these IDs to associate results with a sampler's records.
-    An iterable of States or variable-value dictionaries assigns IDs from 0 in
+    An iterable of States or variable-value mappings assigns IDs from 0 in
     iteration order.
 
     >>> from ommx import Samples, State
@@ -13836,8 +13883,10 @@ class Samples:
     **Accepted inputs**
 
     The constructor also accepts an existing Samples object, one State, or a
-    nonempty variable-value dictionary. A single assignment receives sample ID 0.
-    An empty dictionary or empty iterable creates no samples; use ``[{}]`` or
+    nonempty variable-value mapping. A single assignment receives sample ID 0.
+    If all values convert to floats, the mapping represents a single assignment,
+    even when those values also implement the mapping protocol.
+    An empty mapping or empty iterable creates no samples. Use ``[{}]`` or
     ``State({})`` to represent one empty assignment.
 
     >>> single = Samples({5: 1.0})
@@ -15251,8 +15300,8 @@ class State:
     >>> result = instance.evaluate(candidate)
     >>> assert result.feasible and result.objective == 1.0
 
-    APIs accepting a State also accept an ID-to-value mapping or an iterable of
-    ID/value pairs. The assignment must use the IDs of the Instance being evaluated.
+    APIs accepting a State also accept an ID-to-value mapping. To use an iterable of pairs,
+    pass `dict(pairs)`. Use the variable IDs of the Instance being evaluated.
     After transforming a problem, evaluate the returned candidate with that
     transformed Instance so that its recorded fixed values, dependencies, retained
     constraints, and output objective can be interpreted correctly.
@@ -15356,7 +15405,6 @@ class DecisionVariableRole(enum.Enum):
     """
 
     def __hash__(self) -> builtins.int: ...
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15384,7 +15432,6 @@ class Equality(enum.Enum):
         r"""
         Convert to Protocol Buffer equality value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15415,7 +15462,6 @@ class Optimality(enum.Enum):
         r"""
         Convert to Protocol Buffer optimality value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15442,7 +15488,6 @@ class Relaxation(enum.Enum):
         r"""
         Convert to Protocol Buffer relaxation value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 @typing.final
@@ -15470,7 +15515,6 @@ class Sense(enum.Enum):
         r"""
         Convert to Protocol Buffer sense value
         """
-    def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
 
 def _run_cli(args: typing.Sequence[builtins.str]) -> builtins.int: ...

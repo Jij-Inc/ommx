@@ -55,7 +55,7 @@ OMMX（Open Mathematical prograMming eXchange、オミキス）を使うと、**
 
 実行環境を用意するには、[SDKと必要なAdapterのインストール](./getting_started/install.md)から始めます。題材を通して試したい場合は、[巡回セールスマン問題の経路をサンプリングして描画する例](./examples/tsp_sampling_with_openjij_adapter)があります。
 
-個々の操作や対応範囲は{doc}`Python API Reference <api/index>`から調べられます。3.0.0 stable releaseまでは、API Referenceは`main`を説明します。[インストール手順](./getting_started/install.md)には、最新の公開prereleaseと`main`からの導入方法を併記しています。例えば、候補の値と制約の違反を調べる例は{class}`~ommx.Solution`、ファイルから候補を読む例は{func}`~ommx.qplib.load_solution`にあります。{doc}`Adapterの一覧 <api/adapters>`から、各ソルバーの入力条件と求解例に進めます。自分の解法を接続する場合は{class}`~ommx.adapter.SolverAdapter`または{class}`~ommx.adapter.SamplerAdapter`を参照してください。
+個々の操作や対応範囲は{doc}`Python API Reference <api/index>`から調べられます。[インストール手順](./getting_started/install.md)では、PyPI から最新の安定版を導入する方法と、開発中の変更を `main` から導入する方法を案内しています。例えば、候補の値と制約の違反を調べる例は{class}`~ommx.Solution`、ファイルから候補を読む例は{func}`~ommx.qplib.load_solution`にあります。{doc}`Adapterの一覧 <api/adapters>`から、各ソルバーの入力条件と求解例に進めます。自分の解法を接続する場合は{class}`~ommx.adapter.SolverAdapter`または{class}`~ommx.adapter.SamplerAdapter`を参照してください。
 
 探索の進捗や終了理由を調べる手順は、{class}`SCIP <ommx_pyscipopt_adapter.SCIPDiagnosticsAnalyzer>`と{class}`HiGHS <ommx_highs_adapter.HighsDiagnosticsAnalyzer>`の診断情報のReferenceにあります。
 

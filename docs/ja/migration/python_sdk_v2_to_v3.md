@@ -1,7 +1,7 @@
 (python-sdk-v2-to-v3-migration-guide)=
 # Python SDK v2からv3への移行ガイド
 
-このガイドでは [OMMX 2.9.4](https://pypi.org/project/ommx/2.9.4/) のコードを `main` のv3 APIに移行します。v2環境を残し、[導入手順](../getting_started/install.md)に従って別の環境にv3を用意してください。コードを変更する前に、代表的なモデルと候補を一つ選び、アプリケーションで使っている結果を保存します。{ref}`第6節 <migration-verify>`で移行後の結果と比較します。
+このガイドでは [OMMX 2.9.4](https://pypi.org/project/ommx/2.9.4/) のコードを 3.0.0 の APIに移行します。v2環境を残し、[導入手順](../getting_started/install.md)に従って別の環境にv3を用意してください。コードを変更する前に、代表的なモデルと候補を一つ選び、アプリケーションで使っている結果を保存します。{ref}`第6節 <migration-verify>`で移行後の結果と比較します。
 
 **移行の最初に、手元のスクリプトを1本、型チェッカーにかけてください。** これまで使ったことがなくても、v3で書き換えが必要な呼び出しの多くをその場で見つけて直せます。まず{ref}`Pyrightを初めて実行する手順 <migration-first-type-check>`を試してください。指摘された旧API名は{ref}`巻末の索引 <migration-index>`から引けます。
 
@@ -90,7 +90,17 @@ live.set_name("capacity")
 assert model.active_constraints[live.constraint_id].name == "capacity"
 ```
 
-`dict(model.active_constraints)` で辞書を作っても、値は引き続きモデルに接続されています。独立させたい有効な行ごとに `detach()` を呼んでください。切り離した制約のsetterは呼出し元を変更してコピーを返すため、一つのオブジェクトに複数の変更を加えるときは、そのオブジェクトに対して個別に呼びます。
+`dict(model.active_constraints)` で辞書を作っても、値は引き続きモデルに接続されています。独立させたい有効な行ごとに `detach()` を呼んでください。切り離した制約のメタデータsetterは、呼出し元を変更して同じ Python オブジェクトを返すため、チェーンした呼出しもすべて同じオブジェクトを更新します。戻り値を別の変数に代入しても、参照先は同じです。独立した制約が必要な場合は `copy.copy` または `copy.deepcopy` を使ってください。
+
+```python
+from copy import copy
+
+alias = local.set_name("display").set_description("For display")
+assert alias is local
+independent = copy(local)
+independent.set_name("independent")
+assert local.name == "display"
+```
 
 ### 変数の役割を読む処理を置き換える
 
@@ -157,6 +167,14 @@ v2の `sample_qubo_sa` が返したのは生のサンプルです。v3のAdapter
 
 (migration-results)=
 ## 4. 候補を評価し、結果を取り出す
+
+### 変数の値をマッピングで渡す
+
+v3 で候補解を一つ受け取る API には、{class}`~ommx.State` または変数 ID から値への
+`Mapping[int, float]` を渡します。ID と値のペアをリスト、`zip`、ジェネレータで
+用意している場合は、`State(pairs)` を `State(dict(pairs))` に置き換えてください。
+すでにマッピングがある場合は `instance.evaluate(entries)` のように直接渡せます。
+複数の候補解には `Samples(dict(pairs) for pairs in candidates)` を使うと、順にサンプル ID が割り当てられます。
 
 ### Roleで検査対象を選ぶ
 

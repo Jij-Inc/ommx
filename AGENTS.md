@@ -123,8 +123,7 @@ Run `task -l` to see all available commands.
 
 ### Documentation Reviews
 
-- When planning, writing, or reviewing Book changes that affect reader prerequisites, concept introduction order, or navigation between learning tasks, use `.agents/skills/book-reading-review/SKILL.md`.
-- For technical documentation publication concerns such as Sphinx build/render/link failures or generated API/docstring/stub consistency, use `.agents/skills/sphinx-docs-review/SKILL.md`. Select either or both by the requested work, not merely by a file being under `docs/`.
+- Use `.agents/skills/sphinx-docs-review/SKILL.md` for technical publication issues such as Sphinx build, rendering, or link failures and inconsistencies between generated API pages, docstrings, and stubs. A change under `docs/` alone does not require this skill.
 
 ### Domain Responsibility Analysis
 - At the start of every review, use `.agents/skills/domain-responsibility-review/SKILL.md`.

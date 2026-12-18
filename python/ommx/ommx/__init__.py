@@ -95,6 +95,7 @@ from ommx._ommx_rust import (
     get_default_atol,
     set_default_atol,
 )
+from ommx._version import __version__
 
 __all__ = [
     "ActiveConstraintCollection",
@@ -187,6 +188,7 @@ __all__ = [
     "ToSamples",
     "ToState",
     "VariableIDLike",
+    "__version__",
     "get_default_atol",
     "set_default_atol",
 ]

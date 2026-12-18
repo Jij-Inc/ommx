@@ -4851,7 +4851,7 @@
             },
             {
               "name": "evaluate",
-              "doc": "Evaluate the constraint with the given state.\n\n**Args:**\n\n- `state`: A State object, dict[int, float], or iterable of (int, float) tuples\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** {class}`~ommx.EvaluatedConstraint` containing the evaluated value. Query feasibility with ``is_feasible(atol=...)``",
+              "doc": "Evaluate the constraint with the given state.\n\n**Args:**\n\n- `state`: A State object or a mapping from variable IDs to values\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** {class}`~ommx.EvaluatedConstraint` containing the evaluated value. Query feasibility with ``is_feasible(atol=...)``",
               "signatures": [
                 {
                   "parameters": [
@@ -4900,7 +4900,7 @@
             },
             {
               "name": "partial_evaluate",
-              "doc": "Partially evaluate the constraint with the given state.\n\nThis modifies self in-place and returns self for method chaining.\n\n**Args:**\n\n- `state`: A State object, dict[int, float], or iterable of (int, float) tuples\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** Self (modified in-place) for method chaining",
+              "doc": "Partially evaluate the constraint with the given state.\n\nThis modifies self in-place and returns self for method chaining.\n\n**Args:**\n\n- `state`: A State object or a mapping from variable IDs to values\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** Self (modified in-place) for method chaining",
               "signatures": [
                 {
                   "parameters": [
@@ -8877,7 +8877,40 @@
           "name": "DecisionVariableRole",
           "doc": "How a decision variable obtains its value in an {class}`~ommx.Instance`.\n\nRoles are derived from the Instance's current structure and can change after\ntransformation. They are separate from Binary, Integer, or other variable kinds.\nQuery one role with {meth}`~ommx.Instance.decision_variable_role`, or all roles\nwith {meth}`~ommx.Instance.decision_variable_roles`.\n\n| Role | Meaning | Value for candidate evaluation |\n| --- | --- | --- |\n| `Active` | Belongs to the current Active Formulation | Supplied by the caller |\n| `Fixed` | A retained variable outside the Active Formulation with a recorded fixed value | Restored from that value |\n| `Dependent` | Neither active nor fixed; represented by an expression in other variables | Computed from that expression |\n| `Irrelevant` | Neither active, fixed, nor dependent | Supplied by the caller, or filled with a default when omitted |\n\nActive constraints include regular and special constraints, including an\nIndicator's controlling Binary variable. References only from named functions,\ninactive constraints, output objectives, or dependency right-hand sides do not\nmake a variable active. Being irrelevant to solver input does not mean its value\ncannot affect reporting.\n\n{meth}`~ommx.Instance.populate_state` explains reconstruction, defaults,\ncanonicalization, and consistency assertions with executable examples.",
           "bases": [],
-          "methods": [],
+          "methods": [
+            {
+              "name": "__hash__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "__str__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "str",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            }
+          ],
           "attributes": [
             {
               "name": "Active",
@@ -8907,7 +8940,82 @@
           "name": "Equality",
           "doc": "Equality type for constraints",
           "bases": [],
-          "methods": [],
+          "methods": [
+            {
+              "name": "__hash__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "__str__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "str",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "from_pb",
+              "doc": "Convert from Protocol Buffer equality value",
+              "signatures": [
+                {
+                  "parameters": [
+                    {
+                      "name": "value",
+                      "type_": {
+                        "display": "int",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": null
+                    }
+                  ],
+                  "return_type": {
+                    "display": "Equality",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "to_pb",
+              "doc": "Convert to Protocol Buffer equality value",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            }
+          ],
           "attributes": [
             {
               "name": "EqualToZero",
@@ -16504,7 +16612,7 @@
             },
             {
               "name": "add_constraint",
-              "doc": "Add a regular constraint to this instance.\n\nPicks an unused {class}`~ommx.ConstraintID`, drains the wrapper's\ncontext snapshot into this instance's SoA store, and returns an\n{class}`~ommx.AttachedConstraint` bound to the new id. The input\n{class}`~ommx.Constraint` is not mutated; subsequent writes that\nshould land in the instance must go through the returned handle.\nWhen modeling-label fields are provided, they replace the corresponding\nfields stored on the inserted constraint without modifying the input\nsnapshot. Omitted fields preserve the snapshot's existing values.\n\n**Args:**\n- `constraint`: Constraint to add\n- `name`: Optional modeling name for the inserted constraint\n- `subscripts`: Optional integer indices for the inserted constraint\n- `parameters`: Optional string-valued indices for the inserted constraint\n- `description`: Optional description for the inserted constraint\n\nRaises {class}`ValueError` if the constraint references an undefined\ndecision variable or one currently used as a substitution-dependency\nkey, matching the validation performed by other constraint-insertion\npaths.",
+              "doc": "Add a regular constraint to this instance.\n\nPicks an unused {class}`~ommx.ConstraintID`, drains the wrapper's\ncontext snapshot into this instance's SoA store, and returns an\n{class}`~ommx.AttachedConstraint` bound to the new id. The input\n{class}`~ommx.Constraint` is not mutated; subsequent writes that\nshould land in the instance must go through the returned handle.\nWhen modeling-label fields are provided, they replace the corresponding\nfields stored on the inserted constraint without modifying the input\nsnapshot. Omitted fields preserve the snapshot's existing values.\n\n**Args:**\n- `constraint`: Constraint to add\n- `name`: Optional modeling name for the inserted constraint\n- `subscripts`: Optional integer indices for the inserted constraint\n- `parameters`: Optional string-valued indices for the inserted constraint\n- `description`: Optional description for the inserted constraint\n\nRaises {class}`ValueError` if the constraint references an undefined\ndecision variable, a fixed variable, or a substitution-dependency key.\nDeclare missing variables or substitute fixed values and dependency\nexpressions before retrying. Failure leaves this instance unchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -16645,7 +16753,7 @@
             },
             {
               "name": "add_indicator_constraint",
-              "doc": "Add an indicator constraint to this instance.\n\nPicks an unused {class}`~ommx.IndicatorConstraintID`, drains the\nwrapper's context snapshot into this instance's SoA store, and\nreturns an {class}`~ommx.AttachedIndicatorConstraint` bound to the\nnew id.\n\nRaises {class}`ValueError` if the constraint references an undefined\ndecision variable or one currently used as a substitution-dependency\nkey.",
+              "doc": "Add an indicator constraint to this instance.\n\nPicks an unused {class}`~ommx.IndicatorConstraintID`, drains the\nwrapper's context snapshot into this instance's SoA store, and\nreturns an {class}`~ommx.AttachedIndicatorConstraint` bound to the\nnew id.\n\nRaises {class}`ValueError` if the constraint references an undefined\ndecision variable, a fixed variable, or a substitution-dependency key.\nFailure leaves this instance unchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -16746,7 +16854,7 @@
             },
             {
               "name": "add_one_hot_constraint",
-              "doc": "Add a one-hot constraint to this instance.",
+              "doc": "Add a one-hot constraint to this instance.\n\nRaises {class}`ValueError` for undefined, fixed, or dependent variable\nreferences. Failure leaves this instance unchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -16772,7 +16880,7 @@
             },
             {
               "name": "add_sos1_constraint",
-              "doc": "Add a SOS1 constraint to this instance.",
+              "doc": "Add a SOS1 constraint to this instance.\n\nRaises {class}`ValueError` for undefined, fixed, or dependent variable\nreferences. Failure leaves this instance unchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -18154,7 +18262,7 @@
             },
             {
               "name": "evaluate",
-              "doc": "Evaluate the given {class}`~ommx.State` into a {class}`~ommx.Solution`.\n\nAccepts a State, an ID-to-value mapping, or an iterable of ID/value pairs.\nThis checks one candidate against this problem's variable domains and\nconstraints and computes its output objective; it does not search for a\nbetter candidate or prove optimality. An infeasible candidate can still\nhave an objective value. See {class}`~ommx.Solution` for a complete\nexample and how to interpret the results.\nThe {func}`QPLIB example <ommx.qplib.load_solution>` evaluates a\ncandidate from a file and identifies violated constraints.\n\nEvaluate a solver's returned candidate with the transformed Instance\nused for that solve. Its recorded dependencies, inactive constraints,\nand output objective are needed to reconstruct and interpret the result.\n\n# Postconditions\n\nEvaluation first applies the canonicalization, population, and consistency\nassertion rules documented by {meth}`~ommx.Instance.populate_state`, then\napplies preserved output objective semantics to the populated state.\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Sense\n>>> x = DecisionVariable.binary(0)\n>>> instance = Instance.from_components(\n...     decision_variables=[x], objective=3 * x, active_constraints={}, sense=Sense.Maximize\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> fixed = instance.partial_evaluate({0: 1})\n>>> solution = fixed.evaluate({})\n>>> assert (solution.sense, solution.objective) == (Sense.Maximize, 3.0)\n\n# Errors\n\nEvaluation raises ``ValueError`` when an active required ID is missing.\n\n>>> required = Instance.from_components(\n...     decision_variables=[x], objective=x, active_constraints={}, sense=Sense.Minimize\n... )\n>>> try:\n...     required.evaluate({})\n... except ValueError as error:\n...     assert \"missing required variable IDs\" in str(error)\n... else:\n...     raise AssertionError(\"evaluation accepted a missing active ID\")",
+              "doc": "Evaluate the given {class}`~ommx.State` into a {class}`~ommx.Solution`.\n\nAccepts a State or an ID-to-value mapping.\nThis checks one candidate against this problem's variable domains and\nconstraints and computes its output objective; it does not search for a\nbetter candidate or prove optimality. An infeasible candidate can still\nhave an objective value. See {class}`~ommx.Solution` for a complete\nexample and how to interpret the results.\nThe {func}`QPLIB example <ommx.qplib.load_solution>` evaluates a\ncandidate from a file and identifies violated constraints.\n\nEvaluate a solver's returned candidate with the transformed Instance\nused for that solve. Its recorded dependencies, inactive constraints,\nand output objective are needed to reconstruct and interpret the result.\n\n# Postconditions\n\nEvaluation first applies the canonicalization, population, and consistency\nassertion rules documented by {meth}`~ommx.Instance.populate_state`, then\napplies preserved output objective semantics to the populated state.\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Sense\n>>> x = DecisionVariable.binary(0)\n>>> instance = Instance.from_components(\n...     decision_variables=[x], objective=3 * x, active_constraints={}, sense=Sense.Maximize\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> fixed = instance.partial_evaluate({0: 1})\n>>> solution = fixed.evaluate({})\n>>> assert (solution.sense, solution.objective) == (Sense.Maximize, 3.0)\n\n# Errors\n\nEvaluation raises ``ValueError`` when an active required ID is missing.\n\n>>> required = Instance.from_components(\n...     decision_variables=[x], objective=x, active_constraints={}, sense=Sense.Minimize\n... )\n>>> try:\n...     required.evaluate({})\n... except ValueError as error:\n...     assert \"missing required variable IDs\" in str(error)\n... else:\n...     raise AssertionError(\"evaluation accepted a missing active ID\")",
               "signatures": [
                 {
                   "parameters": [
@@ -18394,7 +18502,7 @@
             },
             {
               "name": "from_components",
-              "doc": "Create an instance from its components.\n\nConstraint mappings accept integer keys or IDs of the matching family.\nIntegers are promoted to that family's ID. IDs of another family raise\n{class}`TypeError`; keys that become duplicates raise {class}`ValueError`.\nReturned collections always use typed IDs.\n\n**Args:**\n- `sense`: Optimization sense (minimize or maximize)\n- `objective`: Objective function\n- `decision_variables`: List of decision variables\n- `active_constraints`: Mapping from regular constraint IDs to active constraints\n- `named_functions`: Optional list of named functions\n- `description`: Optional instance description\n\n**Returns:**\nA new Instance",
+              "doc": "Create an instance from its components.\n\nConstraint mappings accept integer keys or IDs of the matching family.\nIntegers are promoted to that family's ID. IDs of another family raise\n{class}`TypeError`; keys that become duplicates raise {class}`ValueError`.\nReturned collections always use typed IDs.\n\nRaises {class}`ValueError` if an objective, constraint, or named function\nreferences an undefined decision-variable ID.\n\n**Args:**\n- `sense`: Optimization sense (minimize or maximize)\n- `objective`: Objective function\n- `decision_variables`: List of decision variables\n- `active_constraints`: Mapping from regular constraint IDs to active constraints\n- `named_functions`: Optional list of named functions\n- `description`: Optional instance description\n\n**Returns:**\nA new Instance",
               "signatures": [
                 {
                   "parameters": [
@@ -20399,7 +20507,7 @@
             },
             {
               "name": "partial_evaluate",
-              "doc": "Create a new Instance by fixing decision variables from a supplied state.\n\nThe original Instance remains unchanged. The new Instance validates and\ncanonicalizes supplied values, fixes the specified variables, and substitutes\nthem into active expressions. Use this to study a configuration or optimize\nthe remaining variables under chosen conditions.\n\nNamed functions and existing inactive constraints retain their original\nexpressions as Interpretation Context. The new Instance stores fixed values\nand normalizes dependencies; {meth}`~ommx.Instance.evaluate` and\n{meth}`~ommx.Instance.evaluate_samples` populate those values before evaluating\nthe retained expressions. Calling {meth}`~ommx.NamedFunction.partial_evaluate`\non an individual named function still rewrites that function's expression.\n\n`state` accepts a {class}`~ommx.State`, an ID-to-value mapping, or an iterable of\n`(variable_id, value)` pairs. `atol` is the absolute tolerance; `None` uses\nthe default from {func}`~ommx.get_default_atol`.\n\n**A fixed subproblem is not necessarily equivalent to the original**\n\nFor a binary variable, minimizing `x` has optimum zero, while fixing `x=1`\nleaves a subproblem whose optimum is one. Evaluation can restore that fixed\nvalue without establishing optimality for the original problem:\n\n```pycon\n>>> from ommx import Instance\n>>> source = Instance.minimize()\n>>> x = source.new_binary(\"x\")\n>>> source.objective = x\n>>> original_candidate = source.evaluate({x.id: 0})\n>>> conditioned = source.partial_evaluate({x.id: 1})\n>>> conditioned_candidate = conditioned.evaluate({})\n>>> assert original_candidate.feasible and original_candidate.objective == 0.0\n>>> assert conditioned_candidate.feasible and conditioned_candidate.objective == 1.0\n>>> assert conditioned_candidate.state.entries[x.id] == 1.0\n>>> assert {v.id for v in source.active_decision_variables} == {x.id}\n\n```\n\nThe optimum claims here follow by comparing the two binary values, not from\n`evaluate`. If the original constraints already force the fixed value, fixing\nit may instead be a simplification that preserves all feasible candidates.\nThis method does not prove that the remaining constraints are feasible; evaluate\nan actual candidate to check them.\n\n**Canonicalization and retained output values**\n\nAfter kind and bound validation, accepted supplied coordinates follow the\nInstance-owned rules in {meth}`~ommx.Instance.populate_state` before propagation\nand substitution. Non-fixed, non-dependent Continuous and SemiContinuous values\nare not rounded. Existing fixed values remain authoritative, and dependent\ninputs remain consistency assertions. Values outside the partial-evaluation\nacceptance contract remain rejected. The new Instance rewrites only active\nexpressions while retaining canonical fixed values for output evaluation.\n\n```pycon\n>>> from ommx import DecisionVariable, Instance, Sense\n>>> x = DecisionVariable.binary(0)\n>>> instance = Instance.from_components(\n...     decision_variables=[x], objective=3 * x, active_constraints={}, sense=Sense.Maximize\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> fixed = instance.partial_evaluate({0: 1.0000005}, atol=1e-6)\n>>> assert instance.required_ids() == {0}\n>>> assert fixed.required_ids() == set()\n>>> assert fixed.objective.evaluate({}) == -3.0\n>>> assert fixed.attached_decision_variable(0).substituted_value == 1.0\n>>> solution = fixed.evaluate({})\n>>> assert (solution.sense, solution.objective) == (Sense.Maximize, 3.0)\n\n```",
+              "doc": "Create a new Instance by fixing decision variables from a supplied state.\n\nThe original Instance remains unchanged. The new Instance validates and\ncanonicalizes supplied values, fixes the specified variables, and substitutes\nthem into active expressions. Use this to study a configuration or optimize\nthe remaining variables under chosen conditions.\n\nNamed functions and existing inactive constraints retain their original\nexpressions as Interpretation Context. The new Instance stores fixed values\nand normalizes dependencies; {meth}`~ommx.Instance.evaluate` and\n{meth}`~ommx.Instance.evaluate_samples` populate those values before evaluating\nthe retained expressions. Calling {meth}`~ommx.NamedFunction.partial_evaluate`\non an individual named function still rewrites that function's expression.\n\n`state` accepts a {class}`~ommx.State` or an ID-to-value mapping. `atol` is the\nabsolute tolerance. Passing `None` uses the default from {func}`~ommx.get_default_atol`.\n\n**A fixed subproblem is not necessarily equivalent to the original**\n\nFor a binary variable, minimizing `x` has optimum zero, while fixing `x=1`\nleaves a subproblem whose optimum is one. Evaluation can restore that fixed\nvalue without establishing optimality for the original problem:\n\n```pycon\n>>> from ommx import Instance\n>>> source = Instance.minimize()\n>>> x = source.new_binary(\"x\")\n>>> source.objective = x\n>>> original_candidate = source.evaluate({x.id: 0})\n>>> conditioned = source.partial_evaluate({x.id: 1})\n>>> conditioned_candidate = conditioned.evaluate({})\n>>> assert original_candidate.feasible and original_candidate.objective == 0.0\n>>> assert conditioned_candidate.feasible and conditioned_candidate.objective == 1.0\n>>> assert conditioned_candidate.state.entries[x.id] == 1.0\n>>> assert {v.id for v in source.active_decision_variables} == {x.id}\n\n```\n\nThe optimum claims here follow by comparing the two binary values, not from\n`evaluate`. If the original constraints already force the fixed value, fixing\nit may instead be a simplification that preserves all feasible candidates.\nThis method does not prove that the remaining constraints are feasible; evaluate\nan actual candidate to check them.\n\n**Canonicalization and retained output values**\n\nAfter kind and bound validation, accepted supplied coordinates follow the\nInstance-owned rules in {meth}`~ommx.Instance.populate_state` before propagation\nand substitution. Non-fixed, non-dependent Continuous and SemiContinuous values\nare not rounded. Existing fixed values remain authoritative, and dependent\ninputs remain consistency assertions. Values outside the partial-evaluation\nacceptance contract remain rejected. The new Instance rewrites only active\nexpressions while retaining canonical fixed values for output evaluation.\n\n```pycon\n>>> from ommx import DecisionVariable, Instance, Sense\n>>> x = DecisionVariable.binary(0)\n>>> instance = Instance.from_components(\n...     decision_variables=[x], objective=3 * x, active_constraints={}, sense=Sense.Maximize\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> fixed = instance.partial_evaluate({0: 1.0000005}, atol=1e-6)\n>>> assert instance.required_ids() == {0}\n>>> assert fixed.required_ids() == set()\n>>> assert fixed.objective.evaluate({}) == -3.0\n>>> assert fixed.attached_decision_variable(0).substituted_value == 1.0\n>>> solution = fixed.evaluate({})\n>>> assert (solution.sense, solution.objective) == (Sense.Maximize, 3.0)\n\n```",
               "signatures": [
                 {
                   "parameters": [
@@ -20464,7 +20572,7 @@
             },
             {
               "name": "populate_state",
-              "doc": "Restore fixed and dependent values and fill omitted irrelevant values in a candidate.\n\nUses the Instance's **Interpretation Context** to reconstruct values from a\ncandidate for its **Active Formulation**. See {class}`~ommx.Instance` for these\ntwo roles of the intermediate representation.\n\nAccepts a {class}`~ommx.State`, an ID-to-value mapping, or an iterable of ID/value\npairs. The returned State contains exactly the decision-variable IDs retained by\nthis Instance. Supply every active variable; missing active values are errors,\nnot opportunities to choose defaults.\n\nUse {meth}`~ommx.Instance.evaluate` to populate a candidate and then evaluate its\nobjective, variable domains, and constraints, or\n{meth}`~ommx.Instance.evaluate_samples` for multiple candidates. Population alone\ndoes not establish feasibility or optimality.\n\n**Fixed values and retained variables**\n\nFixing a variable removes it from the values a solver must choose, while retaining\nits definition and fixed value for results. Here `partial_evaluate` returns a new\nInstance; the original remains unchanged.\n\n```pycon\n>>> from ommx import DecisionVariableRole, Instance\n>>> original = Instance.maximize()\n>>> x = original.new_binary(\"x\")\n>>> y = original.new_binary(\"y\")\n>>> original.objective = x + y\n>>> _ = original.add_constraint(x * y == 0)\n>>> fixed = original.partial_evaluate({x.id: 1})\n>>> assert {v.id for v in fixed.decision_variables} == {x.id, y.id}\n>>> assert {v.id for v in fixed.active_decision_variables} == {y.id}\n>>> assert fixed.decision_variable_role(x.id) == DecisionVariableRole.Fixed\n>>> assert fixed.fixed_decision_variables() == {x.id: 1.0}\n>>> assert fixed.populate_state({y.id: 0}).entries == {x.id: 1.0, y.id: 0.0}\n>>> assert fixed.evaluate({y.id: 0}).objective == 1.0\n>>> assert original.decision_variable_role(x.id) == DecisionVariableRole.Active\n\n```\n\n{attr}`~ommx.Instance.decision_variables` contains all retained variables.\n{attr}`~ommx.Instance.active_decision_variables` selects solver-input variables,\nincluding variables in active special constraints and an Indicator's controlling\nBinary variable. Roles belong to an Instance and can change after transformation;\nthey are independent of the variable's Binary, Integer, or other kind. See\n{class}`~ommx.DecisionVariableRole` for the four roles and the corresponding queries.\n\n**Dependent values**\n\nA substituted variable is restored from its recorded expression. In this example,\n`count` is represented as twice the Binary variable `flag`.\n\n```pycon\n>>> from ommx import DecisionVariableRole, Instance\n>>> encoded = Instance.minimize()\n>>> count = encoded.new_integer(\"count\", lower=0, upper=2)\n>>> flag = encoded.new_binary(\"flag\")\n>>> encoded.objective = count + flag\n>>> encoded.substitute({count.id: 2 * flag})\n>>> assert encoded.decision_variable_roles() == {\n...     count.id: DecisionVariableRole.Dependent,\n...     flag.id: DecisionVariableRole.Active,\n... }\n>>> assert encoded.dependent_decision_variable_ids() == {count.id}\n>>> assert encoded.populate_state({flag.id: 1}).entries == {count.id: 2.0, flag.id: 1.0}\n>>> assert encoded.evaluate({flag.id: 1}).objective == 3.0\n\n```\n\nThe restored `count=2` is in its domain, but `count=1` cannot be represented by\n`2 * flag`. Reconstruction therefore does not prove that the original and\ntransformed problems are equivalent. {meth}`~ommx.Instance.substitute` does not\nautomatically turn the substituted variable's domain into new constraints; check\nits transformation contract when choosing an expression.\n\n**Irrelevant values and defaults**\n\nAn irrelevant variable is neither active, fixed, nor dependent. Its value is not\ndetermined by optimization or reconstruction. When omitted, Binary, Integer, and\nContinuous variables receive the value in their bound nearest to zero;\nSemiInteger and SemiContinuous variables receive zero. The latter kinds allow\nzero as well as values in their nonzero interval.\n\n```pycon\n>>> from ommx import DecisionVariable, DecisionVariableRole, Instance, Sense\n>>> variables = [\n...     DecisionVariable.binary(0),\n...     DecisionVariable.integer(1, lower=2, upper=5),\n...     DecisionVariable.continuous(2, lower=-5, upper=-2),\n...     DecisionVariable.semi_integer(3, lower=2, upper=5),\n...     DecisionVariable.semi_continuous(4, lower=2, upper=5),\n... ]\n>>> reporting = Instance.from_components(\n...     decision_variables=variables,\n...     objective=0,\n...     active_constraints={},\n...     sense=Sense.Minimize,\n... )\n>>> assert reporting.irrelevant_decision_variable_ids() == {0, 1, 2, 3, 4}\n>>> assert reporting.decision_variable_role(1) == DecisionVariableRole.Irrelevant\n>>> assert reporting.populate_state({}).entries == {0: 0.0, 1: 2.0, 2: -2.0, 3: 0.0, 4: 0.0}\n>>> assert reporting.populate_state({1: 4}).entries[1] == 4.0\n\n```\n\nA reference only from a named function, inactive constraint, output objective, or\ndependency right-hand side does not make a variable active. If such a variable is\nirrelevant, omitting its value means these expressions use its default. Supply the\nvalue explicitly when checking a particular candidate; the default is neither a\nsolver-selected value nor a reconstruction of that candidate.\n\n**Canonicalization and consistency assertions**\n\nFor finite supplied coordinates that are neither fixed nor dependent, Binary\nvalues at most `atol` away from zero or one and Integer or SemiInteger values at\nmost `atol` away from an integer are represented exactly. Derived dependent values\nuse the same target-kind rule. Continuous and SemiContinuous values are not\nrounded. Other finite values remain available for feasibility checks.\n\nA caller-provided fixed or dependent value is a consistency assertion, not an\noverride. After validation, the returned state uses the stored fixed value\nunchanged or the canonicalized derived dependent value. Dependencies consume\ncanonicalized non-fixed, non-dependent inputs. A supplied dependent assertion is\ncompared with the value derived from those inputs before target-kind\ncanonicalization, so an assertion computed from the uncanonicalized solver vector\ncan be rejected as inconsistent.\n\n```pycon\n>>> assert fixed.populate_state({x.id: 1 - 2e-7, y.id: 0}, atol=1e-6).entries[x.id] == 1.0\n>>> assert encoded.populate_state({flag.id: 1 - 2e-7, count.id: 2}, atol=1e-6).entries == {\n...     count.id: 2.0,\n...     flag.id: 1.0,\n... }\n>>> try:\n...     encoded.populate_state({flag.id: 1, count.id: 1})\n... except ValueError:\n...     pass\n... else:\n...     raise AssertionError(\"a dependent assertion overwrote the recorded expression\")\n>>> assert encoded.populate_state({flag.id: 0.25}).entries[flag.id] == 0.25\n>>> assert not encoded.evaluate({flag.id: 0.25}).feasible\n\n```\n\n`atol` defaults to the value returned by {func}`~ommx.get_default_atol`.\nMissing active IDs, unknown IDs,\nnon-finite supplied values, and inconsistent fixed or dependent assertions raise\n`ValueError`. Invalid finite values can remain in the populated state: use\n{meth}`~ommx.Instance.evaluate` to inspect kind, bound, and constraint feasibility.\n\n**Preserved output evaluation**\n\nFixed values are restored even when needed only by preserved output semantics.\nChanging the solver-facing objective does not change which fixed value is restored:\n\n```pycon\n>>> from ommx import DecisionVariable, Instance, Sense\n>>> reward = DecisionVariable.binary(0)\n>>> instance = Instance.from_components(\n...     decision_variables=[reward],\n...     objective=3 * reward,\n...     active_constraints={},\n...     sense=Sense.Maximize,\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> fixed_reward = instance.partial_evaluate({0: 1})\n>>> assert fixed_reward.populate_state({}).entries == {0: 1.0}\n>>> assert fixed_reward.evaluate({}).objective == 3.0\n\n```",
+              "doc": "Restore fixed and dependent values and fill omitted irrelevant values in a candidate.\n\nUses the Instance's **Interpretation Context** to reconstruct values from a\ncandidate for its **Active Formulation**. See {class}`~ommx.Instance` for these\ntwo roles of the intermediate representation.\n\nAccepts a {class}`~ommx.State` or an ID-to-value mapping. The returned State\ncontains exactly the decision-variable IDs retained by this Instance.\nSupply a value for every active variable. A missing active value raises an error.\n\nUse {meth}`~ommx.Instance.evaluate` to populate a candidate and then evaluate its\nobjective, variable domains, and constraints, or\n{meth}`~ommx.Instance.evaluate_samples` for multiple candidates. Population alone\ndoes not establish feasibility or optimality.\n\n**Fixed values and retained variables**\n\nFixing a variable removes it from the values a solver must choose, while retaining\nits definition and fixed value for results. Here `partial_evaluate` returns a new\nInstance; the original remains unchanged.\n\n```pycon\n>>> from ommx import DecisionVariableRole, Instance\n>>> original = Instance.maximize()\n>>> x = original.new_binary(\"x\")\n>>> y = original.new_binary(\"y\")\n>>> original.objective = x + y\n>>> _ = original.add_constraint(x * y == 0)\n>>> fixed = original.partial_evaluate({x.id: 1})\n>>> assert {v.id for v in fixed.decision_variables} == {x.id, y.id}\n>>> assert {v.id for v in fixed.active_decision_variables} == {y.id}\n>>> assert fixed.decision_variable_role(x.id) == DecisionVariableRole.Fixed\n>>> assert fixed.fixed_decision_variables() == {x.id: 1.0}\n>>> assert fixed.populate_state({y.id: 0}).entries == {x.id: 1.0, y.id: 0.0}\n>>> assert fixed.evaluate({y.id: 0}).objective == 1.0\n>>> assert original.decision_variable_role(x.id) == DecisionVariableRole.Active\n\n```\n\n{attr}`~ommx.Instance.decision_variables` contains all retained variables.\n{attr}`~ommx.Instance.active_decision_variables` selects solver-input variables,\nincluding variables in active special constraints and an Indicator's controlling\nBinary variable. Roles belong to an Instance and can change after transformation;\nthey are independent of the variable's Binary, Integer, or other kind. See\n{class}`~ommx.DecisionVariableRole` for the four roles and the corresponding queries.\n\n**Dependent values**\n\nA substituted variable is restored from its recorded expression. In this example,\n`count` is represented as twice the Binary variable `flag`.\n\n```pycon\n>>> from ommx import DecisionVariableRole, Instance\n>>> encoded = Instance.minimize()\n>>> count = encoded.new_integer(\"count\", lower=0, upper=2)\n>>> flag = encoded.new_binary(\"flag\")\n>>> encoded.objective = count + flag\n>>> encoded.substitute({count.id: 2 * flag})\n>>> assert encoded.decision_variable_roles() == {\n...     count.id: DecisionVariableRole.Dependent,\n...     flag.id: DecisionVariableRole.Active,\n... }\n>>> assert encoded.dependent_decision_variable_ids() == {count.id}\n>>> assert encoded.populate_state({flag.id: 1}).entries == {count.id: 2.0, flag.id: 1.0}\n>>> assert encoded.evaluate({flag.id: 1}).objective == 3.0\n\n```\n\nThe restored `count=2` is in its domain, but `count=1` cannot be represented by\n`2 * flag`. Reconstruction therefore does not prove that the original and\ntransformed problems are equivalent. {meth}`~ommx.Instance.substitute` does not\nautomatically turn the substituted variable's domain into new constraints; check\nits transformation contract when choosing an expression.\n\n**Irrelevant values and defaults**\n\nAn irrelevant variable is neither active, fixed, nor dependent. Its value is not\ndetermined by optimization or reconstruction. When omitted, Binary, Integer, and\nContinuous variables receive the value in their bound nearest to zero;\nSemiInteger and SemiContinuous variables receive zero. The latter kinds allow\nzero as well as values in their nonzero interval.\n\n```pycon\n>>> from ommx import DecisionVariable, DecisionVariableRole, Instance, Sense\n>>> variables = [\n...     DecisionVariable.binary(0),\n...     DecisionVariable.integer(1, lower=2, upper=5),\n...     DecisionVariable.continuous(2, lower=-5, upper=-2),\n...     DecisionVariable.semi_integer(3, lower=2, upper=5),\n...     DecisionVariable.semi_continuous(4, lower=2, upper=5),\n... ]\n>>> reporting = Instance.from_components(\n...     decision_variables=variables,\n...     objective=0,\n...     active_constraints={},\n...     sense=Sense.Minimize,\n... )\n>>> assert reporting.irrelevant_decision_variable_ids() == {0, 1, 2, 3, 4}\n>>> assert reporting.decision_variable_role(1) == DecisionVariableRole.Irrelevant\n>>> assert reporting.populate_state({}).entries == {0: 0.0, 1: 2.0, 2: -2.0, 3: 0.0, 4: 0.0}\n>>> assert reporting.populate_state({1: 4}).entries[1] == 4.0\n\n```\n\nA reference only from a named function, inactive constraint, output objective, or\ndependency right-hand side does not make a variable active. If such a variable is\nirrelevant, omitting its value means these expressions use its default. Supply the\nvalue explicitly when checking a particular candidate; the default is neither a\nsolver-selected value nor a reconstruction of that candidate.\n\n**Canonicalization and consistency assertions**\n\nFor finite supplied coordinates that are neither fixed nor dependent, Binary\nvalues at most `atol` away from zero or one and Integer or SemiInteger values at\nmost `atol` away from an integer are represented exactly. Derived dependent values\nuse the same target-kind rule. Continuous and SemiContinuous values are not\nrounded. Other finite values remain available for feasibility checks.\n\nA caller-provided fixed or dependent value is a consistency assertion, not an\noverride. After validation, the returned state uses the stored fixed value\nunchanged or the canonicalized derived dependent value. Dependencies consume\ncanonicalized non-fixed, non-dependent inputs. A supplied dependent assertion is\ncompared with the value derived from those inputs before target-kind\ncanonicalization, so an assertion computed from the uncanonicalized solver vector\ncan be rejected as inconsistent.\n\n```pycon\n>>> assert fixed.populate_state({x.id: 1 - 2e-7, y.id: 0}, atol=1e-6).entries[x.id] == 1.0\n>>> assert encoded.populate_state({flag.id: 1 - 2e-7, count.id: 2}, atol=1e-6).entries == {\n...     count.id: 2.0,\n...     flag.id: 1.0,\n... }\n>>> try:\n...     encoded.populate_state({flag.id: 1, count.id: 1})\n... except ValueError:\n...     pass\n... else:\n...     raise AssertionError(\"a dependent assertion overwrote the recorded expression\")\n>>> assert encoded.populate_state({flag.id: 0.25}).entries[flag.id] == 0.25\n>>> assert not encoded.evaluate({flag.id: 0.25}).feasible\n\n```\n\n`atol` defaults to the value returned by {func}`~ommx.get_default_atol`.\nMissing active IDs, unknown IDs,\nnon-finite supplied values, and inconsistent fixed or dependent assertions raise\n`ValueError`. Invalid finite values can remain in the populated state: use\n{meth}`~ommx.Instance.evaluate` to inspect kind, bound, and constraint feasibility.\n\n**Preserved output evaluation**\n\nFixed values are restored even when needed only by preserved output semantics.\nChanging the solver-facing objective does not change which fixed value is restored:\n\n```pycon\n>>> from ommx import DecisionVariable, Instance, Sense\n>>> reward = DecisionVariable.binary(0)\n>>> instance = Instance.from_components(\n...     decision_variables=[reward],\n...     objective=3 * reward,\n...     active_constraints={},\n...     sense=Sense.Maximize,\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> fixed_reward = instance.partial_evaluate({0: 1})\n>>> assert fixed_reward.populate_state({}).entries == {0: 1.0}\n>>> assert fixed_reward.evaluate({}).objective == 3.0\n\n```",
               "signatures": [
                 {
                   "parameters": [
@@ -20602,7 +20710,7 @@
             },
             {
               "name": "random_samples",
-              "doc": "Generate random samples for this instance.\n\nThe generated samples will contain ``num_samples`` sample entries divided into\n``num_different_samples`` groups, where each group shares the same state but has\ndifferent sample IDs.\n\n**Args:**\n- `rng`: Random number generator\n- `num_different_samples`: Number of different states to generate\n- `num_samples`: Total number of samples to generate\n- `max_sample_id`: Maximum sample ID (default: ``num_samples``)\n\n**Returns:**\nSamples object\n\nRaises {class}`ValueError` if the requested state groups cannot\npartition the samples or the inclusive sample-ID range is too small.\n`num_different_samples=0` is valid only when `num_samples=0`.\n\n# Examples\n\nGenerate samples for a simple instance:\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Rng, Sense\n>>> x = [DecisionVariable.binary(i) for i in range(3)]\n>>> instance = Instance.from_components(\n...     decision_variables=x,\n...     objective=sum(x),\n...     active_constraints={0: sum(x) <= 2},\n...     sense=Sense.Maximize,\n... )\n\n>>> rng = Rng()\n>>> samples = instance.random_samples(rng, num_different_samples=2, num_samples=5)\n>>> samples.num_samples()\n5",
+              "doc": "Generate samples for tests and debugging using the same domain rules as\n{meth}`random_state`. Constraint feasibility is not guaranteed.\n\nThe generated samples will contain ``num_samples`` sample entries divided into\n``num_different_samples`` groups, where each group shares the same state but has\ndifferent sample IDs.\nIndependently generated groups may contain equal states; the requested group\ncount does not guarantee that many distinct state values.\n\n**Args:**\n- `rng`: Random number generator\n- `num_different_samples`: Number of independently generated state groups\n- `num_samples`: Total number of samples to generate\n- `max_sample_id`: Maximum sample ID (default: ``num_samples``)\n\n**Returns:**\nSamples object\n\nRaises {class}`ValueError` if the requested state groups cannot\npartition the samples or the inclusive sample-ID range is too small.\n`num_different_samples=0` is valid only when `num_samples=0`.\n\n# Examples\n\nGenerate samples for a simple instance:\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Rng, Sense\n>>> x = [DecisionVariable.binary(i) for i in range(3)]\n>>> instance = Instance.from_components(\n...     decision_variables=x,\n...     objective=sum(x),\n...     active_constraints={0: sum(x) <= 2},\n...     sense=Sense.Maximize,\n... )\n\n>>> rng = Rng()\n>>> samples = instance.random_samples(rng, num_different_samples=2, num_samples=5)\n>>> samples.num_samples()\n5",
               "signatures": [
                 {
                   "parameters": [
@@ -20675,7 +20783,7 @@
             },
             {
               "name": "random_state",
-              "doc": "Generate a random state for this instance using the provided random number generator.\n\nThis method generates random values only for the Active Formulation's\ndecision variables, as exposed by {attr}`~ommx.Instance.active_decision_variables`.\nGenerated values respect the bounds of each variable type.\n\n**Args:**\n- `rng`: Random number generator to use for generating the state.\n\n**Returns:**\nA randomly generated state that satisfies the variable bounds of this instance.\nOnly contains values for active decision variables.\n\n# Examples\n\nGenerate random state only for active variables\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Rng, Sense\n>>> x = [DecisionVariable.binary(i) for i in range(5)]\n>>> instance = Instance.from_components(\n...     decision_variables=x,\n...     objective=x[0] + x[1],\n...     active_constraints={},\n...     sense=Sense.Maximize,\n... )\n\n>>> rng = Rng()\n>>> state = instance.random_state(rng)\n\nOnly active variables have values\n\n>>> set(state.entries.keys())\n{0, 1}\n\nValues respect binary bounds\n\n>>> all(state.entries[i] in [0.0, 1.0] for i in state.entries)\nTrue",
+              "doc": "Generate a state for tests and debugging, including solver-adapter tests.\n\nThis method generates random values only for the Active Formulation's\ndecision variables, as exposed by {attr}`~ommx.Instance.active_decision_variables`.\nGenerated values are finite and belong to each variable's domain. Semi variables\nmay be zero outside their stored interval; finite-domain values come from the\nenumerated set. Constraint feasibility and successful function evaluation are\nnot guaranteed, so infeasible instances can also be sampled.\n\nInfinite intervals use a fixed ``unbounded_sampling_radius`` of 100 around the\npoint in the bound closest to zero, intersected with the bound. For\nexample, ``[101, +inf)`` uses ``[101, 201]``, while ``[-50, +inf)`` uses\n``[-50, 100]``. Finite intervals are not restricted by this radius.\nValues whose bound residuals overflow are excluded consistently with\ndomain validation.\nAt floating-point limits the window may contain just one representable value.\nGeneration emphasizes test cases such as endpoints: it is not uniform and\nthe distribution and seeded sequence may change between versions.\n\n**Args:**\n- `rng`: Random number generator to use for generating the state.\n\n**Returns:**\nA randomly generated state that satisfies the variable domains of this instance.\nOnly contains values for active decision variables.\n\n# Examples\n\nGenerate random state only for active variables\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Rng, Sense\n>>> x = [DecisionVariable.binary(i) for i in range(5)]\n>>> instance = Instance.from_components(\n...     decision_variables=x,\n...     objective=x[0] + x[1],\n...     active_constraints={},\n...     sense=Sense.Maximize,\n... )\n\n>>> rng = Rng()\n>>> state = instance.random_state(rng)\n\nOnly active variables have values\n\n>>> set(state.entries.keys())\n{0, 1}\n\nValues respect binary bounds\n\n>>> all(state.entries[i] in [0.0, 1.0] for i in state.entries)\nTrue",
               "signatures": [
                 {
                   "parameters": [
@@ -21075,7 +21183,7 @@
             },
             {
               "name": "substitute",
-              "doc": "Substitute decision variables with function expressions (in-place).\n\nReplaces each given decision variable with the provided function in the\nobjective and all active constraints. This is the general substitution\nmechanism behind {meth}`~ommx.Instance.log_encode`, exposed so that\nusers can implement their own variable representations. Named functions,\ninactive constraints, and an existing output objective retain their expressions\nas Interpretation Context. The Instance records the assignments and composes\nexisting dependencies; {meth}`~ommx.Instance.evaluate` and\n{meth}`~ommx.Instance.evaluate_samples` reconstruct values before evaluating\nthese expressions. Standalone Function or NamedFunction evaluation does not\nhave access to these Instance-owned reconstruction rules.\nFixed and dependent variables cannot be substitution targets: after\nsubstituting ``x`` with ``y``, substituting ``y`` with ``z`` is allowed,\nbut substituting ``x`` again raises ``ValueError``. Start from the original\nInstance to choose a different representation for ``x``.\n\n**Args:**\n- `assignments`: A dict mapping decision variable IDs to the function\n  expressions that should replace them.\n\n**Important:**\nThis method performs an algebraic rewrite. It does not automatically\ntranslate the substituted variable's bound or kind into constraints on\nthe replacement expression. For example, substituting a binary variable\n``x`` with ``y + z`` does not add ``0 <= y + z <= 1``, and substituting\nan integer variable does not ensure that the replacement expression is\nintegral. If the substitution must preserve the optimization problem,\nthe caller must provide a domain-preserving encoding or add the required\nlinking and bound constraints explicitly. Deliberately non-equivalent\nsubstitutions are also supported; OMMX does not require or establish\npreservation of the feasible region or optimal solutions.\n\nThe substituted variable's definition is retained and its value becomes\ndependent on the replacement expression. {meth}`~ommx.Instance.evaluate`\nreconstructs that value and checks its original kind and bound when\ndetermining {attr}`~ommx.Solution.feasible`. Those checks do not add\nconstraints to the solver input. Being able to reconstruct a value is\ntherefore not a guarantee of an equivalent optimization problem.\n\nRaises ``ValueError`` on cyclic or recursive assignments, or when\nsubstituting the controlling variable of an active Indicator constraint\nor a member of an active OneHot or SOS1 constraint. Variables appearing\nonly in an Indicator's function body can be substituted.\n\n# Examples\n\nTo retain a variable's domain in the solver input, keep that variable\nand add a linking equality. Here two newly introduced binary variables\nencode one original binary variable. The original variable's domain\nand the equality together prevent both encoding variables from being 1.\n\n>>> from ommx import ConstraintKind, Instance\n>>> linked = Instance.maximize()\n>>> original = linked.new_binary(\"original\")\n>>> linked.objective = original\n>>> bits = [linked.new_binary(\"bit\", subscripts=[i]) for i in range(2)]\n>>> _ = linked.add_constraint(original == bits[0] + bits[1])\n>>> assert linked.evaluate({original.id: 1, bits[0].id: 1, bits[1].id: 0}).feasible\n>>> assert not linked.evaluate({original.id: 1, bits[0].id: 1, bits[1].id: 1}).feasible\n\nAlternatively, eliminate the original variable from the solver input\nand constrain the replacement expression explicitly. Because the new\nvariables are binary, their sum is integral; the added bounds ensure\nthat it also lies in the original binary domain. The lower bound is\nredundant for this particular encoding, but illustrates both sides of\nthe domain constraint.\n\n>>> from ommx import ConstraintKind, Instance\n>>> encoded = Instance.maximize()\n>>> original = encoded.new_binary(\"original\")\n>>> encoded.objective = original\n>>> bits = [encoded.new_binary(\"bit\", subscripts=[i]) for i in range(2)]\n>>> expression = bits[0] + bits[1]\n>>> encoded.substitute({original.id: expression})\n>>> _ = encoded.add_constraint(expression >= 0)\n>>> _ = encoded.add_constraint(expression <= 1)\n>>> solution = encoded.evaluate({bits[0].id: 1, bits[1].id: 0})\n>>> assert solution.feasible\n>>> assert solution.state.entries[original.id] == 1.0\n>>> assert not encoded.evaluate({bits[0].id: 1, bits[1].id: 1}).feasible\n\n# Postconditions\n\nSubstitution rewrites active expressions and preserves existing output\nsemantics. If the active objective is affected and no output objective\nexists, its previous function and sense are retained for output evaluation.\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Sense\n>>> x = DecisionVariable.binary(0)\n>>> b = DecisionVariable.binary(1)\n>>> instance = Instance.from_components(\n...     decision_variables=[x, b], objective=x, active_constraints={}, sense=Sense.Maximize\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> instance.substitute({0: b})\n>>> assert instance.required_ids() == {1}\n>>> assert instance.objective.evaluate({1: 1}) == -1.0\n>>> solution = instance.evaluate({1: 1})\n>>> assert (solution.sense, solution.objective) == (Sense.Maximize, 1.0)",
+              "doc": "Substitute decision variables with function expressions (in-place).\n\nReplaces each given decision variable with the provided function in the\nobjective and all active constraints. This is the general substitution\nmechanism behind {meth}`~ommx.Instance.log_encode`, exposed so that\nusers can implement their own variable representations. Named functions,\ninactive constraints, and an existing output objective retain their expressions\nas Interpretation Context. The Instance records the assignments and composes\nexisting dependencies; {meth}`~ommx.Instance.evaluate` and\n{meth}`~ommx.Instance.evaluate_samples` reconstruct values before evaluating\nthese expressions. Standalone Function or NamedFunction evaluation does not\nhave access to these Instance-owned reconstruction rules.\nFixed and dependent variables cannot be substitution targets: after\nsubstituting ``x`` with ``y``, substituting ``y`` with ``z`` is allowed,\nbut substituting ``x`` again raises ``ValueError``. Start from the original\nInstance to choose a different representation for ``x``.\n\n**Args:**\n- `assignments`: A dict mapping decision variable IDs to the function\n  expressions that should replace them. Register each target and every\n  variable in its replacement expression with this Instance first.\n  An unknown ID raises ``ValueError`` and leaves the Instance unchanged.\n\n**Important:**\nThis method performs an algebraic rewrite. It does not automatically\ntranslate the substituted variable's bound or kind into constraints on\nthe replacement expression. For example, substituting a binary variable\n``x`` with ``y + z`` does not add ``0 <= y + z <= 1``, and substituting\nan integer variable does not ensure that the replacement expression is\nintegral. If the substitution must preserve the optimization problem,\nthe caller must provide a domain-preserving encoding or add the required\nlinking and bound constraints explicitly. Deliberately non-equivalent\nsubstitutions are also supported; OMMX does not require or establish\npreservation of the feasible region or optimal solutions.\n\nThe substituted variable's definition is retained and its value becomes\ndependent on the replacement expression. {meth}`~ommx.Instance.evaluate`\nreconstructs that value and checks its original kind and bound when\ndetermining {attr}`~ommx.Solution.feasible`. Those checks do not add\nconstraints to the solver input. Being able to reconstruct a value is\ntherefore not a guarantee of an equivalent optimization problem.\n\nRaises ``ValueError`` on cyclic or recursive assignments, or when\nsubstituting the controlling variable of an active Indicator constraint\nor a member of an active OneHot or SOS1 constraint. Variables appearing\nonly in an Indicator's function body can be substituted.\n\n# Examples\n\nTo retain a variable's domain in the solver input, keep that variable\nand add a linking equality. Here two newly introduced binary variables\nencode one original binary variable. The original variable's domain\nand the equality together prevent both encoding variables from being 1.\n\n>>> from ommx import ConstraintKind, Instance\n>>> linked = Instance.maximize()\n>>> original = linked.new_binary(\"original\")\n>>> linked.objective = original\n>>> bits = [linked.new_binary(\"bit\", subscripts=[i]) for i in range(2)]\n>>> _ = linked.add_constraint(original == bits[0] + bits[1])\n>>> assert linked.evaluate({original.id: 1, bits[0].id: 1, bits[1].id: 0}).feasible\n>>> assert not linked.evaluate({original.id: 1, bits[0].id: 1, bits[1].id: 1}).feasible\n\nAlternatively, eliminate the original variable from the solver input\nand constrain the replacement expression explicitly. Because the new\nvariables are binary, their sum is integral; the added bounds ensure\nthat it also lies in the original binary domain. The lower bound is\nredundant for this particular encoding, but illustrates both sides of\nthe domain constraint.\n\n>>> from ommx import ConstraintKind, Instance\n>>> encoded = Instance.maximize()\n>>> original = encoded.new_binary(\"original\")\n>>> encoded.objective = original\n>>> bits = [encoded.new_binary(\"bit\", subscripts=[i]) for i in range(2)]\n>>> expression = bits[0] + bits[1]\n>>> encoded.substitute({original.id: expression})\n>>> _ = encoded.add_constraint(expression >= 0)\n>>> _ = encoded.add_constraint(expression <= 1)\n>>> solution = encoded.evaluate({bits[0].id: 1, bits[1].id: 0})\n>>> assert solution.feasible\n>>> assert solution.state.entries[original.id] == 1.0\n>>> assert not encoded.evaluate({bits[0].id: 1, bits[1].id: 1}).feasible\n\n# Postconditions\n\nSubstitution rewrites active expressions and preserves existing output\nsemantics. If the active objective is affected and no output objective\nexists, its previous function and sense are retained for output evaluation.\n\n>>> from ommx import ConstraintKind, DecisionVariable, Instance, Sense\n>>> x = DecisionVariable.binary(0)\n>>> b = DecisionVariable.binary(1)\n>>> instance = Instance.from_components(\n...     decision_variables=[x, b], objective=x, active_constraints={}, sense=Sense.Maximize\n... )\n>>> assert instance.convert_active_objective(Sense.Minimize)\n>>> instance.substitute({0: b})\n>>> assert instance.required_ids() == {1}\n>>> assert instance.objective.evaluate({1: 1}) == -1.0\n>>> solution = instance.evaluate({1: 1})\n>>> assert (solution.sense, solution.objective) == (Sense.Maximize, 1.0)",
               "signatures": [
                 {
                   "parameters": [
@@ -25104,7 +25212,7 @@
             },
             {
               "name": "evaluate",
-              "doc": "Evaluate the named function with the given state.\n\n**Args:**\n\n- `state`: A State object, dict[int, float], or iterable of (int, float) tuples\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** {class}`~ommx.EvaluatedNamedFunction` containing the evaluated value",
+              "doc": "Evaluate the named function with the given state.\n\n**Args:**\n\n- `state`: A State object or a mapping from variable IDs to values\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** {class}`~ommx.EvaluatedNamedFunction` containing the evaluated value",
               "signatures": [
                 {
                   "parameters": [
@@ -25153,7 +25261,7 @@
             },
             {
               "name": "partial_evaluate",
-              "doc": "Partially evaluate the named function with the given state.\n\nThis modifies self in-place and returns self for method chaining.\n\n**Args:**\n\n- `state`: A State object, dict[int, float], or iterable of (int, float) tuples\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** Self (modified in-place) for method chaining",
+              "doc": "Partially evaluate the named function with the given state.\n\nThis modifies self in-place and returns self for method chaining.\n\n**Args:**\n\n- `state`: A State object or a mapping from variable IDs to values\n- `atol`: Optional absolute tolerance for evaluation\n\n**Returns:** Self (modified in-place) for method chaining",
               "signatures": [
                 {
                   "parameters": [
@@ -26077,7 +26185,66 @@
           "name": "Optimality",
           "doc": "Optimality status of a solution",
           "bases": [],
-          "methods": [],
+          "methods": [
+            {
+              "name": "__str__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "str",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "from_pb",
+              "doc": "Convert from Protocol Buffer optimality value",
+              "signatures": [
+                {
+                  "parameters": [
+                    {
+                      "name": "value",
+                      "type_": {
+                        "display": "int",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": null
+                    }
+                  ],
+                  "return_type": {
+                    "display": "Optimality",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "to_pb",
+              "doc": "Convert to Protocol Buffer optimality value",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            }
+          ],
           "attributes": [
             {
               "name": "NotOptimal",
@@ -27336,7 +27503,7 @@
             },
             {
               "name": "add_constraint",
-              "doc": "Add a regular constraint to this parametric instance.\n\nPicks an unused {class}`~ommx.ConstraintID`, drains the wrapper's\ncontext snapshot into this parametric instance's SoA store, and\nreturns an {class}`~ommx.AttachedConstraint` bound to the new id.\nThe input {class}`~ommx.Constraint` is not mutated; subsequent\nwrites that should land on this parametric instance must go through\nthe returned handle.\n\nRaises {class}`ValueError` if the constraint references an id that is\nneither a defined decision variable nor a defined parameter, or if it\nreferences an id currently used as a substitution-dependency key.",
+              "doc": "Add a regular constraint to this parametric instance.\n\nPicks an unused {class}`~ommx.ConstraintID`, drains the wrapper's\ncontext snapshot into this parametric instance's SoA store, and\nreturns an {class}`~ommx.AttachedConstraint` bound to the new id.\nThe input {class}`~ommx.Constraint` is not mutated; subsequent\nwrites that should land on this parametric instance must go through\nthe returned handle.\n\nRaises {class}`ValueError` if the constraint references an id that is\nneither a defined decision variable nor a defined parameter, or if it\nreferences a fixed variable or a substitution-dependency key.\nFailure leaves this instance unchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -27388,7 +27555,7 @@
             },
             {
               "name": "add_indicator_constraint",
-              "doc": "Add an indicator constraint to this parametric instance.\n\nPicks an unused {class}`~ommx.IndicatorConstraintID`, drains the\nwrapper's context snapshot into this parametric instance's SoA\nstore, and returns an\n{class}`~ommx.AttachedIndicatorConstraint` bound to the new id.\n\nRaises {class}`ValueError` if the constraint references an id that\nis neither a defined decision variable nor a defined parameter, or\nif it references an id currently used as a substitution-dependency\nkey.",
+              "doc": "Add an indicator constraint to this parametric instance.\n\nPicks an unused {class}`~ommx.IndicatorConstraintID`, drains the\nwrapper's context snapshot into this parametric instance's SoA\nstore, and returns an\n{class}`~ommx.AttachedIndicatorConstraint` bound to the new id.\n\nRaises {class}`ValueError` if the constraint references an id that\nis neither a defined decision variable nor a defined parameter, or\nif it references a fixed variable or a substitution-dependency key.\nA parameter cannot be used as the indicator control and also raises\n{class}`ValueError`. Failure leaves this instance unchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -27414,7 +27581,7 @@
             },
             {
               "name": "add_one_hot_constraint",
-              "doc": "Add a one-hot constraint to this parametric instance.",
+              "doc": "Add a one-hot constraint to this parametric instance.\n\nRaises {class}`ValueError` for undefined, fixed, or dependent variable\nreferences, or parameters used as members. Failure leaves this instance\nunchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -27440,7 +27607,7 @@
             },
             {
               "name": "add_sos1_constraint",
-              "doc": "Add a SOS1 constraint to this parametric instance.",
+              "doc": "Add a SOS1 constraint to this parametric instance.\n\nRaises {class}`ValueError` for undefined, fixed, or dependent variable\nreferences, or parameters used as members. Failure leaves this instance\nunchanged.",
               "signatures": [
                 {
                   "parameters": [
@@ -28353,7 +28520,7 @@
             },
             {
               "name": "from_components",
-              "doc": "Build a parametric instance from its model components.\n\nConstraint mappings accept integer keys or IDs of the matching family.\nIntegers are promoted to that family's ID. IDs of another family raise\n{class}`TypeError`; keys that become duplicates raise {class}`ValueError`.\nReturned collections always use typed IDs.\n\nRaises {class}`ValueError` if a decision variable and parameter use the\nsame ID.\n\n**Parameterize objective coefficients, weights, and a capacity**\n\nThis two-item knapsack family fixes the item count and uses parameters\nfor both coefficients and the right-hand-side constant. Parameter IDs\nare separate from the decision-variable IDs in the shared ID space.\n\n>>> from ommx import DecisionVariable, Parameter, ParametricInstance, Sense\n>>> n = 2\n>>> xs = [DecisionVariable.binary(i, name=\"x\", subscripts=[i]) for i in range(n)]\n>>> profits = [Parameter(n + i, name=\"profit\", subscripts=[i]) for i in range(n)]\n>>> weights = [Parameter(2 * n + i, name=\"weight\", subscripts=[i]) for i in range(n)]\n>>> capacity = Parameter(3 * n, name=\"capacity\")\n>>> family = ParametricInstance.from_components(\n...     decision_variables=xs, parameters=profits + weights + [capacity],\n...     objective=sum(p * x for p, x in zip(profits, xs)),\n...     active_constraints={0: sum(w * x for w, x in zip(weights, xs)) <= capacity},\n...     sense=Sense.Maximize,\n... )\n>>> values = {p.id: value for p, value in zip(profits, [3, 2])}\n>>> values.update({w.id: value for w, value in zip(weights, [2, 1])})\n>>> values[capacity.id] = 2\n>>> instance = family.with_parameters(values)\n>>> solution = instance.evaluate({xs[0].id: 1, xs[1].id: 0})\n>>> assert solution.feasible and solution.objective == 3.0\n>>> assert not instance.evaluate({xs[0].id: 1, xs[1].id: 1}).feasible",
+              "doc": "Build a parametric instance from its model components.\n\nConstraint mappings accept integer keys or IDs of the matching family.\nIntegers are promoted to that family's ID. IDs of another family raise\n{class}`TypeError`; keys that become duplicates raise {class}`ValueError`.\nReturned collections always use typed IDs.\n\nRaises {class}`ValueError` if a decision variable and parameter use the\nsame ID, an expression references an undeclared ID, or a parameter is\nused as an indicator control or OneHot/SOS1 member.\n\n**Parameterize objective coefficients, weights, and a capacity**\n\nThis two-item knapsack family fixes the item count and uses parameters\nfor both coefficients and the right-hand-side constant. Parameter IDs\nare separate from the decision-variable IDs in the shared ID space.\n\n>>> from ommx import DecisionVariable, Parameter, ParametricInstance, Sense\n>>> n = 2\n>>> xs = [DecisionVariable.binary(i, name=\"x\", subscripts=[i]) for i in range(n)]\n>>> profits = [Parameter(n + i, name=\"profit\", subscripts=[i]) for i in range(n)]\n>>> weights = [Parameter(2 * n + i, name=\"weight\", subscripts=[i]) for i in range(n)]\n>>> capacity = Parameter(3 * n, name=\"capacity\")\n>>> family = ParametricInstance.from_components(\n...     decision_variables=xs, parameters=profits + weights + [capacity],\n...     objective=sum(p * x for p, x in zip(profits, xs)),\n...     active_constraints={0: sum(w * x for w, x in zip(weights, xs)) <= capacity},\n...     sense=Sense.Maximize,\n... )\n>>> values = {p.id: value for p, value in zip(profits, [3, 2])}\n>>> values.update({w.id: value for w, value in zip(weights, [2, 1])})\n>>> values[capacity.id] = 2\n>>> instance = family.with_parameters(values)\n>>> solution = instance.evaluate({xs[0].id: 1, xs[1].id: 0})\n>>> assert solution.feasible and solution.objective == 3.0\n>>> assert not instance.evaluate({xs[0].id: 1, xs[1].id: 1}).feasible",
               "signatures": [
                 {
                   "parameters": [
@@ -30526,26 +30693,20 @@
             },
             {
               "name": "__new__",
-              "doc": "",
+              "doc": "`terms` maps each monomial to its coefficient. Each key is a `Sequence[int]`\nof decision variable IDs. For example, `(0, 0, 2)` represents $x_0^2 x_2$,\nand `()` represents the constant term.",
               "signatures": [
                 {
                   "parameters": [
                     {
                       "name": "terms",
                       "type_": {
-                        "display": "Mapping[Sequence[int], float]",
+                        "display": "Mapping[_typing._MonomialKey, float]",
                         "link_target": null,
                         "children": [
                           {
-                            "display": "Sequence[int]",
+                            "display": "_typing._MonomialKey",
                             "link_target": null,
-                            "children": [
-                              {
-                                "display": "int",
-                                "link_target": null,
-                                "children": []
-                              }
-                            ]
+                            "children": []
                           },
                           {
                             "display": "float",
@@ -33303,7 +33464,66 @@
           "name": "Relaxation",
           "doc": "Relaxation status of a solution",
           "bases": [],
-          "methods": [],
+          "methods": [
+            {
+              "name": "__str__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "str",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "from_pb",
+              "doc": "Convert from Protocol Buffer relaxation value",
+              "signatures": [
+                {
+                  "parameters": [
+                    {
+                      "name": "value",
+                      "type_": {
+                        "display": "int",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": null
+                    }
+                  ],
+                  "return_type": {
+                    "display": "Relaxation",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "to_pb",
+              "doc": "Convert to Protocol Buffer relaxation value",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            }
+          ],
           "attributes": [
             {
               "name": "LpRelaxed",
@@ -33321,7 +33541,7 @@
         {
           "kind": "Class",
           "name": "Rng",
-          "doc": "",
+          "doc": "Deterministic proptest generator for public test and debugging utilities.\nGenerated distributions and sequences may change between versions.",
           "bases": [],
           "methods": [
             {
@@ -37470,7 +37690,7 @@
         {
           "kind": "Class",
           "name": "Samples",
-          "doc": "Multiple candidate assignments, each identified by a sample ID.\n\nEach candidate is a {class}`~ommx.State`: a mapping from variable IDs to values.\nSample IDs identify candidates, independently of the variable IDs within each\ncandidate. Samples does not evaluate an objective or establish feasibility.\nPass it to {meth}`~ommx.Instance.evaluate_samples` to obtain a\n{class}`~ommx.SampleSet`, just as evaluating one State produces a\n{class}`~ommx.Solution`.\n\n**Choose sample IDs or assign them automatically**\n\nA dictionary from sample IDs to States or variable-value dictionaries preserves\nthe supplied IDs. Use these IDs to associate results with a sampler's records.\nAn iterable of States or variable-value dictionaries assigns IDs from 0 in\niteration order.\n\n>>> from ommx import Samples, State\n>>> explicit = Samples({10: {0: 1, 1: 0}, 20: State({0: 0, 1: 1})})\n>>> assert explicit.sample_ids() == {10, 20}\n>>> assert explicit.get_state(20).entries == {0: 0.0, 1: 1.0}\n>>> automatic = Samples([{0: 1, 1: 0}, {0: 0, 1: 1}])\n>>> assert automatic.sample_ids() == {0, 1}\n\nIdentical assignments may occur under different IDs. {meth}`~ommx.Samples.num_samples`\ncounts sample IDs, not distinct assignments; the IDs remain available after\nevaluation.\n\n>>> repeated = Samples([{0: 1}, {0: 1}])\n>>> assert repeated.num_samples() == 2\n>>> assert repeated.sample_ids() == {0, 1}\n>>> assert repeated.get_state(0).entries == repeated.get_state(1).entries\n\n**Accepted inputs**\n\nThe constructor also accepts an existing Samples object, one State, or a\nnonempty variable-value dictionary. A single assignment receives sample ID 0.\nAn empty dictionary or empty iterable creates no samples; use ``[{}]`` or\n``State({})`` to represent one empty assignment.\n\n>>> single = Samples({5: 1.0})\n>>> assert single.sample_ids() == {0}\n>>> assert single.get_state(0).entries == {5: 1.0}\n>>> assert Samples({}).num_samples() == 0\n>>> assert Samples([{}]).num_samples() == 1\n>>> assert Samples(State({})).num_samples() == 1\n\n{meth}`~ommx.Instance.evaluate_samples` accepts these inputs directly, so an\nexplicit Samples construction is optional. {meth}`~ommx.Samples.append` adds\nan assignment under one or more new IDs and rejects duplicate IDs without\nchanging the collection.",
+          "doc": "Multiple candidate assignments, each identified by a sample ID.\n\nEach candidate is a {class}`~ommx.State`: a mapping from variable IDs to values.\nSample IDs identify candidates, independently of the variable IDs within each\ncandidate. Samples does not evaluate an objective or establish feasibility.\nPass it to {meth}`~ommx.Instance.evaluate_samples` to obtain a\n{class}`~ommx.SampleSet`, just as evaluating one State produces a\n{class}`~ommx.Solution`.\n\n**Choose sample IDs or assign them automatically**\n\nA mapping from sample IDs to States or variable-value mappings preserves\nthe supplied IDs. Use these IDs to associate results with a sampler's records.\nAn iterable of States or variable-value mappings assigns IDs from 0 in\niteration order.\n\n>>> from ommx import Samples, State\n>>> explicit = Samples({10: {0: 1, 1: 0}, 20: State({0: 0, 1: 1})})\n>>> assert explicit.sample_ids() == {10, 20}\n>>> assert explicit.get_state(20).entries == {0: 0.0, 1: 1.0}\n>>> automatic = Samples([{0: 1, 1: 0}, {0: 0, 1: 1}])\n>>> assert automatic.sample_ids() == {0, 1}\n\nIdentical assignments may occur under different IDs. {meth}`~ommx.Samples.num_samples`\ncounts sample IDs, not distinct assignments; the IDs remain available after\nevaluation.\n\n>>> repeated = Samples([{0: 1}, {0: 1}])\n>>> assert repeated.num_samples() == 2\n>>> assert repeated.sample_ids() == {0, 1}\n>>> assert repeated.get_state(0).entries == repeated.get_state(1).entries\n\n**Accepted inputs**\n\nThe constructor also accepts an existing Samples object, one State, or a\nnonempty variable-value mapping. A single assignment receives sample ID 0.\nIf all values convert to floats, the mapping represents a single assignment,\neven when those values also implement the mapping protocol.\nAn empty mapping or empty iterable creates no samples. Use ``[{}]`` or\n``State({})`` to represent one empty assignment.\n\n>>> single = Samples({5: 1.0})\n>>> assert single.sample_ids() == {0}\n>>> assert single.get_state(0).entries == {5: 1.0}\n>>> assert Samples({}).num_samples() == 0\n>>> assert Samples([{}]).num_samples() == 1\n>>> assert Samples(State({})).num_samples() == 1\n\n{meth}`~ommx.Instance.evaluate_samples` accepts these inputs directly, so an\nexplicit Samples construction is optional. {meth}`~ommx.Samples.append` adds\nan assignment under one or more new IDs and rejects duplicate IDs without\nchanging the collection.",
           "bases": [],
           "methods": [
             {
@@ -37680,7 +37900,82 @@
           "name": "Sense",
           "doc": "Sense of optimization (minimize or maximize)",
           "bases": [],
-          "methods": [],
+          "methods": [
+            {
+              "name": "__hash__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "__str__",
+              "doc": "",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "str",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "from_pb",
+              "doc": "Convert from Protocol Buffer sense value",
+              "signatures": [
+                {
+                  "parameters": [
+                    {
+                      "name": "value",
+                      "type_": {
+                        "display": "int",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": null
+                    }
+                  ],
+                  "return_type": {
+                    "display": "Sense",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
+              "name": "to_pb",
+              "doc": "Convert to Protocol Buffer sense value",
+              "signatures": [
+                {
+                  "parameters": [],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            }
+          ],
           "attributes": [
             {
               "name": "Maximize",
@@ -40562,7 +40857,7 @@
         {
           "kind": "Class",
           "name": "State",
-          "doc": "A candidate assignment from integer decision-variable IDs to numeric values.\n\nA State contains values, not the variable domains, objective, or constraints of\nan optimization problem. Creating one does not establish feasibility or\noptimality. Pass it to {meth}`~ommx.Instance.evaluate` on the corresponding\nproblem to obtain a {class}`~ommx.Solution` with evaluation results.\n\n>>> from ommx import Instance, State\n>>> instance = Instance.maximize()\n>>> x = instance.new_binary(\"x\")\n>>> instance.objective = x\n>>> candidate = State({x.id: 1})\n>>> assert candidate.entries == {x.id: 1.0}\n>>> result = instance.evaluate(candidate)\n>>> assert result.feasible and result.objective == 1.0\n\nAPIs accepting a State also accept an ID-to-value mapping or an iterable of\nID/value pairs. The assignment must use the IDs of the Instance being evaluated.\nAfter transforming a problem, evaluate the returned candidate with that\ntransformed Instance so that its recorded fixed values, dependencies, retained\nconstraints, and output objective can be interpreted correctly.\n\nThe returned Solution's {attr}`~ommx.Solution.state` contains the populated\nassignment. Missing required IDs are errors; reconstruction, default values for\nirrelevant variables, and tolerance-based normalization are documented by\n{meth}`~ommx.Instance.populate_state`.",
+          "doc": "A candidate assignment from integer decision-variable IDs to numeric values.\n\nA State contains values, not the variable domains, objective, or constraints of\nan optimization problem. Creating one does not establish feasibility or\noptimality. Pass it to {meth}`~ommx.Instance.evaluate` on the corresponding\nproblem to obtain a {class}`~ommx.Solution` with evaluation results.\n\n>>> from ommx import Instance, State\n>>> instance = Instance.maximize()\n>>> x = instance.new_binary(\"x\")\n>>> instance.objective = x\n>>> candidate = State({x.id: 1})\n>>> assert candidate.entries == {x.id: 1.0}\n>>> result = instance.evaluate(candidate)\n>>> assert result.feasible and result.objective == 1.0\n\nAPIs accepting a State also accept an ID-to-value mapping. To use an iterable of pairs,\npass `dict(pairs)`. Use the variable IDs of the Instance being evaluated.\nAfter transforming a problem, evaluate the returned candidate with that\ntransformed Instance so that its recorded fixed values, dependencies, retained\nconstraints, and output objective can be interpreted correctly.\n\nThe returned Solution's {attr}`~ommx.Solution.state` contains the populated\nassignment. Missing required IDs are errors; reconstruction, default values for\nirrelevant variables, and tolerance-based normalization are documented by\n{meth}`~ommx.Instance.populate_state`.",
           "bases": [],
           "methods": [
             {
@@ -41134,7 +41429,7 @@
           "name": "ToState",
           "doc": "",
           "definition": {
-            "display": "_ommx_rust.State | Mapping[int, float] | Iterable[tuple[int, float]]",
+            "display": "_ommx_rust.State | Mapping[int, float]",
             "link_target": null,
             "children": [
               {
@@ -41160,28 +41455,6 @@
                     "display": "float",
                     "link_target": null,
                     "children": []
-                  }
-                ]
-              },
-              {
-                "display": "Iterable[tuple[int, float]]",
-                "link_target": null,
-                "children": [
-                  {
-                    "display": "tuple[int, float]",
-                    "link_target": null,
-                    "children": [
-                      {
-                        "display": "int",
-                        "link_target": null,
-                        "children": []
-                      },
-                      {
-                        "display": "float",
-                        "link_target": null,
-                        "children": []
-                      }
-                    ]
                   }
                 ]
               }
@@ -48524,6 +48797,7 @@
     "ommx.ToSamples": "ommx",
     "ommx.ToState": "ommx",
     "ommx.VariableIDLike": "ommx",
+    "ommx.__version__": "ommx",
     "ommx.artifact.AnonymousArtifactRef": "ommx.artifact",
     "ommx.artifact.ArchiveDescriptor": "ommx.artifact",
     "ommx.artifact.ArchiveManifest": "ommx.artifact",

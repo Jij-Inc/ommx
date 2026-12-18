@@ -138,6 +138,59 @@ fn mixed_regular_instance(num_inactive_constraints: usize) -> (Instance, ommx::v
     (instance, state)
 }
 
+/// Model staged presolve: fix variables before deactivation, then fix one
+/// more variable while rows are inactive. Only half the rows reference it.
+/// Rebuilding the whole fixed-value state per activation costs 128 × 4096
+/// entries even though each row needs at most one.
+fn activate_sparse_constraints(c: &mut Criterion) {
+    let variables = (0..=4096)
+        .map(|id| (VariableID::from(id), DecisionVariable::continuous()))
+        .collect();
+    let constraints = (0..128)
+        .map(|id| {
+            let function = (linear!(0) + linear!(id + 2)).unwrap();
+            let function = if id % 2 == 0 {
+                (function + linear!(1)).unwrap()
+            } else {
+                function
+            };
+            (
+                ConstraintID::from(id),
+                Constraint::equal_to_zero(function.into()),
+            )
+        })
+        .collect();
+    let mut instance =
+        Instance::new(Sense::Minimize, Function::Zero, variables, constraints).unwrap();
+    let fixed = (2..=4096).map(|id| (id, 1.0)).collect();
+    instance
+        .partial_evaluate(&fixed, ommx::ATol::default())
+        .unwrap();
+    for id in 0..128 {
+        instance
+            .deactivate_constraint(id.into(), "presolve".into(), [], false)
+            .unwrap();
+    }
+    instance
+        .partial_evaluate(
+            &ommx::v1::State::from_iter([(1, 2.0)]),
+            ommx::ATol::default(),
+        )
+        .unwrap();
+
+    c.bench_function("activate-128-sparse-constraints-4096-fixed", |b| {
+        b.iter_batched_ref(
+            || instance.clone(),
+            |instance| {
+                for id in 0..128 {
+                    instance.activate_constraint(id.into()).unwrap();
+                }
+            },
+            criterion::BatchSize::LargeInput,
+        )
+    });
+}
+
 /// Substitute all decision variables in an Instance that has many regular
 /// constraints already moved into inactive_constraints.
 fn partial_evaluate_instance_inactive_constraints(c: &mut Criterion) {
@@ -414,5 +467,6 @@ criterion_group!(
     partial_evaluate_instance_inactive_constraints,
     partial_evaluate_instance_active_constraints,
     partial_evaluate_instance_mixed_regular,
+    activate_sparse_constraints,
 );
 criterion_main!(benches);
