@@ -145,6 +145,10 @@ with the project environment (including pandas) available to the interpreter:
   export PYO3_PYTHON PYTHONPATH
   PYO3_PYTHON=$(uv run --no-sync python -c 'import sys; print(sys.executable)')
   PYTHONPATH=$(uv run --no-sync python -c 'import os, sys; print(os.pathsep.join(path for path in sys.path if path))')
+  if [ "$(uname -s)" = Linux ]; then
+    libdir=$(uv run --no-sync python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')
+    export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  fi
   cargo test -p _ommx_rust --lib
 )
 ```
@@ -152,7 +156,8 @@ with the project environment (including pandas) available to the interpreter:
 CI runs these tests once with the pandas version recorded in `uv.lock`, using
 the minimal `binding-test` dependency group. The existing workspace-wide
 `cargo test` step uses the same environment settings: embedded CPython needs
-the project interpreter and module search path explicitly. To run only the
+the project interpreter and module search path, and the Linux loader must
+be able to find the matching `libpython`. To run only the
 schema tests locally, append `pandas::schema::tests` to the Cargo command.
 
 New table builders should declare their ordered columns and index with
