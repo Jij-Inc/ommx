@@ -3,10 +3,11 @@ mod collections;
 use super::*;
 use crate::Result;
 use crate::{
-    constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite, ATol,
-    DecisionVariableError, Evaluate, InconsistentDependentValue, Kind, MissingStateEntries,
-    Propagate, PropagateOutcome, UnknownStateEntries, UnverifiableDependentAssertion,
-    VariableIDSet,
+    constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite,
+    indicator_constraint::IndicatorPartialEvaluateOutcome, ATol, DecisionVariableError, Evaluate,
+    InconsistentDependentValue, IndicatorConstraint, IndicatorConstraintID, Kind,
+    MissingStateEntries, Propagate, PropagateOutcome, UnknownStateEntries,
+    UnverifiableDependentAssertion, VariableIDSet,
 };
 use std::collections::BTreeMap;
 
@@ -198,14 +199,35 @@ struct PreparedStatePopulation<'a> {
     irrelevant_defaults: Vec<(VariableID, f64)>,
 }
 
+fn unit_propagation_inactive_metadata() -> InactiveConstraintMetadata {
+    InactiveConstraintMetadata {
+        skip_feasibility_check: false,
+        reason: "ommx.Instance.partial_evaluate.unit_propagation".to_string(),
+        parameters: Default::default(),
+    }
+}
+
+fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstraintMetadata {
+    let mut parameters = fnv::FnvHashMap::default();
+    parameters.insert("constraint_id".to_string(), new_id.into_inner().to_string());
+    InactiveConstraintMetadata {
+        skip_feasibility_check: false,
+        reason: "ommx.Instance.partial_evaluate.unit_propagation".to_string(),
+        parameters,
+    }
+}
+
 enum PartialEvaluatePlan {
     FixedValuesOnly {
         fixed_values: BTreeMap<VariableID, f64>,
     },
-    RegularReplacement {
+    Replacement {
         fixed_values: BTreeMap<VariableID, f64>,
         objective: Option<Function>,
         active_constraint_replacements: BTreeMap<ConstraintID, Constraint>,
+        active_indicator_replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
+        indicator_deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
+        promoted_constraints: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
     },
 }
 
@@ -217,7 +239,7 @@ impl PartialEvaluatePlan {
             }));
         }
 
-        if !Self::supports_regular_replacement_shape(instance) {
+        if !Self::supports_replacement_shape(instance) {
             return Ok(None);
         }
 
@@ -238,10 +260,43 @@ impl PartialEvaluatePlan {
             active_constraint_replacements.insert(id, replacement);
         }
 
-        Ok(Some(Self::RegularReplacement {
+        let mut active_indicator_replacements = BTreeMap::new();
+        let mut indicator_deactivations = BTreeMap::new();
+        let mut pending_promotions = Vec::new();
+        for (&id, indicator) in instance.indicator_constraint_collection.active() {
+            match indicator.plan_partial_evaluate(&evaluation_state, atol)? {
+                IndicatorPartialEvaluateOutcome::Unchanged => {}
+                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
+                    active_indicator_replacements.insert(id, replacement);
+                }
+                IndicatorPartialEvaluateOutcome::Deactivate => {
+                    indicator_deactivations.insert(id, unit_propagation_inactive_metadata());
+                }
+                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
+                    pending_promotions.push((id, constraint));
+                }
+            }
+        }
+
+        instance.ensure_constraint_id_capacity(pending_promotions.len())?;
+        let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
+        if !pending_promotions.is_empty() {
+            let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
+            for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
+                let new_id = ConstraintID::from(first_new_id + offset as u64);
+                indicator_deactivations
+                    .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
+                promoted_constraints.push((indicator_id, new_id, constraint));
+            }
+        }
+
+        Ok(Some(Self::Replacement {
             fixed_values,
             objective,
             active_constraint_replacements,
+            active_indicator_replacements,
+            indicator_deactivations,
+            promoted_constraints,
         }))
     }
 
@@ -270,8 +325,11 @@ impl PartialEvaluatePlan {
             && instance.decision_variable_dependency.is_empty()
     }
 
-    fn supports_regular_replacement_shape(instance: &Instance) -> bool {
-        Self::has_no_active_special_constraints(instance)
+    fn supports_replacement_shape(instance: &Instance) -> bool {
+        instance
+            .active_special_constraint_kinds()
+            .iter()
+            .all(|&kind| kind == ConstraintKind::Indicator)
             && instance.decision_variable_dependency.is_empty()
     }
 
@@ -555,10 +613,13 @@ impl Instance {
                 self.decision_variables
                     .merge_validated_fixed_values(fixed_values, atol);
             }
-            PartialEvaluatePlan::RegularReplacement {
+            PartialEvaluatePlan::Replacement {
                 fixed_values,
                 objective,
                 active_constraint_replacements,
+                active_indicator_replacements,
+                indicator_deactivations,
+                promoted_constraints,
             } => {
                 self.decision_variables
                     .merge_validated_fixed_values(fixed_values, atol);
@@ -570,6 +631,30 @@ impl Instance {
                     .expect(
                         "partial-evaluate plan prepared replacements from active constraint IDs",
                     );
+                self.indicator_constraint_collection
+                    .replace_active_rows(active_indicator_replacements)
+                    .expect(
+                        "partial-evaluate plan prepared replacements from active indicator IDs",
+                    );
+                self.indicator_constraint_collection
+                    .move_active_rows_to_inactive_with_reasons(indicator_deactivations)
+                    .expect(
+                        "partial-evaluate plan prepared deactivations from active indicator IDs",
+                    );
+                for (indicator_id, new_id, constraint) in promoted_constraints {
+                    let mut context = self
+                        .indicator_constraint_collection
+                        .context()
+                        .collect_for(indicator_id);
+                    context
+                        .provenance
+                        .push(crate::constraint::Provenance::IndicatorConstraint(
+                            indicator_id,
+                        ));
+                    self.constraint_collection
+                        .insert_active_with_context(new_id, constraint, context)
+                        .expect("partial-evaluate plan pre-allocated fresh regular constraint IDs");
+                }
             }
         }
     }
@@ -918,11 +1003,7 @@ impl Instance {
         let mut expanded = state.clone();
         let mut changed = true;
 
-        let propagation_reason = InactiveConstraintMetadata {
-            skip_feasibility_check: false,
-            reason: "ommx.Instance.partial_evaluate.unit_propagation".to_string(),
-            parameters: Default::default(),
-        };
+        let propagation_reason = unit_propagation_inactive_metadata();
 
         while changed {
             changed = false;
@@ -958,6 +1039,7 @@ impl Instance {
 
             // --- Indicator constraints ---
             let mut promoted_constraints = Vec::new();
+            let max_id_before = self.maximum_constraint_number();
             let indicators = std::mem::take(&mut self.indicator_constraint_collection);
             self.indicator_constraint_collection =
                 indicators.rewrite_active_rows_by_value(|id, indicator| {
@@ -972,13 +1054,28 @@ impl Instance {
                             original,
                             new: constraint,
                         } => {
-                            promoted_constraints.push((id, constraint));
-                            ActiveRowRewrite::Inactive(original, propagation_reason.clone())
+                            let next_offset = promoted_constraints.len() as u64 + 1;
+                            let new_id = ConstraintID::from(match max_id_before {
+                                Some(maximum_id) => {
+                                    maximum_id.checked_add(next_offset).ok_or_else(|| {
+                                        crate::error!(
+                                            { maximum_id, count = next_offset },
+                                            "Cannot allocate {next_offset} consecutive constraint IDs after maximum ID {maximum_id}"
+                                        )
+                                    })?
+                                }
+                                None => next_offset - 1,
+                            });
+                            promoted_constraints.push((id, new_id, constraint));
+                            ActiveRowRewrite::Inactive(
+                                original,
+                                promoted_indicator_inactive_metadata(new_id),
+                            )
                         }
                     })
                 })?;
-            for (indicator_id, constraint) in promoted_constraints {
-                // Indicator=1 → promote inner constraint to regular constraint.
+            for (indicator_id, new_id, constraint) in promoted_constraints {
+                // Indicator triggered → promote inner constraint to regular constraint.
                 // Carry over the indicator's context into the regular collection's
                 // store and record the promotion in provenance. The original
                 // context remains owned by the inactive indicator row.
@@ -991,9 +1088,8 @@ impl Instance {
                     .push(crate::constraint::Provenance::IndicatorConstraint(
                         indicator_id,
                     ));
-                let id = self.next_constraint_number()?.into();
                 self.constraint_collection
-                    .insert_active_with_context(id, constraint, context)?;
+                    .insert_active_with_context(new_id, constraint, context)?;
             }
         }
 
@@ -1990,7 +2086,7 @@ mod tests {
         let state = v1::State::from(HashMap::from([(4, 2.0)]));
         assert!(matches!(
             PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
-            Some(PartialEvaluatePlan::RegularReplacement { .. })
+            Some(PartialEvaluatePlan::Replacement { .. })
         ));
 
         instance.partial_evaluate(&state, ATol::default()).unwrap();
@@ -2126,7 +2222,7 @@ mod tests {
                 )),
                 "regular" => assert!(matches!(
                     plan,
-                    Some(PartialEvaluatePlan::RegularReplacement { .. })
+                    Some(PartialEvaluatePlan::Replacement { .. })
                 )),
                 _ => assert!(plan.is_none()),
             }
@@ -2191,7 +2287,7 @@ mod tests {
 
         assert!(matches!(
             PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
-            Some(PartialEvaluatePlan::RegularReplacement { .. })
+            Some(PartialEvaluatePlan::Replacement { .. })
         ));
 
         let mut borrowed = instance.clone();
@@ -2210,7 +2306,7 @@ mod tests {
 
         assert!(matches!(
             PartialEvaluatePlan::prepare(&instance, &state, atol).unwrap(),
-            Some(PartialEvaluatePlan::RegularReplacement { .. })
+            Some(PartialEvaluatePlan::Replacement { .. })
         ));
 
         let mut borrowed = instance.clone();
@@ -2321,7 +2417,7 @@ mod tests {
             .unwrap();
         let state = v1::State::from(HashMap::from([(1, 2.0)]));
 
-        let Some(PartialEvaluatePlan::RegularReplacement {
+        let Some(PartialEvaluatePlan::Replacement {
             objective,
             active_constraint_replacements,
             ..
@@ -2396,7 +2492,7 @@ mod tests {
                 ATol::default(),
             )
             .unwrap(),
-            Some(PartialEvaluatePlan::RegularReplacement { .. })
+            Some(PartialEvaluatePlan::Replacement { .. })
         ));
         let before = instance.clone();
 
@@ -2446,7 +2542,7 @@ mod tests {
         let state = v1::State::from(HashMap::from([(2, 1.0)]));
         assert!(matches!(
             PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
-            Some(PartialEvaluatePlan::RegularReplacement { .. })
+            Some(PartialEvaluatePlan::Replacement { .. })
         ));
         instance
             .one_hot_constraint_collection
@@ -3283,11 +3379,20 @@ mod tests {
 
         let mut instance = instance;
 
-        // Fix x10=1 → indicator promoted to regular constraint
+        // Fix x10=1 → indicator promoted to regular constraint via PartialEvaluatePlan
         let state = v1::State::from(HashMap::from([(10, 1.0)]));
+        assert!(matches!(
+            PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
+            Some(PartialEvaluatePlan::Replacement { .. })
+        ));
+        let consumed = instance
+            .clone()
+            .into_partial_evaluated(&state, ATol::default())
+            .unwrap();
         instance.partial_evaluate(&state, ATol::default()).unwrap();
+        assert_eq!(instance, consumed);
 
-        // Indicator constraint should be inactive
+        // Indicator constraint should be inactive with reason pointing to the new regular constraint
         assert!(instance.indicator_constraint_collection.active().is_empty());
         assert_eq!(instance.indicator_constraint_collection.inactive().len(), 1);
 
@@ -3301,6 +3406,24 @@ mod tests {
             .iter()
             .next()
             .unwrap();
+        assert_eq!(*cid, ConstraintID::from(101));
+        let (_inactive_ic, inactive_metadata) = instance
+            .indicator_constraint_collection
+            .inactive()
+            .get(&IndicatorConstraintID::from(100))
+            .unwrap();
+        assert_eq!(
+            inactive_metadata.reason,
+            "ommx.Instance.partial_evaluate.unit_propagation"
+        );
+        assert!(!inactive_metadata.skip_feasibility_check);
+        assert_eq!(
+            inactive_metadata
+                .parameters
+                .get("constraint_id")
+                .map(String::as_str),
+            Some("101")
+        );
         assert_eq!(
             instance.constraint_collection.context().provenance(*cid),
             &[crate::constraint::Provenance::IndicatorConstraint(
@@ -3411,11 +3534,671 @@ mod tests {
 
         // Fix x10=0 → indicator inactive (vacuously satisfied)
         let state = v1::State::from(HashMap::from([(10, 0.0)]));
+        assert!(matches!(
+            PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
+            Some(PartialEvaluatePlan::Replacement { .. })
+        ));
+        let consumed = instance
+            .clone()
+            .into_partial_evaluated(&state, ATol::default())
+            .unwrap();
         instance.partial_evaluate(&state, ATol::default()).unwrap();
+        assert_eq!(instance, consumed);
 
         assert!(instance.indicator_constraint_collection.active().is_empty());
         assert_eq!(instance.indicator_constraint_collection.inactive().len(), 1);
+        let (_inactive_ic, inactive_metadata) = instance
+            .indicator_constraint_collection
+            .inactive()
+            .get(&IndicatorConstraintID::from(1))
+            .unwrap();
+        assert_eq!(
+            inactive_metadata.reason,
+            "ommx.Instance.partial_evaluate.unit_propagation"
+        );
+        assert!(inactive_metadata.parameters.is_empty());
         // No new regular constraint should be added
         assert!(instance.constraint_collection.active().is_empty());
+    }
+
+    #[test]
+    fn test_partial_evaluate_indicator_plan_both_trigger_values_and_body_fixing() {
+        use crate::{
+            constraint::{Equality, Provenance},
+            DecisionVariable, IndicatorConstraintID, IndicatorTriggerValue, ModelingLabel,
+        };
+        use maplit::btreemap;
+
+        for trigger_value in [IndicatorTriggerValue::One, IndicatorTriggerValue::Zero] {
+            for equality in [Equality::LessThanOrEqualToZero, Equality::EqualToZero] {
+                let indicator_id = IndicatorConstraintID::from(50);
+                // Body references x1, x2, and the indicator variable x10 itself:
+                // 2*x1 + x2 + 3*x10 - 5 {<=, ==} 0
+                let body = Function::from(
+                    (((((coeff!(2.0) * linear!(1)).unwrap() + linear!(2)).unwrap())
+                        + (coeff!(3.0) * linear!(10)).unwrap())
+                    .unwrap()
+                        + coeff!(-5.0))
+                    .unwrap(),
+                );
+                let mut instance = Instance::builder()
+                    .sense(Sense::Minimize)
+                    .objective(Function::from(linear!(2)))
+                    .decision_variables(btreemap! {
+                        VariableID::from(1) => DecisionVariable::continuous(),
+                        VariableID::from(2) => DecisionVariable::continuous(),
+                        VariableID::from(10) => DecisionVariable::binary(),
+                    })
+                    .active_constraints(BTreeMap::new())
+                    .active_indicator_constraints(BTreeMap::from([(
+                        indicator_id,
+                        IndicatorConstraint::new(
+                            VariableID::from(10),
+                            equality,
+                            body.clone(),
+                            trigger_value,
+                        ),
+                    )]))
+                    .build()
+                    .unwrap();
+                let label = ModelingLabel {
+                    name: Some("cap".to_string()),
+                    subscripts: vec![1, 2],
+                    parameters: [("kind".to_string(), "flow".to_string())]
+                        .into_iter()
+                        .collect(),
+                    description: Some("capacity bound".to_string()),
+                };
+                instance
+                    .set_indicator_constraint_context(
+                        indicator_id,
+                        crate::ConstraintContext {
+                            label: label.clone(),
+                            provenance: vec![],
+                        },
+                    )
+                    .unwrap();
+
+                let on_value = f64::from(u8::from(trigger_value));
+                let off_value = 1.0 - on_value;
+
+                // Triggered: x10 fixed to trigger_value AND x1 fixed to 1.5 simultaneously.
+                let on_state = v1::State::from(HashMap::from([(10, on_value), (1, 1.5)]));
+                assert!(matches!(
+                    PartialEvaluatePlan::prepare(&instance, &on_state, ATol::default()).unwrap(),
+                    Some(PartialEvaluatePlan::Replacement { .. })
+                ));
+                let mut promoted = instance.clone();
+                promoted
+                    .partial_evaluate(&on_state, ATol::default())
+                    .unwrap();
+                let promoted_consumed = instance
+                    .clone()
+                    .into_partial_evaluated(&on_state, ATol::default())
+                    .unwrap();
+                assert_eq!(promoted, promoted_consumed);
+
+                assert!(promoted.indicator_constraint_collection.active().is_empty());
+                let (inactive_ic, inactive_meta) = promoted
+                    .indicator_constraint_collection
+                    .inactive()
+                    .get(&indicator_id)
+                    .unwrap();
+                assert_eq!(inactive_ic.trigger_value, trigger_value);
+                assert_eq!(inactive_ic.function(), &body);
+                assert_eq!(
+                    inactive_meta.reason,
+                    "ommx.Instance.partial_evaluate.unit_propagation"
+                );
+                let new_id = ConstraintID::from(51);
+                assert_eq!(
+                    inactive_meta
+                        .parameters
+                        .get("constraint_id")
+                        .map(String::as_str),
+                    Some("51")
+                );
+
+                let regular = promoted
+                    .constraint_collection
+                    .active()
+                    .get(&new_id)
+                    .expect("promoted regular constraint must exist under new ID");
+                assert_eq!(regular.equality, equality);
+                assert_eq!(
+                    regular.required_ids(),
+                    VariableIDSet::from([VariableID::from(2)])
+                );
+                let regular_ctx = promoted.constraint_collection.context().collect_for(new_id);
+                assert_eq!(regular_ctx.label, label);
+                assert_eq!(
+                    regular_ctx.provenance,
+                    vec![Provenance::IndicatorConstraint(indicator_id)]
+                );
+
+                // Verify evaluation equivalence against the original instance.
+                for x2 in [-5.0, 2.0 - 3.0 * on_value, 10.0] {
+                    let direct = instance
+                        .evaluate(
+                            &v1::State::from(HashMap::from([(10, on_value), (1, 1.5), (2, x2)])),
+                            ATol::default(),
+                        )
+                        .unwrap();
+                    let actual = promoted
+                        .evaluate(&v1::State::from(HashMap::from([(2, x2)])), ATol::default())
+                        .unwrap();
+                    assert_eq!(actual.feasible(), direct.feasible());
+                    assert_eq!(actual.feasible_relaxed(), direct.feasible());
+                    assert_eq!(actual.objective(), direct.objective());
+                    assert_eq!(actual.state(), direct.state());
+                }
+
+                // Non-triggered: x10 fixed to 1 - trigger_value AND x1 fixed to 1.5.
+                let off_state = v1::State::from(HashMap::from([(10, off_value), (1, 1.5)]));
+                assert!(matches!(
+                    PartialEvaluatePlan::prepare(&instance, &off_state, ATol::default()).unwrap(),
+                    Some(PartialEvaluatePlan::Replacement { .. })
+                ));
+                let mut deactivated = instance.clone();
+                deactivated
+                    .partial_evaluate(&off_state, ATol::default())
+                    .unwrap();
+                let deactivated_consumed = instance
+                    .clone()
+                    .into_partial_evaluated(&off_state, ATol::default())
+                    .unwrap();
+                assert_eq!(deactivated, deactivated_consumed);
+
+                assert!(deactivated
+                    .indicator_constraint_collection
+                    .active()
+                    .is_empty());
+                assert!(deactivated.constraint_collection.active().is_empty());
+                let (inactive_ic, inactive_meta) = deactivated
+                    .indicator_constraint_collection
+                    .inactive()
+                    .get(&indicator_id)
+                    .unwrap();
+                assert_eq!(inactive_ic.trigger_value, trigger_value);
+                assert_eq!(inactive_ic.function(), &body);
+                assert_eq!(
+                    inactive_meta.reason,
+                    "ommx.Instance.partial_evaluate.unit_propagation"
+                );
+                assert!(inactive_meta.parameters.is_empty());
+
+                let actual = deactivated
+                    .evaluate(
+                        &v1::State::from(HashMap::from([(2, 100.0)])),
+                        ATol::default(),
+                    )
+                    .unwrap();
+                assert!(actual.feasible());
+                assert!(actual.feasible_relaxed());
+            }
+        }
+    }
+
+    #[test]
+    fn test_partial_evaluate_indicator_plan_body_only_keeps_indicator_active() {
+        use crate::{constraint::Equality, DecisionVariable, IndicatorConstraintID};
+        use maplit::btreemap;
+
+        let changed_id = IndicatorConstraintID::from(10);
+        let unchanged_id = IndicatorConstraintID::from(20);
+        let instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::from(linear!(2)))
+            .decision_variables(btreemap! {
+                VariableID::from(1) => DecisionVariable::continuous(),
+                VariableID::from(2) => DecisionVariable::continuous(),
+                VariableID::from(3) => DecisionVariable::continuous(),
+                VariableID::from(10) => DecisionVariable::binary(),
+                VariableID::from(11) => DecisionVariable::binary(),
+            })
+            .active_constraints(BTreeMap::new())
+            .active_indicator_constraints(BTreeMap::from([
+                (
+                    changed_id,
+                    IndicatorConstraint::new(
+                        VariableID::from(10),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from((linear!(1) + linear!(2)).unwrap()),
+                        crate::IndicatorTriggerValue::One,
+                    ),
+                ),
+                (
+                    unchanged_id,
+                    IndicatorConstraint::new(
+                        VariableID::from(11),
+                        Equality::EqualToZero,
+                        Function::from(linear!(3)),
+                        crate::IndicatorTriggerValue::Zero,
+                    ),
+                ),
+            ]))
+            .build()
+            .unwrap();
+
+        let state = v1::State::from(HashMap::from([(1, 4.0)]));
+        let Some(PartialEvaluatePlan::Replacement {
+            active_indicator_replacements,
+            indicator_deactivations,
+            promoted_constraints,
+            ..
+        }) = PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap()
+        else {
+            panic!("indicator-only shape must use PartialEvaluatePlan::Replacement");
+        };
+        assert_eq!(
+            active_indicator_replacements
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![changed_id]
+        );
+        assert!(indicator_deactivations.is_empty());
+        assert!(promoted_constraints.is_empty());
+
+        let mut borrowed = instance.clone();
+        borrowed.partial_evaluate(&state, ATol::default()).unwrap();
+        let consumed = instance
+            .clone()
+            .into_partial_evaluated(&state, ATol::default())
+            .unwrap();
+        assert_eq!(borrowed, consumed);
+
+        assert!(borrowed.constraint_collection.active().is_empty());
+        assert!(borrowed
+            .indicator_constraint_collection
+            .inactive()
+            .is_empty());
+        let updated = borrowed
+            .indicator_constraint_collection
+            .active()
+            .get(&changed_id)
+            .unwrap();
+        assert_eq!(updated.indicator_variable, VariableID::from(10));
+        assert_eq!(
+            updated.function().required_ids(),
+            VariableIDSet::from([VariableID::from(2)])
+        );
+        assert_eq!(
+            borrowed
+                .indicator_constraint_collection
+                .active()
+                .get(&unchanged_id),
+            instance
+                .indicator_constraint_collection
+                .active()
+                .get(&unchanged_id)
+        );
+    }
+
+    #[test]
+    fn test_partial_evaluate_indicator_plan_mixed_batch_allocates_sequential_ids() {
+        use crate::{
+            constraint::{Equality, Provenance},
+            DecisionVariable, IndicatorConstraintID, IndicatorTriggerValue,
+        };
+        use maplit::btreemap;
+
+        let id_promote_1 = IndicatorConstraintID::from(10);
+        let id_deactivate = IndicatorConstraintID::from(20);
+        let id_body_only = IndicatorConstraintID::from(30);
+        let id_promote_2 = IndicatorConstraintID::from(40);
+        let id_unchanged = IndicatorConstraintID::from(50);
+
+        let instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::from((linear!(1) + linear!(2)).unwrap()))
+            .decision_variables(btreemap! {
+                VariableID::from(1) => DecisionVariable::continuous(),
+                VariableID::from(2) => DecisionVariable::continuous(),
+                VariableID::from(3) => DecisionVariable::continuous(),
+                VariableID::from(10) => DecisionVariable::binary(),
+                VariableID::from(11) => DecisionVariable::binary(),
+                VariableID::from(12) => DecisionVariable::binary(),
+                VariableID::from(13) => DecisionVariable::binary(),
+                VariableID::from(14) => DecisionVariable::binary(),
+            })
+            .active_constraints(BTreeMap::from([(
+                ConstraintID::from(5),
+                Constraint::less_than_or_equal_to_zero(Function::from(
+                    (linear!(1) + linear!(2)).unwrap(),
+                )),
+            )]))
+            .active_indicator_constraints(BTreeMap::from([
+                (
+                    id_promote_1,
+                    IndicatorConstraint::new(
+                        VariableID::from(10),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from((linear!(1) + linear!(2)).unwrap()),
+                        IndicatorTriggerValue::One,
+                    ),
+                ),
+                (
+                    id_deactivate,
+                    IndicatorConstraint::new(
+                        VariableID::from(11),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from(linear!(2)),
+                        IndicatorTriggerValue::Zero,
+                    ),
+                ),
+                (
+                    id_body_only,
+                    IndicatorConstraint::new(
+                        VariableID::from(12),
+                        Equality::EqualToZero,
+                        Function::from((linear!(1) + linear!(3)).unwrap()),
+                        IndicatorTriggerValue::One,
+                    ),
+                ),
+                (
+                    id_promote_2,
+                    IndicatorConstraint::new(
+                        VariableID::from(13),
+                        Equality::EqualToZero,
+                        Function::from((linear!(1) + linear!(3)).unwrap()),
+                        IndicatorTriggerValue::Zero,
+                    ),
+                ),
+                (
+                    id_unchanged,
+                    IndicatorConstraint::new(
+                        VariableID::from(14),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from(linear!(3)),
+                        IndicatorTriggerValue::One,
+                    ),
+                ),
+            ]))
+            .build()
+            .unwrap();
+
+        let state = v1::State::from(HashMap::from([
+            (1, 2.0),
+            (10, 1.0), // triggers id_promote_1
+            (11, 1.0), // deactivates id_deactivate (trigger=Zero)
+            (13, 0.0), // triggers id_promote_2 (trigger=Zero)
+        ]));
+        assert!(matches!(
+            PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
+            Some(PartialEvaluatePlan::Replacement { .. })
+        ));
+
+        let mut borrowed = instance.clone();
+        borrowed.partial_evaluate(&state, ATol::default()).unwrap();
+        let consumed = instance
+            .into_partial_evaluated(&state, ATol::default())
+            .unwrap();
+        assert_eq!(borrowed, consumed);
+
+        // Promoted IDs start after max existing constraint number (50): 51 and 52.
+        assert_eq!(
+            borrowed
+                .constraint_collection
+                .active()
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![
+                ConstraintID::from(5),
+                ConstraintID::from(51),
+                ConstraintID::from(52),
+            ]
+        );
+        assert_eq!(
+            borrowed
+                .indicator_constraint_collection
+                .active()
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![id_body_only, id_unchanged]
+        );
+        assert_eq!(
+            borrowed
+                .indicator_constraint_collection
+                .inactive()
+                .get(&id_promote_1)
+                .unwrap()
+                .1
+                .parameters
+                .get("constraint_id")
+                .map(String::as_str),
+            Some("51")
+        );
+        assert_eq!(
+            borrowed
+                .indicator_constraint_collection
+                .inactive()
+                .get(&id_promote_2)
+                .unwrap()
+                .1
+                .parameters
+                .get("constraint_id")
+                .map(String::as_str),
+            Some("52")
+        );
+        assert!(borrowed
+            .indicator_constraint_collection
+            .inactive()
+            .get(&id_deactivate)
+            .unwrap()
+            .1
+            .parameters
+            .is_empty());
+        assert_eq!(
+            borrowed
+                .constraint_collection
+                .context()
+                .provenance(ConstraintID::from(51)),
+            &[Provenance::IndicatorConstraint(id_promote_1)]
+        );
+        assert_eq!(
+            borrowed
+                .constraint_collection
+                .context()
+                .provenance(ConstraintID::from(52)),
+            &[Provenance::IndicatorConstraint(id_promote_2)]
+        );
+    }
+
+    #[test]
+    fn test_partial_evaluate_indicator_plan_errors_leave_instance_unchanged() {
+        use crate::{
+            constraint::Equality, DecisionVariable, IndicatorConstraintID, IndicatorTriggerValue,
+        };
+        use maplit::btreemap;
+
+        // 1. Body coefficient overflow when indicator is triggered AND when indicator is free.
+        let mut overflow_instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(btreemap! {
+                VariableID::from(1) => DecisionVariable::continuous(),
+                VariableID::from(10) => DecisionVariable::binary(),
+                VariableID::from(11) => DecisionVariable::binary(),
+            })
+            .active_constraints(BTreeMap::new())
+            .active_indicator_constraints(BTreeMap::from([
+                (
+                    IndicatorConstraintID::from(1),
+                    IndicatorConstraint::new(
+                        VariableID::from(10),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from(linear!(1)),
+                        IndicatorTriggerValue::One,
+                    ),
+                ),
+                (
+                    IndicatorConstraintID::from(2),
+                    IndicatorConstraint::new(
+                        VariableID::from(11),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from((coeff!(f64::MAX) * linear!(1)).unwrap()),
+                        IndicatorTriggerValue::One,
+                    ),
+                ),
+            ]))
+            .build()
+            .unwrap();
+        let before = overflow_instance.clone();
+
+        // Trigger both indicators while x1 causes overflow in the second indicator's body.
+        let err = overflow_instance
+            .partial_evaluate(
+                &v1::State::from(HashMap::from([(10, 1.0), (11, 1.0), (1, f64::MAX)])),
+                ATol::default(),
+            )
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("finite"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(overflow_instance, before);
+
+        // Leave second indicator free while x1 causes overflow in its body.
+        let err = overflow_instance
+            .partial_evaluate(
+                &v1::State::from(HashMap::from([(10, 1.0), (1, f64::MAX)])),
+                ATol::default(),
+            )
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("finite"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(overflow_instance, before);
+
+        // Invalid binary value for indicator preserves DecisionVariableError signal atomically.
+        let err = overflow_instance
+            .partial_evaluate(
+                &v1::State::from(HashMap::from([(10, 0.5)])),
+                ATol::default(),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err.downcast_ref::<DecisionVariableError>(),
+            Some(DecisionVariableError::SubstitutedValueInconsistent { id, .. })
+                if *id == VariableID::from(10)
+        ));
+        assert_eq!(overflow_instance, before);
+
+        // 2. Constraint ID exhaustion during indicator promotion leaves instance untouched.
+        let mut max_id_instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(btreemap! {
+                VariableID::from(1) => DecisionVariable::continuous(),
+                VariableID::from(10) => DecisionVariable::binary(),
+            })
+            .active_constraints(BTreeMap::new())
+            .active_indicator_constraints(BTreeMap::from([(
+                IndicatorConstraintID::from(u64::MAX),
+                IndicatorConstraint::new(
+                    VariableID::from(10),
+                    Equality::LessThanOrEqualToZero,
+                    Function::from(linear!(1)),
+                    IndicatorTriggerValue::One,
+                ),
+            )]))
+            .build()
+            .unwrap();
+        let before_max = max_id_instance.clone();
+        let err = max_id_instance
+            .partial_evaluate(
+                &v1::State::from(HashMap::from([(10, 1.0)])),
+                ATol::default(),
+            )
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("Cannot allocate"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(max_id_instance, before_max);
+    }
+
+    #[test]
+    fn test_partial_evaluate_one_hot_propagating_indicator_records_constraint_id() {
+        use crate::{
+            constraint::{Equality, Provenance},
+            DecisionVariable, IndicatorConstraintID, IndicatorTriggerValue, OneHotConstraint,
+            OneHotConstraintID,
+        };
+        use maplit::btreemap;
+
+        let indicator_id = IndicatorConstraintID::from(10);
+        let instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::from(linear!(1)))
+            .decision_variables(btreemap! {
+                VariableID::from(1) => DecisionVariable::continuous(),
+                VariableID::from(10) => DecisionVariable::binary(),
+                VariableID::from(11) => DecisionVariable::binary(),
+            })
+            .active_constraints(BTreeMap::new())
+            .active_one_hot_constraints(BTreeMap::from([(
+                OneHotConstraintID::from(1),
+                OneHotConstraint::new([VariableID::from(10), VariableID::from(11)].into()).unwrap(),
+            )]))
+            .active_indicator_constraints(BTreeMap::from([(
+                indicator_id,
+                IndicatorConstraint::new(
+                    VariableID::from(10),
+                    Equality::LessThanOrEqualToZero,
+                    Function::from(linear!(1) + coeff!(-5.0)),
+                    IndicatorTriggerValue::One,
+                ),
+            )]))
+            .build()
+            .unwrap();
+
+        // Fix x11=0 → OneHot propagates x10=1 → IndicatorConstraint(10) promoted to Constraint(11).
+        let state = v1::State::from(HashMap::from([(11, 0.0)]));
+        assert!(
+            PartialEvaluatePlan::prepare(&instance, &state, ATol::default())
+                .unwrap()
+                .is_none()
+        );
+
+        let mut borrowed = instance.clone();
+        borrowed.partial_evaluate(&state, ATol::default()).unwrap();
+        let consumed = instance
+            .into_partial_evaluated(&state, ATol::default())
+            .unwrap();
+        assert_eq!(borrowed, consumed);
+
+        let promoted_id = ConstraintID::from(11);
+        assert!(borrowed
+            .constraint_collection
+            .active()
+            .contains_key(&promoted_id));
+        let (_inactive_ic, inactive_meta) = borrowed
+            .indicator_constraint_collection
+            .inactive()
+            .get(&indicator_id)
+            .unwrap();
+        assert_eq!(
+            inactive_meta.reason,
+            "ommx.Instance.partial_evaluate.unit_propagation"
+        );
+        assert_eq!(
+            inactive_meta
+                .parameters
+                .get("constraint_id")
+                .map(String::as_str),
+            Some("11")
+        );
+        assert_eq!(
+            borrowed
+                .constraint_collection
+                .context()
+                .provenance(promoted_id),
+            &[Provenance::IndicatorConstraint(indicator_id)]
+        );
     }
 }

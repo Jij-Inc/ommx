@@ -5,6 +5,7 @@ import copy
 import pytest
 
 from ommx import (
+    ConstraintID,
     ConstraintKind,
     DecisionVariable,
     Equality,
@@ -18,6 +19,7 @@ from ommx import (
     Parameter,
     ParametricInstance,
     PolynomialRequirement,
+    ProvenanceKind,
     SampleSet,
     Sense,
     Solution,
@@ -314,6 +316,18 @@ def test_fixed_trigger_propagates_and_preserves_inactive_condition(
     assert IndicatorConstraintID(7) not in source.active_constraints
     inactive = source.inactive_constraints[IndicatorConstraintID(7)]
     assert inactive.trigger_value == trigger_value
+    assert inactive.inactive_reason == "ommx.Instance.partial_evaluate.unit_propagation"
+    if indicator_on:
+        promoted_id = ConstraintID(8)
+        assert inactive.inactive_reason_parameters == {"constraint_id": "8"}
+        assert promoted_id in source.active_constraints
+        promoted = source.active_constraints[promoted_id]
+        assert len(promoted.provenance) == 1
+        assert promoted.provenance[0].kind == ProvenanceKind.IndicatorConstraint
+        assert promoted.provenance[0].original_id == IndicatorConstraintID(7)
+    else:
+        assert inactive.inactive_reason_parameters == {}
+        assert list(source.active_constraints.keys()) == []
     assert source.evaluate({1: 3}).feasible == (not indicator_on)
     assert source.evaluate({1: 3}).feasible_relaxed == (not indicator_on)
     restored = Instance.from_v2_bytes(source.to_v2_bytes())
@@ -323,6 +337,64 @@ def test_fixed_trigger_propagates_and_preserves_inactive_condition(
     )
     assert restored.evaluate({1: 3}).feasible == (not indicator_on)
     assert restored.evaluate({1: 3}).feasible_relaxed == (not indicator_on)
+
+
+@pytest.mark.parametrize("trigger_value", [0, 1])
+def test_partial_evaluate_indicator_with_simultaneous_body_fixing(trigger_value):
+    z = DecisionVariable.binary(0)
+    x = DecisionVariable.continuous(1, lower=-5, upper=5)
+    y = DecisionVariable.continuous(2, lower=-5, upper=5)
+    source = Instance.from_components(
+        sense=Sense.Minimize,
+        objective=x + y,
+        decision_variables=[z, x, y],
+        active_constraints={},
+        active_indicator_constraints={
+            7: IndicatorConstraint(
+                indicator_variable=z,
+                function=x + 2 * y - 5,
+                equality=Equality.LessThanOrEqualToZero,
+                trigger_value=trigger_value,
+                name="cap",
+                subscripts=[1, 2],
+                description="capacity",
+                parameters={"group": "a"},
+            )
+        },
+    )
+
+    # 1. Triggered + body variable x fixed simultaneously -> promoted regular constraint
+    promoted_instance = source.partial_evaluate({0: trigger_value, 1: 1.0})
+    inactive = promoted_instance.inactive_constraints[IndicatorConstraintID(7)]
+    assert inactive.inactive_reason == "ommx.Instance.partial_evaluate.unit_propagation"
+    assert inactive.inactive_reason_parameters == {"constraint_id": "8"}
+    promoted = promoted_instance.active_constraints[ConstraintID(8)]
+    assert promoted.name == "cap"
+    assert promoted.subscripts == [1, 2]
+    assert promoted.description == "capacity"
+    assert promoted.parameters == {"group": "a"}
+    assert promoted.provenance[-1].kind == ProvenanceKind.IndicatorConstraint
+    assert promoted.provenance[-1].original_id == IndicatorConstraintID(7)
+    # x=1 substituted: 1 + 2*y - 5 <= 0  <=>  y <= 2
+    assert promoted_instance.evaluate({2: 2.0}).feasible
+    assert not promoted_instance.evaluate({2: 3.0}).feasible
+
+    # 2. Only body variable x fixed -> stays active indicator under original ID
+    body_only = source.partial_evaluate({1: 1.0})
+    assert IndicatorConstraintID(7) in body_only.active_constraints
+    assert IndicatorConstraintID(7) not in body_only.inactive_constraints
+    assert list(body_only.active_constraints.keys()) == [IndicatorConstraintID(7)]
+    assert body_only.evaluate({0: trigger_value, 2: 2.0}).feasible
+    assert not body_only.evaluate({0: trigger_value, 2: 3.0}).feasible
+    assert body_only.evaluate({0: 1 - trigger_value, 2: 5.0}).feasible
+
+
+def test_partial_evaluate_indicator_error_leaves_source_unchanged():
+    source = model(1)
+    before = source.to_v2_bytes()
+    with pytest.raises(ValueError):
+        source.partial_evaluate({0: 0.5})
+    assert source.to_v2_bytes() == before
 
 
 @pytest.mark.parametrize("trigger_value", [0, 1])

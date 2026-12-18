@@ -25,6 +25,79 @@ fn indicator_is_on(
     Ok(atol.approx_eq(value, f64::from(u8::from(trigger_value))))
 }
 
+/// Planned row-level outcome when `Instance::partial_evaluate` evaluates an
+/// active [`IndicatorConstraint`] without cloning the enclosing `Instance`.
+///
+/// Crate-internal so `IndicatorConstraint` remains the sole owner of binary
+/// trigger checking and body partial evaluation while `Instance` owns
+/// cross-collection ID allocation, deactivation metadata, and promotion.
+pub(crate) enum IndicatorPartialEvaluateOutcome {
+    /// Indicator variable is not fixed and the body needs no rewrite.
+    Unchanged,
+    /// Indicator variable is not fixed and the body was partially evaluated.
+    ReplaceBody(IndicatorConstraint<Created>),
+    /// Indicator variable is fixed to the non-triggering value (vacuous).
+    Deactivate,
+    /// Indicator variable is fixed to the triggering value; promote the
+    /// partially evaluated body to a new regular constraint.
+    PromoteToRegular(Constraint<Created>),
+}
+
+impl IndicatorConstraint<Created> {
+    /// Prepare a row-level partial-evaluation outcome for `Instance`'s atomic
+    /// `PartialEvaluatePlan` without mutating or cloning unchanged rows.
+    pub(crate) fn plan_partial_evaluate(
+        &self,
+        state: &crate::v1::State,
+        atol: ATol,
+    ) -> crate::Result<IndicatorPartialEvaluateOutcome> {
+        if let Some(&indicator_value) = state.entries.get(&self.indicator_variable.into_inner()) {
+            if indicator_is_on(
+                self.indicator_variable,
+                indicator_value,
+                self.trigger_value,
+                None,
+                atol,
+            )? {
+                let promoted_function = match self
+                    .stage
+                    .function
+                    .partial_evaluate_replacement(state, atol)?
+                {
+                    Some(function) => function,
+                    None => self.stage.function.clone(),
+                };
+                Ok(IndicatorPartialEvaluateOutcome::PromoteToRegular(
+                    Constraint {
+                        equality: self.equality,
+                        stage: CreatedData {
+                            function: promoted_function,
+                        },
+                    },
+                ))
+            } else {
+                Ok(IndicatorPartialEvaluateOutcome::Deactivate)
+            }
+        } else {
+            Ok(
+                match self
+                    .stage
+                    .function
+                    .partial_evaluate_replacement(state, atol)?
+                {
+                    Some(function) => IndicatorPartialEvaluateOutcome::ReplaceBody(Self {
+                        indicator_variable: self.indicator_variable,
+                        trigger_value: self.trigger_value,
+                        equality: self.equality,
+                        stage: CreatedData { function },
+                    }),
+                    None => IndicatorPartialEvaluateOutcome::Unchanged,
+                },
+            )
+        }
+    }
+}
+
 impl Propagate for IndicatorConstraint<Created> {
     type Transformed = Constraint<Created>;
 
