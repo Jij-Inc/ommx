@@ -166,25 +166,29 @@ fn restoration_rejects_invalid_member_values_and_inconsistent_feasibility() {
         .contains("feasible must equal"));
 }
 
-#[test]
-fn wire_consumers_can_read_feasibility_and_its_tolerance_without_sdk_evaluation() {
-    use prost::Message;
-
-    let instance = crate::Instance::builder()
+fn continuous_sos1_instance(size: u64) -> crate::Instance {
+    crate::Instance::builder()
         .sense(crate::Sense::Minimize)
         .objective(crate::Function::Zero)
         .decision_variables(
-            (0..3)
+            (0..size)
                 .map(|id| (id.into(), crate::DecisionVariable::continuous()))
                 .collect(),
         )
         .active_constraints(BTreeMap::new())
         .active_sos1_constraints(BTreeMap::from([(
             0.into(),
-            Sos1Constraint::new((0..3).map(Into::into).collect()).unwrap(),
+            Sos1Constraint::new((0..size).map(Into::into).collect()).unwrap(),
         )]))
         .build()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn wire_consumers_can_read_feasibility_and_its_tolerance_without_sdk_evaluation() {
+    use prost::Message;
+
+    let instance = continuous_sos1_instance(3);
     let state = State::from_iter([(0, 1.0), (1, 0.00006), (2, 0.00006)]);
     let samples = crate::Sampled::from((7.into(), state.clone()));
 
@@ -221,24 +225,64 @@ fn wire_consumers_can_read_feasibility_and_its_tolerance_without_sdk_evaluation(
     }
 }
 
+fn sos1_partial_evaluation_inputs() -> impl Strategy<Value = (ATol, Vec<f64>, Vec<f64>)> {
+    (1e-12_f64..1.0).prop_flat_map(|tol| {
+        // Sample both sides of the inclusive threshold without filtering cases.
+        let small = prop_oneof![
+            Just(0.0),
+            Just(tol),
+            Just(-tol),
+            Just(tol.next_down()),
+            Just(-tol.next_down()),
+            -tol..tol,
+        ];
+        let candidate = prop_oneof![
+            3 => small.clone(),
+            1 => Just(tol.next_up()),
+            1 => Just(-tol.next_up()),
+            1 => -10.0..10.0,
+        ];
+        (
+            Just(ATol::new(tol).unwrap()),
+            prop::collection::vec(small, 1..=6),
+            prop::collection::vec(candidate, 0..=8),
+        )
+    })
+}
+
+proptest! {
+    #[test]
+    fn fixing_zero_classified_sos1_members_preserves_feasibility(
+        (atol, fixed_values, remaining_values) in sos1_partial_evaluation_inputs(),
+    ) {
+        let split = fixed_values.len() as u64;
+        let instance = continuous_sos1_instance(split + remaining_values.len() as u64);
+        let fixed = State::from_iter((0..).zip(fixed_values));
+        let remaining = State::from_iter((split..).zip(remaining_values));
+        let mut full = fixed.clone();
+        full.entries.extend(&remaining.entries);
+
+        let expected = full.entries.values().filter(|v| v.abs() > *atol).count() <= 1;
+        let direct = instance.evaluate(&full, atol).unwrap();
+        prop_assert_eq!(direct.feasible(), expected);
+        prop_assert_eq!(direct.feasible_relaxed(), expected);
+
+        let mut borrowed = instance.clone();
+        borrowed.partial_evaluate(&fixed, atol).unwrap();
+        let consumed = instance.into_partial_evaluated(&fixed, atol).unwrap();
+        prop_assert_eq!(&borrowed, &consumed);
+
+        let result = consumed.evaluate(&remaining, atol).unwrap();
+        prop_assert_eq!(result.state(), full);
+        prop_assert_eq!(result.feasible(), direct.feasible());
+        prop_assert_eq!(result.feasible_relaxed(), direct.feasible_relaxed());
+    }
+}
+
 #[test]
 fn sos1_partial_evaluation_preserves_feasibility_at_the_same_tolerance() {
     let atol = ATol::new(0.125).unwrap();
-    let mut instance = crate::Instance::builder()
-        .sense(crate::Sense::Minimize)
-        .objective(crate::Function::Zero)
-        .decision_variables(
-            (0..3)
-                .map(|id| (id.into(), crate::DecisionVariable::continuous()))
-                .collect(),
-        )
-        .active_constraints(BTreeMap::new())
-        .active_sos1_constraints(BTreeMap::from([(
-            0.into(),
-            Sos1Constraint::new((0..3).map(Into::into).collect()).unwrap(),
-        )]))
-        .build()
-        .unwrap();
+    let mut instance = continuous_sos1_instance(3);
     let original = instance.clone();
     let conflict = State::from_iter([(1, 1.0), (2, -1.0)]);
     assert!(instance.partial_evaluate(&conflict, atol).is_err());
