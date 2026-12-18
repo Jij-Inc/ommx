@@ -124,8 +124,9 @@ impl<T> PandasColumnType for Py<T> {
 
 /// One column's label and storage selected through [`PandasColumnType`].
 ///
-/// Missing row keys become `pd.NA`; object columns otherwise retain their
-/// values unchanged. Column labels use an object Index on pandas 2 and 3.
+/// Missing row keys become `pd.NA` unless the column requires a value.
+/// Object columns retain their values unchanged. Column labels use an
+/// object Index on pandas 2 and 3.
 #[derive(Clone, Copy, Debug)]
 pub struct Column<'a> {
     name: ColumnName<'a>,
@@ -195,8 +196,20 @@ impl<'a> DataFrameSchema<'a> {
         for column in self.columns {
             let name = column.name.to_python(py)?;
             let values = PyList::empty(py);
-            for row in rows {
-                values.append(row.get_item(&name)?.unwrap_or_else(|| na.clone()))?;
+            for (position, row) in rows.iter().enumerate() {
+                let value = row.get_item(&name)?.unwrap_or_else(|| na.clone());
+                // pandas can silently convert None to False or NaN.
+                if matches!(
+                    column.dtype,
+                    Dtype::UInt64 | Dtype::Int64 | Dtype::Float64 | Dtype::Bool
+                ) && (value.is_none() || value.is(&na))
+                {
+                    return Err(PyValueError::new_err(format!(
+                        "missing value for required column {} at row {position}",
+                        name.repr()?
+                    )));
+                }
+                values.append(value)?;
             }
             let kwargs = PyDict::new(py);
             let values = match column.dtype {

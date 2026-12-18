@@ -171,7 +171,8 @@ The trait maps `u64`, `i64`, `f64`, and `bool` to their NumPy dtypes;
 `Option<T>` selects nullable storage. `String` and `str` use nullable strings,
 and `Py<T>` keeps Python objects in object columns. These mappings describe
 pandas storage independently of Python stub annotations. Row values still come
-from the owning API and are checked by pandas during conversion.
+from the owning API. Required numeric and boolean columns reject missing
+keys, `None`, and `pd.NA` before pandas can coerce them to another value.
 
 Resolve dynamic column groups before constructing the schema. The builder
 constructs typed columns directly, fixes nullable string storage to Python,

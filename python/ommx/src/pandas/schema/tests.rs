@@ -187,6 +187,27 @@ assert 9 in empty.columns
 }
 
 #[test]
+fn required_scalars_reject_missing_values_before_pandas_coercion() {
+    check(|py, scope| {
+        for column in [
+            Column::of::<bool>("x"),
+            Column::of::<f64>("x"),
+            Column::of::<u64>("x"),
+            Column::of::<i64>("x"),
+        ] {
+            let columns = [column];
+            let schema = DataFrameSchema::new(&columns, None);
+            for entry in rows(py, scope, c"[{}, {'x': None}, {'x': pd.NA}]")? {
+                let error = schema.build(py, &[entry]).unwrap_err();
+                assert!(error.is_instance_of::<PyValueError>(py));
+                assert!(error.to_string().contains("required column 'x' at row 0"));
+            }
+        }
+        Ok(())
+    });
+}
+
+#[test]
 fn malformed_schemas_and_undeclared_data_are_rejected() {
     check(|py, scope| {
         let duplicate = [Column::of::<Py<PyAny>>("x"), Column::of::<Py<PyAny>>("x")];
@@ -204,7 +225,6 @@ fn malformed_schemas_and_undeclared_data_are_rejected() {
             .build(py, &rows(py, scope, c"[{'x': 1, 'unexpected': 2}]")?)
             .unwrap_err()
             .is_instance_of::<PyValueError>(py));
-        assert!(schema.build(py, &rows(py, scope, c"[{}]")?).is_err());
         let empty_schema = DataFrameSchema::new(&[], None);
         let frame = empty_schema.build(py, &rows(py, scope, c"[{}, {}]")?)?;
         assert_eq!(
