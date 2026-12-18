@@ -52,6 +52,11 @@ inputs remain consistency assertions. Values outside the partial-evaluation
 acceptance contract remain rejected. The new Instance rewrites only active
 expressions while retaining canonical fixed values for output evaluation.
 
+When an SOS1 constraint stays active, fixed members with absolute value at
+most `atol` are removed from it. This preserves SOS1 feasibility at that
+tolerance, but the violation can decrease. Evaluate the original Instance
+for the original violation or to check a tighter tolerance.
+
 ```pycon
 >>> from ommx import DecisionVariable, Instance, Sense
 >>> x = DecisionVariable.binary(0)
