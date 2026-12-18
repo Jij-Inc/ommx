@@ -71,11 +71,10 @@ impl Propagate for Sos1Constraint<Created> {
                 crate::v1::State::default(),
             ))
         } else {
-            // Multiple unfixed variables remain — modify and stay active
-            // Keep approximate zeros: their contributions still belong to this
-            // constraint's violation. Only exact zeros can be eliminated.
-            self.variables
-                .retain(|id| state.entries.get(&id.into_inner()) != Some(&0.0));
+            // SOS1 feasibility counts members with |value| > atol. Removing the
+            // fixed members here preserves that count, even for a singleton
+            // remainder, though the second-largest magnitude can change.
+            self.variables = unfixed;
             Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
@@ -186,7 +185,10 @@ mod tests {
             .clone()
             .propagate(&crate::v1::State::from(HashMap::from([(1, *atol)])), atol)
             .unwrap();
-        assert!(matches!(boundary_outcome, PropagateOutcome::Active(_)));
+        let PropagateOutcome::Active(remaining) = boundary_outcome else {
+            panic!("Expected the unfixed member to remain active");
+        };
+        assert_eq!(remaining.variables, BTreeSet::from([VariableID::from(2)]));
 
         assert!(!constraint
             .evaluate(&outside_state, atol)
