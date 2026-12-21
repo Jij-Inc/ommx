@@ -595,7 +595,7 @@ theorem indicator_propagate_spec (ic : indicator.IndicatorConstraint ℚ)
 
 /-! ## `commit_one_hot_promotions` soundness -/
 
-private theorem step_next_id_mono {n n' : Option Std.U64}
+theorem step_next_id_mono {n n' : Option Std.U64}
     (h : instance.step_next_id n = ok n') :
     ∀ w, n' = some w → ∃ v, n = some v ∧ v.val < w.val := by
   unfold instance.step_next_id at h
@@ -1612,6 +1612,9 @@ private def NormalizeDepsSpec (inst : instance.Instance ℚ)
   | .Ok (rem', fv') =>
     (∀ p ∈ fv.entries, p ∈ fv'.entries) ∧
     (∀ p ∈ fv'.entries, ∀ x, FullFeasible inst x → x p.1 = p.2) ∧
+    (∀ p ∈ rem'.entries, p ∈ rem.entries ∨ p ∈ it) ∧
+    (∀ p ∈ rem.entries, p ∈ rem'.entries) ∧
+    (∀ p ∈ it, p ∈ rem'.entries ∨ ∃ c, (p.1, c) ∈ fv'.entries) ∧
     (∀ x, (∀ p ∈ fv'.entries, x p.1 = p.2) →
       ((∀ p ∈ rem'.entries, x p.1 = evalDep p.2 x) ↔
         (∀ p ∈ rem.entries, x p.1 = evalDep p.2 x) ∧
@@ -1637,7 +1640,7 @@ private theorem normalize_constant_dependencies_loop_spec (inst : instance.Insta
     unfold instance.normalize_constant_dependencies_loop collections.MapIter.next at hok
     simp only [bind_ok, uncurry_apply_pair] at hok
     have hr := ok_eq_ok_iff.mp hok; subst hr
-    exact ⟨fun _ h => h, hfv, fun _ _ => by simp⟩
+    exact ⟨fun _ h => h, hfv, fun _ h => Or.inl h, fun _ h => h, (fun _ h => by cases h), (fun _ _ => by simp)⟩
   | cons hd tl ih =>
     rcases hd with ⟨sel_id, dep⟩
     rcases List.pairwise_cons.mp hit_pw with ⟨hhd, htl⟩
@@ -1681,22 +1684,35 @@ private theorem normalize_constant_dependencies_loop_spec (inst : instance.Insta
         | Err err => cases err <;> exact hrec
         | Ok pair =>
           rcases pair with ⟨rem', fv'⟩
-          rcases hrec with ⟨hfv_sub, hfv'_s, hiff⟩
-          refine ⟨hfv_sub, hfv'_s, fun x hx => ?_⟩
-          rw [hiff x hx]
-          constructor
-          · rintro ⟨hrem1, htl_h⟩
-            refine ⟨fun p hp => hrem1 p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
-              (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩)), fun p hp => ?_⟩
+          rcases hrec with ⟨hfv_sub, hfv'_s, hrem'_sub, hrem1_sub, htl_cov, hiff⟩
+          refine ⟨hfv_sub, hfv'_s, ?_, ?_, ?_, fun x hx => ?_⟩
+          · intro p hp
+            rcases hrem'_sub p hp with hp1 | hpt
+            · rcases (mapInsertList_mem_iff rem.sorted sel_id (.NonzeroIndicator m) p).mp hp1 with rfl | ⟨hpo, _⟩
+              · exact Or.inr List.mem_cons_self
+              · exact Or.inl hpo
+            · exact Or.inr (List.mem_cons_of_mem _ hpt)
+          · intro p hp
+            exact hrem1_sub p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
+              (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩))
+          · intro p hp
             rcases List.mem_cons.mp hp with rfl | hp'
-            · exact hrem1 (sel_id, .NonzeroIndicator m)
-                ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl))
-            · exact htl_h p hp'
-          · rintro ⟨hrem0, hall⟩
-            refine ⟨fun p hp => ?_, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
-            rcases (mapInsertList_mem_iff rem.sorted sel_id _ p).mp hp with rfl | ⟨hp_old, _⟩
-            · exact hall (sel_id, .NonzeroIndicator m) List.mem_cons_self
-            · exact hrem0 p hp_old
+            · exact Or.inl (hrem1_sub _ ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl)))
+            · exact htl_cov p hp'
+          · rw [hiff x hx]
+            constructor
+            · rintro ⟨hrem1, htl_h⟩
+              refine ⟨fun p hp => hrem1 p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
+                (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩)), fun p hp => ?_⟩
+              rcases List.mem_cons.mp hp with rfl | hp'
+              · exact hrem1 (sel_id, .NonzeroIndicator m)
+                  ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl))
+              · exact htl_h p hp'
+            · rintro ⟨hrem0, hall⟩
+              refine ⟨fun p hp => ?_, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
+              rcases (mapInsertList_mem_iff rem.sorted sel_id _ p).mp hp with rfl | ⟨hp_old, _⟩
+              · exact hall (sel_id, .NonzeroIndicator m) List.mem_cons_self
+              · exact hrem0 p hp_old
       | some mval =>
         rw [hlu] at hok
         have hm_mem : (m, mval) ∈ fv.entries := (mapLookup_eq_some_iff fv.sorted m mval).mp hlu
@@ -1744,22 +1760,28 @@ private theorem normalize_constant_dependencies_loop_spec (inst : instance.Insta
               | Err err => cases err <;> exact hrec
               | Ok pair =>
                 rcases pair with ⟨rem', fv'⟩
-                rcases hrec with ⟨hsub2, hfv'_s, hiff⟩
-                refine ⟨fun p hp => hsub2 p (hfv_sub1 p hp), hfv'_s, fun x hx => ?_⟩
-                rw [hiff x hx]
-                have hxm : x m = mval := hx (m, mval) (hsub2 _ (hfv_sub1 _ hm_mem))
-                have hxs : x sel_id = sel_val := hx (sel_id, sel_val)
-                  (hsub2 _ ((mapInsertList_mem_iff fv.sorted sel_id sel_val _).mpr (Or.inl rfl)))
-                have hcur_ok : x sel_id = evalDep (.NonzeroIndicator m) x := by
-                  simp [evalDep, hxm, hxs, hsel_def]
-                constructor
-                · rintro ⟨hrem0, htl_h⟩
-                  refine ⟨hrem0, fun p hp => ?_⟩
+                rcases hrec with ⟨hsub2, hfv'_s, hrem'_sub, hrem0_sub, htl_cov, hiff⟩
+                refine ⟨fun p hp => hsub2 p (hfv_sub1 p hp), hfv'_s,
+                  fun p hp => (hrem'_sub p hp).imp id (List.mem_cons_of_mem _),
+                  hrem0_sub, ?_, fun x hx => ?_⟩
+                · intro p hp
                   rcases List.mem_cons.mp hp with rfl | hp'
-                  · exact hcur_ok
-                  · exact htl_h p hp'
-                · rintro ⟨hrem0, hall⟩
-                  exact ⟨hrem0, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
+                  · exact Or.inr ⟨sel_val, hsub2 _ ((mapInsertList_mem_iff fv.sorted sel_id sel_val _).mpr (Or.inl rfl))⟩
+                  · exact htl_cov p hp'
+                · rw [hiff x hx]
+                  have hxm : x m = mval := hx (m, mval) (hsub2 _ (hfv_sub1 _ hm_mem))
+                  have hxs : x sel_id = sel_val := hx (sel_id, sel_val)
+                    (hsub2 _ ((mapInsertList_mem_iff fv.sorted sel_id sel_val _).mpr (Or.inl rfl)))
+                  have hcur_ok : x sel_id = evalDep (.NonzeroIndicator m) x := by
+                    simp [evalDep, hxm, hxs, hsel_def]
+                  constructor
+                  · rintro ⟨hrem0, htl_h⟩
+                    refine ⟨hrem0, fun p hp => ?_⟩
+                    rcases List.mem_cons.mp hp with rfl | hp'
+                    · exact hcur_ok
+                    · exact htl_h p hp'
+                  · rintro ⟨hrem0, hall⟩
+                    exact ⟨hrem0, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
             · have hdec : (decide ¬decide (prev = sel_val) = true) = true := by simp [hp_eq]
               rw [hdec] at hok
               simp only [↓reduceIte] at hok
@@ -1788,22 +1810,28 @@ private theorem normalize_constant_dependencies_loop_spec (inst : instance.Insta
             | Err err => cases err <;> exact hrec
             | Ok pair =>
               rcases pair with ⟨rem', fv'⟩
-              rcases hrec with ⟨hsub2, hfv'_s, hiff⟩
-              refine ⟨fun p hp => hsub2 p (hfv_sub1 p hp), hfv'_s, fun x hx => ?_⟩
-              rw [hiff x hx]
-              have hxm : x m = mval := hx (m, mval) (hsub2 _ (hfv_sub1 _ hm_mem))
-              have hxs : x sel_id = sel_val := hx (sel_id, sel_val)
-                (hsub2 _ ((mapInsertList_mem_iff fv.sorted sel_id sel_val _).mpr (Or.inl rfl)))
-              have hcur_ok : x sel_id = evalDep (.NonzeroIndicator m) x := by
-                simp [evalDep, hxm, hxs, sel_val]
-              constructor
-              · rintro ⟨hrem0, htl_h⟩
-                refine ⟨hrem0, fun p hp => ?_⟩
+              rcases hrec with ⟨hsub2, hfv'_s, hrem'_sub, hrem0_sub, htl_cov, hiff⟩
+              refine ⟨fun p hp => hsub2 p (hfv_sub1 p hp), hfv'_s,
+                fun p hp => (hrem'_sub p hp).imp id (List.mem_cons_of_mem _),
+                hrem0_sub, ?_, fun x hx => ?_⟩
+              · intro p hp
                 rcases List.mem_cons.mp hp with rfl | hp'
-                · exact hcur_ok
-                · exact htl_h p hp'
-              · rintro ⟨hrem0, hall⟩
-                exact ⟨hrem0, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
+                · exact Or.inr ⟨sel_val, hsub2 _ ((mapInsertList_mem_iff fv.sorted sel_id sel_val _).mpr (Or.inl rfl))⟩
+                · exact htl_cov p hp'
+              · rw [hiff x hx]
+                have hxm : x m = mval := hx (m, mval) (hsub2 _ (hfv_sub1 _ hm_mem))
+                have hxs : x sel_id = sel_val := hx (sel_id, sel_val)
+                  (hsub2 _ ((mapInsertList_mem_iff fv.sorted sel_id sel_val _).mpr (Or.inl rfl)))
+                have hcur_ok : x sel_id = evalDep (.NonzeroIndicator m) x := by
+                  simp [evalDep, hxm, hxs, sel_val]
+                constructor
+                · rintro ⟨hrem0, htl_h⟩
+                  refine ⟨hrem0, fun p hp => ?_⟩
+                  rcases List.mem_cons.mp hp with rfl | hp'
+                  · exact hcur_ok
+                  · exact htl_h p hp'
+                · rintro ⟨hrem0, hall⟩
+                  exact ⟨hrem0, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
 
 private def PropFixedPointSpec (inst : instance.Instance ℚ)
     (res : core.result.Result (instance.PropagationState ℚ) (promotion.ReifyBatchError ℚ)) : Prop :=
@@ -2162,7 +2190,10 @@ def ApplyDerivedFixesSpec (inst : instance.Instance ℚ)
   | .Ok inst_after =>
     inst_after.sense = inst.sense ∧
     (∀ x, FullFeasible inst_after x ↔ FullFeasible inst x) ∧
-    (∀ x, FullFeasible inst x → ObjectiveValue inst_after x = ObjectiveValue inst x)
+    (∀ x, FullFeasible inst x → ObjectiveValue inst_after x = ObjectiveValue inst x) ∧
+    (∀ p ∈ inst_after.dependencies.entries, p ∈ inst.dependencies.entries) ∧
+    (∀ p ∈ inst.dependencies.entries,
+      p ∈ inst_after.dependencies.entries ∨ ∃ c, (p.1, c) ∈ inst_after.fixed_values.entries)
 
 theorem apply_derived_fixes_spec (inst : instance.Instance ℚ)
     (fixes : collections.OrderedMap id.VariableID ℚ) (guarded : Bool)
@@ -2230,7 +2261,7 @@ theorem apply_derived_fixes_spec (inst : instance.Instance ℚ)
           | Operational _ => trivial
         | Ok norm_pair =>
           rcases norm_pair with ⟨deps', fv'⟩
-          rcases hnorm with ⟨hfv1_sub, hfv'_sound, hdeps_iff⟩
+          rcases hnorm with ⟨hfv1_sub, hfv'_sound, hdeps'_sub, _, hdeps_cov, hdeps_iff⟩
           simp only [bind_ok, uncurry_apply_pair] at hok
           rcases linear_partial_evaluate_spec inst.objective fv' with ⟨obj', hobj'_eq, _, hobj'_eval⟩
           rw [hobj'_eq, bind_ok] at hok
@@ -2250,7 +2281,8 @@ theorem apply_derived_fixes_spec (inst : instance.Instance ℚ)
               simp only [bind_ok] at hrcons
               have hcons_iff := partial_evaluate_constraints_loop_spec fv' st'.constraints.entries
                 st'.constraints.sorted ⟨[], List.Pairwise.nil⟩ (fun _ h => by cases h) hrcons
-              refine ⟨rfl, fun x => ?_, fun x hf => hobj'_eval x (fun p hp => hfv'_sound p hp x hf)⟩
+              refine ⟨rfl, fun x => ?_, fun x hf => hobj'_eval x (fun p hp => hfv'_sound p hp x hf),
+                fun p hp => (hdeps'_sub p hp).resolve_left (by simp), hdeps_cov⟩
               constructor
               · intro hfa
                 have hx_fv' : ∀ p ∈ fv'.entries, x p.1 = p.2 := hfa.2.1
@@ -2564,7 +2596,7 @@ private theorem reify_and_promote_one_hot_internal
         | Operational _ => trivial
         | Infeasible _ => exact fun x hf => happly x ((hmid_feas x).mpr hf)
       | Ok inst_after =>
-        rcases happly with ⟨hsense, hafter_feas, hafter_obj⟩
+        rcases happly with ⟨hsense, hafter_feas, hafter_obj, _, _⟩
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at hok
         rcases bind_eq_ok hok with ⟨report, hrep, hok⟩
         have hr := ok_eq_ok_iff.mp hok; subst hr

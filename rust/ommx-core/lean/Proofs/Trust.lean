@@ -1,5 +1,6 @@
 import Lean
 import Spec.Theorems
+import Proofs.Transform
 
 /-!
 # Elaboration-Time Trust Audit for `OmmxCoreProof`
@@ -77,7 +78,12 @@ private def expectedSpecTheorems : List Name :=
     `OmmxCore.Spec.convert_indicator_sound,
     `OmmxCore.Spec.plan_reify_one_hot_view_sound,
     `OmmxCore.Spec.reify_promote_one_hot_observable_sound,
-    `OmmxCore.Spec.reify_promote_one_hot_infeasible_honest ]
+    `OmmxCore.Spec.reify_promote_one_hot_transform_sound,
+    `OmmxCore.Spec.reify_promote_one_hot_infeasible_honest,
+    `OmmxCore.Spec.plan_reify_sos1_view_sound,
+    `OmmxCore.Spec.reify_promote_sos1_observable_sound,
+    `OmmxCore.Spec.reify_promote_sos1_transform_sound,
+    `OmmxCore.Spec.reify_promote_sos1_infeasible_honest ]
 
 private def auditSpecTheoremAxioms (env : Environment) : CommandElabM Unit := do
   let some thmsIdx := env.getModuleIdx? `Spec.Theorems
@@ -101,6 +107,14 @@ private def auditSpecTheoremAxioms (env : Environment) : CommandElabM Unit := do
       return count)
   if auditedCount < expectedSpecTheorems.length then
     throwError "Trust audit failed: audited only {auditedCount} theorems in `Spec.Theorems` (expected ≥ {expectedSpecTheorems.length})"
+  -- Also audit the `OMMXProof.Instance.Transform` bridge theorem in `Proofs.Transform`.
+  let bridgeDecl := `OmmxCore.Proofs.coreTransform_to_ommxProof_transform
+  unless env.contains bridgeDecl do
+    throwError "Trust audit failed: bridge theorem `{bridgeDecl}` missing"
+  let bridgeAxioms ← Lean.collectAxioms bridgeDecl
+  let badBridge := bridgeAxioms.toList.filter (fun ax => !allowedAxioms.contains ax)
+  unless badBridge.isEmpty do
+    throwError "Trust audit failed: bridge theorem `{bridgeDecl}` depends on disallowed axioms: {badBridge}"
 
 elab "#audit_ommx_core_trust" : command => do
   let env ← getEnv

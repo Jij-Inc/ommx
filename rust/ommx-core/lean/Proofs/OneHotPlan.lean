@@ -1790,7 +1790,7 @@ private theorem fold_native_one_hot_plan_loop_spec (inst : instance.Instance ℚ
         · rw [h1']; exact Or.inr ⟨(rid, .Ok pl), List.mem_cons_self, rfl⟩
       · exact Or.inr ⟨p, List.mem_cons_of_mem _ hp, heq⟩
 
-private def MergeResultSpec (inst : instance.Instance ℚ)
+def MergeResultSpec (inst : instance.Instance ℚ)
     (res : core.result.Result (collections.OrderedMap id.VariableID ℚ)
       (promotion.BatchInfeasibility ℚ)) : Prop :=
   match res with
@@ -1882,11 +1882,10 @@ private theorem merge_one_local_map_loop_spec {V : Type}
           have h2 := hvid_eq x hf
           exact heq (h1.symm.trans h2)
 
-private theorem merge_derived_fixes_loop_spec {V : Type}
+theorem merge_derived_fixes_loop_spec {V ID E : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
     (hvc : ViewConsistent pvInst view inst)
-    (outs : collections.OrderedMap id.ConstraintID
-      (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError ℚ)))
+    (outs : collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion ID E))
     (derived : alloc.vec.Vec (id.ConstraintID × collections.OrderedMap id.VariableID ℚ))
     (hder : ∀ d ∈ derived.val, ∀ p ∈ d.2.entries,
       (∃ dv, (p.1, dv) ∈ inst.decision_variables.entries) ∧
