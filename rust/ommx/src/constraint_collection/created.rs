@@ -410,36 +410,6 @@ impl<T: ConstraintType> ConstraintCollection<T> {
         Ok(())
     }
 
-    /// Insert an inactive constraint along with its metadata and context.
-    ///
-    /// `id` must not already be present in either the active or inactive map.
-    /// Crate-internal: root operations use this when a newly promoted special
-    /// constraint is immediately consumed by fixed-value unit propagation,
-    /// preserving the same inactive lineage as promoting before `partial_evaluate`.
-    pub(crate) fn insert_inactive_with_context(
-        &mut self,
-        id: T::ID,
-        constraint: T::Created,
-        metadata: InactiveConstraintMetadata,
-        context: ConstraintContext,
-    ) -> crate::Result<()> {
-        if self.active.contains_key(&id) {
-            crate::bail!(
-                { ?id },
-                "Constraint ID {id:?} already exists in the active constraint collection",
-            );
-        }
-        if self.inactive.contains_key(&id) {
-            crate::bail!(
-                { ?id },
-                "Constraint ID {id:?} already exists in the inactive constraint collection",
-            );
-        }
-        self.inactive.insert(id, (constraint, metadata));
-        self.context.insert(id, context);
-        Ok(())
-    }
-
     fn maximum_owned_id(&self) -> Option<u64> {
         let max_active = self.active.keys().last().copied().map(Into::into);
         let max_inactive = self.inactive.keys().last().copied().map(Into::into);

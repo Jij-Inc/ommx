@@ -15052,10 +15052,10 @@ class Sos1BigMSelectorClaim:
     r"""
     Unchecked selector-role claim for one member of an SOS1 Big-M formulation.
 
-    Construct claims with {meth}`reused`, {meth}`fresh`, or
-    {meth}`fresh_if_isolated`. The claim contains stable IDs only;
-    {meth}`~ommx.Instance.promote_sos1_big_m` validates the current variable
-    domains and regular-constraint rows before mutating the instance.
+    Construct claims with {meth}`reused` or {meth}`fresh`. The claim contains
+    stable IDs only; {meth}`~ommx.Instance.promote_sos1_big_m` validates the
+    current variable domains and regular-constraint rows before mutating the
+    instance.
     """
     @property
     def is_reused(self) -> builtins.bool:
@@ -15063,14 +15063,9 @@ class Sos1BigMSelectorClaim:
         Whether this claim reuses the member itself as its selector.
         """
     @property
-    def is_fresh_if_isolated(self) -> builtins.bool:
-        r"""
-        Whether this claim resolves conditionally on selector isolation.
-        """
-    @property
     def selector(self) -> typing.Optional[builtins.int]:
         r"""
-        Claimed selector ID, or ``None`` for a reused selector.
+        Claimed fresh selector ID, or ``None`` for a reused selector.
         """
     @property
     def upper_link(self) -> typing.Optional[ConstraintID]:
@@ -15101,21 +15096,6 @@ class Sos1BigMSelectorClaim:
         A link may be omitted only when the current member domain makes that
         side redundant. Supplied links are always validated by the Rust
         {class}`Instance` owner.
-        """
-    @staticmethod
-    def fresh_if_isolated(
-        selector: builtins.int,
-        *,
-        upper_link: typing.Optional[ConstraintID | builtins.int] = None,
-        lower_link: typing.Optional[ConstraintID | builtins.int] = None,
-    ) -> Sos1BigMSelectorClaim:
-        r"""
-        Claim a separate private Binary selector when isolated, otherwise reuse it.
-
-        Resolves to {meth}`fresh` when ``selector`` appears only in this
-        formulation's claimed rows and is neither fixed nor dependent;
-        otherwise resolves to {meth}`reused` of ``selector`` and keeps its link
-        rows active.
         """
 
 @typing.final

@@ -423,36 +423,3 @@ def test_strict_rejection_preserves_python_attribute_errors(
 
     assert exc_info.value is failure
     assert instance.to_v2_bytes() == before
-
-
-def test_fresh_if_isolated_resolves_isolated_and_non_isolated_selectors() -> None:
-    m1 = DecisionVariable.integer(1, lower=0, upper=10)
-    m2 = DecisionVariable.integer(2, lower=0, upper=10)
-    s1 = DecisionVariable.binary(11)
-    s2 = DecisionVariable.binary(12)
-    instance = Instance.from_components(
-        sense=Sense.Minimize,
-        objective=s2,
-        decision_variables=[m1, m2, s1, s2],
-        active_constraints={
-            100: s1 + s2 - 1 <= 0,
-            101: m1 - 4 * s1 <= 0,
-            102: m2 - 5 * s2 <= 0,
-        },
-    )
-    claim1 = Sos1BigMSelectorClaim.fresh_if_isolated(11, upper_link=101)
-    claim2 = Sos1BigMSelectorClaim.fresh_if_isolated(12, upper_link=102)
-    assert not claim1.is_reused
-    assert claim1.is_fresh_if_isolated
-    assert claim1.selector == 11
-    assert claim1.upper_link == ConstraintID(101)
-    assert claim1.lower_link is None
-    assert claim1 != Sos1BigMSelectorClaim.fresh(11, upper_link=101)
-
-    request = Sos1BigMPromotionRequest({100: {1: claim1, 2: claim2}})
-    report = instance.promote_sos1_big_m(request, mode="strict")
-    sos1_id = report.promoted[ConstraintID(100)]
-    assert set(instance.active_constraints[sos1_id].variables) == {1, 12}
-    assert set(instance.active_constraints) == {ConstraintID(102), sos1_id}
-    assert instance.get_decision_variable_by_id(1).bound == Bound(0, 4)
-    assert instance.get_decision_variable_by_id(2).bound == Bound(0, 10)

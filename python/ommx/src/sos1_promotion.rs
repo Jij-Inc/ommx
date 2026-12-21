@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 /// Unchecked selector-role claim for one member of an SOS1 Big-M formulation.
 ///
-/// Construct claims with {meth}`reused`, {meth}`fresh`, or
-/// {meth}`fresh_if_isolated`. The claim contains stable IDs only;
-/// {meth}`~ommx.Instance.promote_sos1_big_m` validates the current variable
-/// domains and regular-constraint rows before mutating the instance.
+/// Construct claims with {meth}`reused` or {meth}`fresh`. The claim contains
+/// stable IDs only; {meth}`~ommx.Instance.promote_sos1_big_m` validates the
+/// current variable domains and regular-constraint rows before mutating the
+/// instance.
 #[pyo3_stub_gen::derive::gen_stub_pyclass]
 #[pyclass(from_py_object, eq, frozen)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,52 +48,18 @@ impl Sos1BigMSelectorClaim {
         }
     }
 
-    /// Claim a separate private Binary selector when isolated, otherwise reuse it.
-    ///
-    /// Resolves to {meth}`fresh` when ``selector`` appears only in this
-    /// formulation's claimed rows and is neither fixed nor dependent;
-    /// otherwise resolves to {meth}`reused` of ``selector`` and keeps its link
-    /// rows active.
-    #[staticmethod]
-    #[pyo3(signature = (selector, *, upper_link=None, lower_link=None))]
-    pub(crate) fn fresh_if_isolated(
-        selector: u64,
-        upper_link: Option<ConstraintIDInput>,
-        lower_link: Option<ConstraintIDInput>,
-    ) -> Self {
-        Self {
-            inner: ommx::Sos1BigMSelectorClaim::FreshIfIsolated {
-                selector: selector.into(),
-                upper_link: upper_link.map(Into::into),
-                lower_link: lower_link.map(Into::into),
-            },
-        }
-    }
-
     /// Whether this claim reuses the member itself as its selector.
     #[getter]
     pub fn is_reused(&self) -> bool {
         matches!(self.inner, ommx::Sos1BigMSelectorClaim::Reused)
     }
 
-    /// Whether this claim resolves conditionally on selector isolation.
-    #[getter]
-    pub fn is_fresh_if_isolated(&self) -> bool {
-        matches!(
-            self.inner,
-            ommx::Sos1BigMSelectorClaim::FreshIfIsolated { .. }
-        )
-    }
-
-    /// Claimed selector ID, or ``None`` for a reused selector.
+    /// Claimed fresh selector ID, or ``None`` for a reused selector.
     #[getter]
     pub fn selector(&self) -> Option<u64> {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
-            ommx::Sos1BigMSelectorClaim::Fresh { selector, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { selector, .. } => {
-                Some(selector.into_inner())
-            }
+            ommx::Sos1BigMSelectorClaim::Fresh { selector, .. } => Some(selector.into_inner()),
         }
     }
 
@@ -102,10 +68,7 @@ impl Sos1BigMSelectorClaim {
     pub fn upper_link(&self) -> Option<crate::ConstraintID> {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
-            ommx::Sos1BigMSelectorClaim::Fresh { upper_link, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { upper_link, .. } => {
-                upper_link.map(Into::into)
-            }
+            ommx::Sos1BigMSelectorClaim::Fresh { upper_link, .. } => upper_link.map(Into::into),
         }
     }
 
@@ -114,10 +77,7 @@ impl Sos1BigMSelectorClaim {
     pub fn lower_link(&self) -> Option<crate::ConstraintID> {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
-            ommx::Sos1BigMSelectorClaim::Fresh { lower_link, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { lower_link, .. } => {
-                lower_link.map(Into::into)
-            }
+            ommx::Sos1BigMSelectorClaim::Fresh { lower_link, .. } => lower_link.map(Into::into),
         }
     }
 }

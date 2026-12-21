@@ -39848,7 +39848,7 @@
         {
           "kind": "Class",
           "name": "Sos1BigMSelectorClaim",
-          "doc": "Unchecked selector-role claim for one member of an SOS1 Big-M formulation.\n\nConstruct claims with {meth}`reused`, {meth}`fresh`, or\n{meth}`fresh_if_isolated`. The claim contains stable IDs only;\n{meth}`~ommx.Instance.promote_sos1_big_m` validates the current variable\ndomains and regular-constraint rows before mutating the instance.",
+          "doc": "Unchecked selector-role claim for one member of an SOS1 Big-M formulation.\n\nConstruct claims with {meth}`reused` or {meth}`fresh`. The claim contains\nstable IDs only; {meth}`~ommx.Instance.promote_sos1_big_m` validates the\ncurrent variable domains and regular-constraint rows before mutating the\ninstance.",
           "bases": [],
           "methods": [
             {
@@ -39972,100 +39972,6 @@
               "deprecated": null
             },
             {
-              "name": "fresh_if_isolated",
-              "doc": "Claim a separate private Binary selector when isolated, otherwise reuse it.\n\nResolves to {meth}`fresh` when ``selector`` appears only in this\nformulation's claimed rows and is neither fixed nor dependent;\notherwise resolves to {meth}`reused` of ``selector`` and keeps its link\nrows active.",
-              "signatures": [
-                {
-                  "parameters": [
-                    {
-                      "name": "selector",
-                      "type_": {
-                        "display": "int",
-                        "link_target": null,
-                        "children": []
-                      },
-                      "default": null
-                    },
-                    {
-                      "name": "upper_link",
-                      "type_": {
-                        "display": "Optional[_ommx_rust.ConstraintID | int]",
-                        "link_target": null,
-                        "children": [
-                          {
-                            "display": "_ommx_rust.ConstraintID | int",
-                            "link_target": null,
-                            "children": [
-                              {
-                                "display": "ConstraintID",
-                                "link_target": {
-                                  "fqn": "ommx.ConstraintID",
-                                  "doc_module": "ommx",
-                                  "kind": "Class",
-                                  "attribute": null
-                                },
-                                "children": []
-                              },
-                              {
-                                "display": "int",
-                                "link_target": null,
-                                "children": []
-                              }
-                            ]
-                          }
-                        ]
-                      },
-                      "default": {
-                        "kind": "Simple",
-                        "value": "None"
-                      }
-                    },
-                    {
-                      "name": "lower_link",
-                      "type_": {
-                        "display": "Optional[_ommx_rust.ConstraintID | int]",
-                        "link_target": null,
-                        "children": [
-                          {
-                            "display": "_ommx_rust.ConstraintID | int",
-                            "link_target": null,
-                            "children": [
-                              {
-                                "display": "ConstraintID",
-                                "link_target": {
-                                  "fqn": "ommx.ConstraintID",
-                                  "doc_module": "ommx",
-                                  "kind": "Class",
-                                  "attribute": null
-                                },
-                                "children": []
-                              },
-                              {
-                                "display": "int",
-                                "link_target": null,
-                                "children": []
-                              }
-                            ]
-                          }
-                        ]
-                      },
-                      "default": {
-                        "kind": "Simple",
-                        "value": "None"
-                      }
-                    }
-                  ],
-                  "return_type": {
-                    "display": "Sos1BigMSelectorClaim",
-                    "link_target": null,
-                    "children": []
-                  }
-                }
-              ],
-              "is_async": false,
-              "deprecated": null
-            },
-            {
               "name": "reused",
               "doc": "Claim that the promoted member is itself a Binary selector.",
               "signatures": [
@@ -40083,17 +39989,6 @@
             }
           ],
           "attributes": [
-            {
-              "name": "is_fresh_if_isolated",
-              "doc": "Whether this claim resolves conditionally on selector isolation.",
-              "type_": {
-                "display": "bool",
-                "link_target": null,
-                "children": []
-              },
-              "is_property": true,
-              "is_readonly": true
-            },
             {
               "name": "is_reused",
               "doc": "Whether this claim reuses the member itself as its selector.",
@@ -40129,7 +40024,7 @@
             },
             {
               "name": "selector",
-              "doc": "Claimed selector ID, or ``None`` for a reused selector.",
+              "doc": "Claimed fresh selector ID, or ``None`` for a reused selector.",
               "type_": {
                 "display": "Optional[int]",
                 "link_target": null,

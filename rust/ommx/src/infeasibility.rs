@@ -54,7 +54,7 @@ use crate::{Bound, ConstraintID};
 ///     }
 /// }
 /// ```
-#[derive(Debug, Clone, PartialEq, Error)]
+#[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum InfeasibleDetected {
     /// A constraint's function bound establishes that its inequality is infeasible.
@@ -63,30 +63,6 @@ pub enum InfeasibleDetected {
         "The bound of `f(x)` in inequality constraint({id:?}) `f(x) <= 0` is positive: {bound:?}"
     )]
     InequalityConstraintBound { id: ConstraintID, bound: Bound },
-
-    /// A validated one-hot equality has no feasible binary assignment under the
-    /// current fixed decision-variable values and member bounds.
-    #[non_exhaustive]
-    #[error(
-        "Reified one-hot constraint from regular constraint {constraint_id:?} is infeasible under fixed decision-variable values"
-    )]
-    OneHotFixedValues { constraint_id: ConstraintID },
-
-    /// A validated SOS1 formulation has no feasible assignment under the
-    /// current fixed decision-variable values, bounds, and tolerance.
-    #[non_exhaustive]
-    #[error(
-        "Reified SOS1 formulation with cardinality constraint {cardinality_constraint_id:?} is infeasible under fixed decision-variable values"
-    )]
-    Sos1FixedValues {
-        cardinality_constraint_id: ConstraintID,
-    },
-
-    /// Unit propagation of variable fixings derived during constraint promotion
-    /// hit a variable-domain or cross-constraint contradiction.
-    #[non_exhaustive]
-    #[error("Unit propagation after constraint promotion detected infeasibility: {reason}")]
-    PromotionPropagation { reason: String },
 }
 
 impl InfeasibleDetected {
@@ -97,25 +73,6 @@ impl InfeasibleDetected {
     /// a certificate against an Instance.
     pub fn inequality_constraint_bound(id: ConstraintID, bound: Bound) -> Self {
         Self::InequalityConstraintBound { id, bound }
-    }
-
-    /// Report a validated one-hot source equality proven infeasible by fixed values.
-    pub fn one_hot_fixed_values(constraint_id: ConstraintID) -> Self {
-        Self::OneHotFixedValues { constraint_id }
-    }
-
-    /// Report a validated SOS1 formulation proven infeasible by fixed values.
-    pub fn sos1_fixed_values(cardinality_constraint_id: ConstraintID) -> Self {
-        Self::Sos1FixedValues {
-            cardinality_constraint_id,
-        }
-    }
-
-    /// Report infeasibility detected while propagating promotion-derived fixings.
-    pub fn promotion_propagation(reason: impl Into<String>) -> Self {
-        Self::PromotionPropagation {
-            reason: reason.into(),
-        }
     }
 }
 
