@@ -2,8 +2,8 @@
 
 use crate::{
     Coefficient, Constraint, ConstraintID, DecisionVariable, Equality, IdKey, IndicatorConstraint,
-    IndicatorConstraintID, IndicatorTriggerValue, Kind, Linear, LinearError, Scalar, Sense,
-    SortedVecMap, VariableID,
+    IndicatorConstraintID, IndicatorTriggerValue, Kind, Linear, LinearError, OrderedMap, Scalar,
+    Sense, VariableID,
 };
 
 /// Error returned when constructing an [`Instance`] that violates host invariants.
@@ -135,9 +135,9 @@ type PlannedIndicator<N> = (IndicatorConstraintID, Vec<Constraint<N>>);
 pub struct Instance<N> {
     sense: Sense,
     objective: Linear<N>,
-    decision_variables: SortedVecMap<VariableID, DecisionVariable<N>>,
-    constraints: SortedVecMap<ConstraintID, Constraint<N>>,
-    indicator_constraints: SortedVecMap<IndicatorConstraintID, IndicatorConstraint<N>>,
+    decision_variables: OrderedMap<VariableID, DecisionVariable<N>>,
+    constraints: OrderedMap<ConstraintID, Constraint<N>>,
+    indicator_constraints: OrderedMap<IndicatorConstraintID, IndicatorConstraint<N>>,
     next_constraint_id: Option<u64>,
 }
 
@@ -156,63 +156,54 @@ impl<N: Clone> Clone for Instance<N> {
 
 fn check_linear_variables<N: Scalar>(
     expr: &Linear<N>,
-    variables: &SortedVecMap<VariableID, DecisionVariable<N>>,
+    variables: &OrderedMap<VariableID, DecisionVariable<N>>,
 ) -> Result<(), InstanceError> {
-    let terms = expr.terms().as_slice();
-    let mut i: usize = 0;
-    while i < terms.len() {
-        let (var_id, _) = &terms[i];
-        if !variables.contains_key(*var_id) {
-            return Err(InstanceError::MissingVariable(*var_id));
+    let mut it = expr.terms().iter();
+    while let Some((var_id, _)) = it.next() {
+        if !variables.contains_key(var_id) {
+            return Err(InstanceError::MissingVariable(var_id));
         }
-        i += 1;
     }
     Ok(())
 }
 
 fn check_constraints_variables<N: Scalar>(
-    constraints: &SortedVecMap<ConstraintID, Constraint<N>>,
-    variables: &SortedVecMap<VariableID, DecisionVariable<N>>,
+    constraints: &OrderedMap<ConstraintID, Constraint<N>>,
+    variables: &OrderedMap<VariableID, DecisionVariable<N>>,
 ) -> Result<(), InstanceError> {
-    let c_slice = constraints.as_slice();
-    let mut i: usize = 0;
-    while i < c_slice.len() {
-        check_linear_variables(c_slice[i].1.function(), variables)?;
-        i += 1;
+    let mut it = constraints.iter();
+    while let Some((_, c)) = it.next() {
+        check_linear_variables(c.function(), variables)?;
     }
     Ok(())
 }
 
 fn check_indicators_variables<N: Scalar>(
-    indicators: &SortedVecMap<IndicatorConstraintID, IndicatorConstraint<N>>,
-    variables: &SortedVecMap<VariableID, DecisionVariable<N>>,
+    indicators: &OrderedMap<IndicatorConstraintID, IndicatorConstraint<N>>,
+    variables: &OrderedMap<VariableID, DecisionVariable<N>>,
 ) -> Result<(), InstanceError> {
-    let ic_slice = indicators.as_slice();
-    let mut j: usize = 0;
-    while j < ic_slice.len() {
-        let (ic_id, ic) = &ic_slice[j];
+    let mut it = indicators.iter();
+    while let Some((ic_id, ic)) = it.next() {
         let ind_var = ic.indicator_variable();
         match variables.get(ind_var) {
             Some(dv) => {
                 if dv.kind() != Kind::Binary {
-                    return Err(InstanceError::IndicatorVariableNotBinary(*ic_id, ind_var));
+                    return Err(InstanceError::IndicatorVariableNotBinary(ic_id, ind_var));
                 }
             }
             None => return Err(InstanceError::MissingVariable(ind_var)),
         }
         check_linear_variables(ic.function(), variables)?;
-        j += 1;
     }
     Ok(())
 }
 
 fn check_indicator_body_kinds<N: Scalar>(
-    terms: &[(VariableID, Coefficient<N>)],
-    variables: &SortedVecMap<VariableID, DecisionVariable<N>>,
+    terms: &OrderedMap<VariableID, Coefficient<N>>,
+    variables: &OrderedMap<VariableID, DecisionVariable<N>>,
 ) -> Result<(), IndicatorConversionError> {
-    let mut i: usize = 0;
-    while i < terms.len() {
-        let var_id = terms[i].0;
+    let mut it = terms.iter();
+    while let Some((var_id, _)) = it.next() {
         let dv = match variables.get(var_id) {
             Some(v) => v,
             None => return Err(IndicatorConversionError::MissingVariable(var_id)),
@@ -223,29 +214,19 @@ fn check_indicator_body_kinds<N: Scalar>(
                 var_id, kind,
             ));
         }
-        i += 1;
     }
     Ok(())
 }
 
 fn check_disjoint_constraint_ids<N>(
-    constraints: &SortedVecMap<ConstraintID, Constraint<N>>,
-    indicators: &SortedVecMap<IndicatorConstraintID, IndicatorConstraint<N>>,
+    constraints: &OrderedMap<ConstraintID, Constraint<N>>,
+    indicators: &OrderedMap<IndicatorConstraintID, IndicatorConstraint<N>>,
 ) -> Result<(), InstanceError> {
-    let c_slice = constraints.as_slice();
-    let ic_slice = indicators.as_slice();
-    let mut i: usize = 0;
-    let mut j: usize = 0;
-    while i < c_slice.len() && j < ic_slice.len() {
-        let cid = c_slice[i].0.raw_id();
-        let iid = ic_slice[j].0.raw_id();
-        if cid == iid {
-            return Err(InstanceError::DuplicateConstraintID(cid));
-        }
-        if cid < iid {
-            i += 1;
-        } else {
-            j += 1;
+    let mut it = indicators.iter();
+    while let Some((ic_id, _)) = it.next() {
+        let raw = ic_id.raw_id();
+        if constraints.contains_key(ConstraintID::new(raw)) {
+            return Err(InstanceError::DuplicateConstraintID(raw));
         }
     }
     Ok(())
@@ -295,9 +276,9 @@ impl<N: Scalar> Instance<N> {
     pub fn new(
         sense: Sense,
         objective: Linear<N>,
-        decision_variables: SortedVecMap<VariableID, DecisionVariable<N>>,
-        constraints: SortedVecMap<ConstraintID, Constraint<N>>,
-        indicator_constraints: SortedVecMap<IndicatorConstraintID, IndicatorConstraint<N>>,
+        decision_variables: OrderedMap<VariableID, DecisionVariable<N>>,
+        constraints: OrderedMap<ConstraintID, Constraint<N>>,
+        indicator_constraints: OrderedMap<IndicatorConstraintID, IndicatorConstraint<N>>,
     ) -> Result<Self, InstanceError> {
         Self::with_reserved_constraint_id(
             sense,
@@ -315,9 +296,9 @@ impl<N: Scalar> Instance<N> {
     pub fn with_reserved_constraint_id(
         sense: Sense,
         objective: Linear<N>,
-        decision_variables: SortedVecMap<VariableID, DecisionVariable<N>>,
-        constraints: SortedVecMap<ConstraintID, Constraint<N>>,
-        indicator_constraints: SortedVecMap<IndicatorConstraintID, IndicatorConstraint<N>>,
+        decision_variables: OrderedMap<VariableID, DecisionVariable<N>>,
+        constraints: OrderedMap<ConstraintID, Constraint<N>>,
+        indicator_constraints: OrderedMap<IndicatorConstraintID, IndicatorConstraint<N>>,
         reserved_max_id: Option<u64>,
     ) -> Result<Self, InstanceError> {
         check_linear_variables(&objective, &decision_variables)?;
@@ -362,19 +343,19 @@ impl<N: Scalar> Instance<N> {
     }
 
     /// Borrow the map of decision variables.
-    pub fn decision_variables(&self) -> &SortedVecMap<VariableID, DecisionVariable<N>> {
+    pub fn decision_variables(&self) -> &OrderedMap<VariableID, DecisionVariable<N>> {
         &self.decision_variables
     }
 
     /// Borrow the map of active regular constraints.
-    pub fn constraints(&self) -> &SortedVecMap<ConstraintID, Constraint<N>> {
+    pub fn constraints(&self) -> &OrderedMap<ConstraintID, Constraint<N>> {
         &self.constraints
     }
 
     /// Borrow the map of active indicator constraints.
     pub fn indicator_constraints(
         &self,
-    ) -> &SortedVecMap<IndicatorConstraintID, IndicatorConstraint<N>> {
+    ) -> &OrderedMap<IndicatorConstraintID, IndicatorConstraint<N>> {
         &self.indicator_constraints
     }
 
@@ -401,7 +382,7 @@ impl<N: Scalar> Instance<N> {
         // Reject split-domain semi-continuous / semi-integer variables: interval
         // evaluation over [l, u] omits {0} when 0 ∉ [l, u] and can under-bound
         // the Big-M constants.
-        check_indicator_body_kinds(ic.function().terms().as_slice(), &self.decision_variables)?;
+        check_indicator_body_kinds(ic.function().terms(), &self.decision_variables)?;
 
         let fbound = match ic.function().evaluate_bound(&self.decision_variables) {
             Ok(b) => b,
@@ -558,17 +539,14 @@ impl<N: Scalar> Instance<N> {
     }
 
     fn plan_all_indicators(&self) -> Result<Vec<PlannedIndicator<N>>, IndicatorConversionError> {
-        let ic_slice = self.indicator_constraints.as_slice();
-        let count = ic_slice.len();
-        let mut plans: Vec<PlannedIndicator<N>> = Vec::with_capacity(count);
+        let mut plans: Vec<PlannedIndicator<N>> =
+            Vec::with_capacity(self.indicator_constraints.len());
         let mut sim_next = self.next_constraint_id;
-        let mut i: usize = 0;
-        while i < count {
-            let ic_id = ic_slice[i].0;
+        let mut it = self.indicator_constraints.iter();
+        while let Some((ic_id, _)) = it.next() {
             let generated = self.plan_indicator_conversion(ic_id)?;
             sim_next = advance_next_id(sim_next, generated.len())?;
             plans.push((ic_id, generated));
-            i += 1;
         }
         Ok(plans)
     }
@@ -576,16 +554,15 @@ impl<N: Scalar> Instance<N> {
     fn apply_all_indicator_plans(
         &mut self,
         plans: Vec<PlannedIndicator<N>>,
-    ) -> Result<SortedVecMap<IndicatorConstraintID, LoweredIndicator<N>>, IndicatorConversionError>
+    ) -> Result<OrderedMap<IndicatorConstraintID, LoweredIndicator<N>>, IndicatorConversionError>
     {
-        let mut results: SortedVecMap<IndicatorConstraintID, LoweredIndicator<N>> =
-            SortedVecMap::new();
+        let mut results: OrderedMap<IndicatorConstraintID, LoweredIndicator<N>> = OrderedMap::new();
         let mut j: usize = 0;
         while j < plans.len() {
             let ic_id = plans[j].0;
             let generated = plans[j].1.clone();
             let applied = self.apply_indicator_plan(ic_id, generated)?;
-            results.try_push_ascending(ic_id, applied);
+            results.insert(ic_id, applied);
             j += 1;
         }
         Ok(results)
@@ -598,7 +575,7 @@ impl<N: Scalar> Instance<N> {
     /// capacity is insufficient, `self` is left completely unchanged.
     pub fn convert_all_indicators_to_constraints(
         &mut self,
-    ) -> Result<SortedVecMap<IndicatorConstraintID, LoweredIndicator<N>>, IndicatorConversionError>
+    ) -> Result<OrderedMap<IndicatorConstraintID, LoweredIndicator<N>>, IndicatorConversionError>
     {
         let plans = self.plan_all_indicators()?;
         self.apply_all_indicator_plans(plans)

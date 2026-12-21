@@ -1,294 +1,222 @@
-//! Strictly sorted `Vec`-backed maps and sets keyed by [`IdKey`].
+//! Ordered maps and sets keyed by [`IdKey`], backed by `std::collections::BTreeMap`
+//! and `std::collections::BTreeSet`.
 //!
-//! All operations are written with explicit `while` loops and `Vec::push` so
-//! Aeneas extracts them cleanly without requiring `BTreeMap`/`HashMap` models.
+//! This module is extracted as an opaque boundary (`--opaque=ommx_core::collections`)
+//! and given an explicit, axiom-free sorted-list model in `lean/Spec/BTreeModel.lean`
+//! (see `lean/TRUST.md`).
 
 use crate::IdKey;
+use core::marker::PhantomData;
+use std::collections::{btree_map, btree_set, BTreeMap, BTreeSet};
 
-/// An associative map keyed by [`IdKey`], backed by a strictly sorted `Vec`.
+/// An ordered associative map keyed by [`IdKey`], backed by `std::collections::BTreeMap`.
 ///
-/// # Invariants
-/// - `entries` is strictly ascending by `key.raw_id()`: for all `i < j < entries.len()`,
-///   `entries[i].0.raw_id() < entries[j].0.raw_id()`.
-/// - Consequently, all keys are unique and iteration order via [`Self::as_slice`]
-///   is canonical.
-///
-/// Enforced by [`SortedVecMap::new`], [`SortedVecMap::insert`], and
-/// [`SortedVecMap::remove`].
+/// Keys are stored by their `u64` raw representation so lookup, insertion, and
+/// removal run in `O(log n)` time with zero `Ord` trait-dictionary overhead in
+/// Aeneas extraction.
 #[derive(Clone)]
 #[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialEq, Eq))]
-pub struct SortedVecMap<K, V> {
-    entries: Vec<(K, V)>,
+pub struct OrderedMap<K, V> {
+    inner: BTreeMap<u64, V>,
+    _key: PhantomData<K>,
 }
 
-impl<K: IdKey, V> Default for SortedVecMap<K, V> {
+/// Streaming read-only iterator over an [`OrderedMap`] in strictly ascending key order.
+///
+/// Wraps `std::collections::btree_map::Iter<'a, u64, V>` for zero-allocation,
+/// zero-clone `O(n)` traversal.
+pub struct MapIter<'a, K, V> {
+    inner: btree_map::Iter<'a, u64, V>,
+    _key: PhantomData<K>,
+}
+
+impl<K: IdKey, V> Default for OrderedMap<K, V> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: IdKey, V> SortedVecMap<K, V> {
+impl<K: IdKey, V> OrderedMap<K, V> {
     /// Construct an empty map.
     pub fn new() -> Self {
         Self {
-            entries: Vec::new(),
+            inner: BTreeMap::new(),
+            _key: PhantomData,
         }
     }
 
     /// Number of entries in the map.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.inner.len()
     }
 
     /// Returns `true` iff the map contains no entries.
-    #[allow(clippy::len_zero)] // Aeneas Std models Vec::len directly (not Vec::is_empty).
     pub fn is_empty(&self) -> bool {
-        self.entries.len() == 0
+        self.inner.is_empty()
     }
 
-    /// Borrow all `(key, value)` pairs in strictly ascending key order.
-    pub fn as_slice(&self) -> &[(K, V)] {
-        &self.entries
-    }
-
-    /// Look up the value associated with `key`.
+    /// Look up the value associated with `key` in `O(log n)` time.
     pub fn get(&self, key: K) -> Option<&V> {
-        let target = key.raw_id();
-        let mut i: usize = 0;
-        while i < self.entries.len() {
-            let entry_key = self.entries[i].0.raw_id();
-            if entry_key == target {
-                return Some(&self.entries[i].1);
-            }
-            if entry_key > target {
-                return None;
-            }
-            i += 1;
-        }
-        None
+        self.inner.get(&key.raw_id())
+    }
+
+    /// Mutably borrow the value associated with `key` in `O(log n)` time.
+    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
+        self.inner.get_mut(&key.raw_id())
     }
 
     /// Returns `true` iff `key` is present in the map.
     pub fn contains_key(&self, key: K) -> bool {
-        self.get(key).is_some()
+        self.inner.contains_key(&key.raw_id())
     }
 
-    /// Return the greatest key in the map, or `None` if empty.
-    pub fn last_key(&self) -> Option<K> {
-        let len = self.entries.len();
-        if len == 0 {
-            None
-        } else {
-            Some(self.entries[len - 1].0)
-        }
-    }
-
-    /// Append `(key, value)` if the map is empty or `key` is strictly greater
-    /// than the current greatest key.
-    ///
-    /// Returns `true` if appended, or `false` (leaving the map unchanged) if
-    /// `key` is not strictly greater than [`Self::last_key`]. Preserves the
-    /// strict ascending invariant in `O(1)` time for merge/transform loops.
-    pub fn try_push_ascending(&mut self, key: K, value: V) -> bool {
-        let len = self.entries.len();
-        if len > 0 && self.entries[len - 1].0.raw_id() >= key.raw_id() {
-            return false;
-        }
-        self.entries.push((key, value));
-        true
-    }
-}
-
-impl<K: IdKey, V: Clone> SortedVecMap<K, V> {
-    /// Insert `(key, value)`, preserving strict ascending key order.
-    ///
-    /// If `key` was already present, replaces its value and returns the old
-    /// value; otherwise inserts the new entry and returns `None`.
+    /// Insert `(key, value)`, returning the previous value if `key` was present.
     pub fn insert(&mut self, key: K, value: V) -> Option<V> {
-        let target = key.raw_id();
-        let len = self.entries.len();
-        let mut next: Vec<(K, V)> = Vec::with_capacity(len + 1);
-        let mut i: usize = 0;
-        let mut inserted = false;
-        let mut replaced: Option<V> = None;
-
-        while i < len {
-            let (cur_k, cur_v) = &self.entries[i];
-            let cur_id = cur_k.raw_id();
-            if cur_id < target {
-                next.push((*cur_k, cur_v.clone()));
-            } else if cur_id == target {
-                replaced = Some(cur_v.clone());
-                next.push((key, value.clone()));
-                inserted = true;
-            } else {
-                if !inserted {
-                    next.push((key, value.clone()));
-                    inserted = true;
-                }
-                next.push((*cur_k, cur_v.clone()));
-            }
-            i += 1;
-        }
-
-        if !inserted {
-            next.push((key, value));
-        }
-
-        self.entries = next;
-        replaced
+        self.inner.insert(key.raw_id(), value)
     }
 
     /// Remove `key` from the map, returning its associated value if present.
     pub fn remove(&mut self, key: K) -> Option<V> {
-        let target = key.raw_id();
-        let len = self.entries.len();
-        let mut next: Vec<(K, V)> = Vec::with_capacity(len);
-        let mut i: usize = 0;
-        let mut removed: Option<V> = None;
+        self.inner.remove(&key.raw_id())
+    }
 
-        while i < len {
-            let (cur_k, cur_v) = &self.entries[i];
-            if cur_k.raw_id() == target {
-                removed = Some(cur_v.clone());
-            } else {
-                next.push((*cur_k, cur_v.clone()));
-            }
-            i += 1;
+    /// Return the greatest key in the map, or `None` if empty.
+    pub fn last_key(&self) -> Option<K> {
+        self.inner.last_key_value().map(|(&k, _)| K::from_raw(k))
+    }
+
+    /// Return all keys in strictly ascending order.
+    pub fn keys(&self) -> Vec<K> {
+        self.inner.keys().map(|&k| K::from_raw(k)).collect()
+    }
+
+    /// Create a zero-clone streaming iterator over `(key, &value)` pairs in
+    /// strictly ascending key order.
+    pub fn iter(&self) -> MapIter<'_, K, V> {
+        MapIter {
+            inner: self.inner.iter(),
+            _key: PhantomData,
         }
+    }
 
-        self.entries = next;
-        removed
+    /// Borrow the underlying raw `BTreeMap<u64, V>`.
+    pub fn as_raw_btreemap(&self) -> &BTreeMap<u64, V> {
+        &self.inner
+    }
+
+    /// Unwrap the underlying raw `BTreeMap<u64, V>`.
+    pub fn into_raw_btreemap(self) -> BTreeMap<u64, V> {
+        self.inner
+    }
+
+    /// Wrap an existing raw `BTreeMap<u64, V>` without copying.
+    pub fn from_raw_btreemap(inner: BTreeMap<u64, V>) -> Self {
+        Self {
+            inner,
+            _key: PhantomData,
+        }
     }
 }
 
-/// A set of [`IdKey`]s backed by a strictly sorted `Vec`.
-///
-/// # Invariants
-/// - `items` is strictly ascending by `key.raw_id()`: for all `i < j < items.len()`,
-///   `items[i].raw_id() < items[j].raw_id()`.
-/// - Consequently, all keys are unique and [`Self::as_slice`] is in canonical order.
-///
-/// Enforced by [`SortedVecSet::new`], [`SortedVecSet::insert`], and
-/// [`SortedVecSet::remove`].
-#[derive(Clone)]
-#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialEq, Eq))]
-pub struct SortedVecSet<K> {
-    items: Vec<K>,
+impl<'a, K: IdKey, V> MapIter<'a, K, V> {
+    /// Advance the iterator and return the next `(key, &value)` pair, or `None`.
+    #[allow(clippy::should_implement_trait)] // Inherent method extracted directly by Aeneas without Iterator trait machinery.
+    pub fn next(&mut self) -> Option<(K, &'a V)> {
+        self.inner.next().map(|(&k, v)| (K::from_raw(k), v))
+    }
 }
 
-impl<K: IdKey> Default for SortedVecSet<K> {
+/// An ordered set of [`IdKey`]s, backed by `std::collections::BTreeSet`.
+#[derive(Clone)]
+#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialEq, Eq))]
+pub struct OrderedSet<K> {
+    inner: BTreeSet<u64>,
+    _key: PhantomData<K>,
+}
+
+/// Streaming read-only iterator over an [`OrderedSet`] in strictly ascending key order.
+pub struct SetIter<'a, K> {
+    inner: btree_set::Iter<'a, u64>,
+    _key: PhantomData<K>,
+}
+
+impl<K: IdKey> Default for OrderedSet<K> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: IdKey> SortedVecSet<K> {
+impl<K: IdKey> OrderedSet<K> {
     /// Construct an empty set.
     pub fn new() -> Self {
-        Self { items: Vec::new() }
+        Self {
+            inner: BTreeSet::new(),
+            _key: PhantomData,
+        }
     }
 
     /// Number of elements in the set.
     pub fn len(&self) -> usize {
-        self.items.len()
+        self.inner.len()
     }
 
     /// Returns `true` iff the set contains no elements.
-    #[allow(clippy::len_zero)] // Aeneas Std models Vec::len directly (not Vec::is_empty).
     pub fn is_empty(&self) -> bool {
-        self.items.len() == 0
+        self.inner.is_empty()
     }
 
-    /// Borrow all keys in strictly ascending order.
-    pub fn as_slice(&self) -> &[K] {
-        &self.items
-    }
-
-    /// Returns `true` iff `key` is in the set.
+    /// Returns `true` iff `key` is present in the set.
     pub fn contains(&self, key: K) -> bool {
-        let target = key.raw_id();
-        let mut i: usize = 0;
-        while i < self.items.len() {
-            let cur_id = self.items[i].raw_id();
-            if cur_id == target {
-                return true;
-            }
-            if cur_id > target {
-                return false;
-            }
-            i += 1;
-        }
-        false
+        self.inner.contains(&key.raw_id())
+    }
+
+    /// Insert `key` into the set. Returns `true` if newly inserted.
+    pub fn insert(&mut self, key: K) -> bool {
+        self.inner.insert(key.raw_id())
+    }
+
+    /// Remove `key` from the set. Returns `true` if it was present.
+    pub fn remove(&mut self, key: K) -> bool {
+        self.inner.remove(&key.raw_id())
     }
 
     /// Return the greatest key in the set, or `None` if empty.
     pub fn last(&self) -> Option<K> {
-        let len = self.items.len();
-        if len == 0 {
-            None
-        } else {
-            Some(self.items[len - 1])
+        self.inner.last().map(|&k| K::from_raw(k))
+    }
+
+    /// Create a zero-allocation streaming iterator over keys in strictly
+    /// ascending order.
+    pub fn iter(&self) -> SetIter<'_, K> {
+        SetIter {
+            inner: self.inner.iter(),
+            _key: PhantomData,
         }
     }
 
-    /// Insert `key`, preserving strict ascending order.
-    ///
-    /// Returns `true` if `key` was newly inserted, or `false` if already present.
-    pub fn insert(&mut self, key: K) -> bool {
-        let target = key.raw_id();
-        let len = self.items.len();
-        let mut next: Vec<K> = Vec::with_capacity(len + 1);
-        let mut i: usize = 0;
-        let mut inserted = false;
-        let mut existed = false;
-
-        while i < len {
-            let cur = self.items[i];
-            let cur_id = cur.raw_id();
-            if cur_id < target {
-                next.push(cur);
-            } else if cur_id == target {
-                next.push(cur);
-                inserted = true;
-                existed = true;
-            } else {
-                if !inserted {
-                    next.push(key);
-                    inserted = true;
-                }
-                next.push(cur);
-            }
-            i += 1;
-        }
-
-        if !inserted {
-            next.push(key);
-        }
-
-        self.items = next;
-        !existed
+    /// Borrow the underlying raw `BTreeSet<u64>`.
+    pub fn as_raw_btreeset(&self) -> &BTreeSet<u64> {
+        &self.inner
     }
 
-    /// Remove `key` from the set. Returns `true` iff `key` was present.
-    pub fn remove(&mut self, key: K) -> bool {
-        let target = key.raw_id();
-        let len = self.items.len();
-        let mut next: Vec<K> = Vec::with_capacity(len);
-        let mut i: usize = 0;
-        let mut removed = false;
+    /// Unwrap the underlying raw `BTreeSet<u64>`.
+    pub fn into_raw_btreeset(self) -> BTreeSet<u64> {
+        self.inner
+    }
 
-        while i < len {
-            let cur = self.items[i];
-            if cur.raw_id() == target {
-                removed = true;
-            } else {
-                next.push(cur);
-            }
-            i += 1;
+    /// Wrap an existing raw `BTreeSet<u64>` without copying.
+    pub fn from_raw_btreeset(inner: BTreeSet<u64>) -> Self {
+        Self {
+            inner,
+            _key: PhantomData,
         }
+    }
+}
 
-        self.items = next;
-        removed
+impl<'a, K: IdKey> SetIter<'a, K> {
+    /// Advance the iterator and return the next key, or `None`.
+    #[allow(clippy::should_implement_trait)] // Inherent method extracted directly by Aeneas without Iterator trait machinery.
+    pub fn next(&mut self) -> Option<K> {
+        self.inner.next().map(|&k| K::from_raw(k))
     }
 }

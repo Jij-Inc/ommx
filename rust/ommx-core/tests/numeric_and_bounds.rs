@@ -1,7 +1,7 @@
 use num::BigRational;
 use ommx_core::{
     Bound, BoundError, Coefficient, CoefficientError, ConstraintID, IdKey, IndicatorConstraintID,
-    Scalar, SortedVecMap, SortedVecSet, Tolerance, ToleranceError, VariableID,
+    OrderedMap, OrderedSet, Scalar, Tolerance, ToleranceError, VariableID,
 };
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -331,35 +331,53 @@ proptest! {
     }
 
     #[test]
-    fn sorted_vec_map_matches_btreemap(
-        ops in prop::collection::vec((0u64..20, prop::option::of(-100i32..=100)), 0..60)
+    fn ordered_map_matches_btreemap(
+        ops in prop::collection::vec((0u64..20, 0u8..3, -100i32..=100), 0..80)
     ) {
-        let mut map: SortedVecMap<VariableID, i32> = SortedVecMap::new();
+        let mut map: OrderedMap<VariableID, i32> = OrderedMap::new();
         let mut oracle: BTreeMap<VariableID, i32> = BTreeMap::new();
 
-        for (raw, val_opt) in ops {
+        for (raw, kind, v) in ops {
             let key = VariableID::new(raw);
-            match val_opt {
-                Some(v) => {
+            match kind {
+                0 => {
                     prop_assert_eq!(map.insert(key, v), oracle.insert(key, v));
                 }
-                None => {
+                1 => {
                     prop_assert_eq!(map.remove(key), oracle.remove(&key));
                 }
-            }
-
-            // Check strict ascending key invariant
-            let slice = map.as_slice();
-            for w in slice.windows(2) {
-                prop_assert!(w[0].0.raw_id() < w[1].0.raw_id());
+                _ => {
+                    let got_mut = map.get_mut(key).map(|slot| {
+                        let old = *slot;
+                        *slot = v;
+                        old
+                    });
+                    let oracle_mut = oracle.get_mut(&key).map(|slot| {
+                        let old = *slot;
+                        *slot = v;
+                        old
+                    });
+                    prop_assert_eq!(got_mut, oracle_mut);
+                }
             }
 
             prop_assert_eq!(map.len(), oracle.len());
             prop_assert_eq!(map.is_empty(), oracle.is_empty());
             prop_assert_eq!(map.last_key(), oracle.keys().next_back().copied());
 
-            let expected: Vec<(VariableID, i32)> = oracle.iter().map(|(&k, &v)| (k, v)).collect();
-            prop_assert_eq!(slice, expected.as_slice());
+            let expected_keys: Vec<VariableID> = oracle.keys().copied().collect();
+            prop_assert_eq!(map.keys(), expected_keys);
+
+            let mut iter_entries = Vec::new();
+            let mut it = map.iter();
+            while let Some((k, val)) = it.next() {
+                iter_entries.push((k, *val));
+            }
+            for w in iter_entries.windows(2) {
+                prop_assert!(w[0].0.raw_id() < w[1].0.raw_id());
+            }
+            let expected: Vec<(VariableID, i32)> = oracle.iter().map(|(&k, &val)| (k, val)).collect();
+            prop_assert_eq!(iter_entries, expected);
 
             for probe in 0u64..20 {
                 let pk = VariableID::new(probe);
@@ -370,10 +388,10 @@ proptest! {
     }
 
     #[test]
-    fn sorted_vec_set_matches_btreeset(
-        ops in prop::collection::vec((0u64..20, any::<bool>()), 0..60)
+    fn ordered_set_matches_btreeset(
+        ops in prop::collection::vec((0u64..20, any::<bool>()), 0..80)
     ) {
-        let mut set: SortedVecSet<VariableID> = SortedVecSet::new();
+        let mut set: OrderedSet<VariableID> = OrderedSet::new();
         let mut oracle: BTreeSet<VariableID> = BTreeSet::new();
 
         for (raw, is_insert) in ops {
@@ -384,17 +402,20 @@ proptest! {
                 prop_assert_eq!(set.remove(key), oracle.remove(&key));
             }
 
-            let slice = set.as_slice();
-            for w in slice.windows(2) {
-                prop_assert!(w[0].raw_id() < w[1].raw_id());
-            }
-
             prop_assert_eq!(set.len(), oracle.len());
             prop_assert_eq!(set.is_empty(), oracle.is_empty());
             prop_assert_eq!(set.last(), oracle.iter().next_back().copied());
 
+            let mut iter_keys = Vec::new();
+            let mut it = set.iter();
+            while let Some(k) = it.next() {
+                iter_keys.push(k);
+            }
+            for w in iter_keys.windows(2) {
+                prop_assert!(w[0].raw_id() < w[1].raw_id());
+            }
             let expected: Vec<VariableID> = oracle.iter().copied().collect();
-            prop_assert_eq!(slice, expected.as_slice());
+            prop_assert_eq!(iter_keys, expected);
 
             for probe in 0u64..20 {
                 let pk = VariableID::new(probe);

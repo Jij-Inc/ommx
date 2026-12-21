@@ -50,3 +50,7 @@ task core:check     # Verify zero extraction diff + lake build --wfail + trust a
 3. Under `-loops-to-rec`, keep one tail `while` loop per helper function.
 4. Avoid naming parameters identically to crate modules (`id`, `bound`,
    `linear`), which shadow Aeneas's module-qualified Lean names.
+5. Keep `std::collections::{BTreeMap, BTreeSet}` behind the opaque
+   `ommx_core::collections` module, and factor `&OrderedMap` lookups before
+   `&mut OrderedMap` mutations into read-only helpers to avoid borrow-join
+   reborrow issues in Aeneas.

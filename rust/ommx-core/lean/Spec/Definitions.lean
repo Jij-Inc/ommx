@@ -76,11 +76,11 @@ def SupportedKind : OmmxCore.decision_variable.Kind → Prop
 /-- Every decision variable in `inst` has a supported domain kind (prevents
 vacuous feasibility via `DomainHolds? = none`). -/
 def SupportedDomains (inst : OmmxCore.instance.Instance ℚ) : Prop :=
-  ∀ p ∈ inst.decision_variables.entries.val, SupportedKind p.2.kind
+  ∀ p ∈ inst.decision_variables.entries, SupportedKind p.2.kind
 
 /-- Exact rational evaluation of an extracted `Linear ℚ` under `x`. -/
 def evalLinear (f : OmmxCore.linear.Linear ℚ) (x : Assignment) : ℚ :=
-  (f.terms.entries.val.map (fun p => p.2 * x p.1)).sum + f.constant
+  (f.terms.entries.map (fun p => p.2 * x p.1)).sum + f.constant
 
 /-- Exact satisfaction of a normalized comparison relation. -/
 def EqualityHolds (eq : OmmxCore.constraint.Equality) (v : ℚ) : Prop :=
@@ -106,36 +106,31 @@ def IndicatorHolds (ic : OmmxCore.indicator.IndicatorConstraint ℚ)
 
 /-- Exact feasibility of an assignment `x` for an extracted `Instance ℚ`. -/
 def Feasible (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : Prop :=
-  (∀ p ∈ inst.decision_variables.entries.val,
+  (∀ p ∈ inst.decision_variables.entries,
     match DomainHolds? p.2 (x p.1) with
     | some P => P
     | none => False) ∧
-  (∀ p ∈ inst.constraints.entries.val, ConstraintHolds p.2 x) ∧
-  (∀ p ∈ inst.indicator_constraints.entries.val, IndicatorHolds p.2 x)
+  (∀ p ∈ inst.constraints.entries, ConstraintHolds p.2 x) ∧
+  (∀ p ∈ inst.indicator_constraints.entries, IndicatorHolds p.2 x)
 
 /-- Exact objective value of an extracted `Instance ℚ` under `x`. -/
 def ObjectiveValue (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : ℚ :=
   evalLinear inst.objective x
 
-/-- Strict ascending key invariant of a `SortedVecMap` keyed by `U64`-backed IDs. -/
-def SortedKeys {V : Type} (m : OmmxCore.collections.SortedVecMap Std.U64 V) : Prop :=
-  m.entries.val.Pairwise (fun a b => a.1.val < b.1.val)
-
-/-- Structural invariants of an extracted `Linear ℚ`. -/
+/-- Structural invariant of an extracted `Linear ℚ`: every stored coefficient is
+non-zero (key ordering is intrinsic to `OrderedMap`). -/
 def WellFormedLinear (f : OmmxCore.linear.Linear ℚ) : Prop :=
-  SortedKeys f.terms ∧ ∀ p ∈ f.terms.entries.val, p.2 ≠ 0
+  ∀ p ∈ f.terms.entries, p.2 ≠ 0
 
-/-- Host invariants of an extracted `Instance ℚ`: sorted maps, non-zero linear
-terms, valid variable bounds, and acceptance by the extracted Rust constructor
-`Instance::with_reserved_constraint_id`. -/
+/-- Host invariants of an extracted `Instance ℚ`: non-zero linear terms, valid
+variable bounds, and acceptance by the extracted Rust constructor
+`Instance::with_reserved_constraint_id` (map key ordering is intrinsic to
+`OrderedMap`). -/
 def WellFormed (inst : OmmxCore.instance.Instance ℚ) : Prop :=
-  SortedKeys inst.decision_variables ∧
-  SortedKeys inst.constraints ∧
-  SortedKeys inst.indicator_constraints ∧
   WellFormedLinear inst.objective ∧
-  (∀ p ∈ inst.decision_variables.entries.val, ValidBound p.2.bound) ∧
-  (∀ p ∈ inst.constraints.entries.val, WellFormedLinear p.2.function) ∧
-  (∀ p ∈ inst.indicator_constraints.entries.val, WellFormedLinear p.2.function) ∧
+  (∀ p ∈ inst.decision_variables.entries, ValidBound p.2.bound) ∧
+  (∀ p ∈ inst.constraints.entries, WellFormedLinear p.2.function) ∧
+  (∀ p ∈ inst.indicator_constraints.entries, WellFormedLinear p.2.function) ∧
   ∃ reserved,
     OmmxCore.instance.Instance.with_reserved_constraint_id ratScalar
       inst.sense inst.objective inst.decision_variables

@@ -47,26 +47,25 @@ theorem bound_scale_ref_sound (b : OmmxCore.bound.Bound ℚ)
 /-- Extracted `Linear::evaluate` agrees exactly with `evalLinear` whenever
 `state` provides the assignment `x` for every variable in `f.terms`. -/
 theorem linear_evaluate_correct (f : OmmxCore.linear.Linear ℚ)
-    (state : OmmxCore.collections.SortedVecMap OmmxCore.id.VariableID ℚ)
-    (hstate : SortedKeys state) (x : Assignment)
-    (hdom : ∀ p ∈ f.terms.entries.val, (p.1, x p.1) ∈ state.entries.val) :
+    (state : collections.OrderedMap OmmxCore.id.VariableID ℚ)
+    (x : Assignment)
+    (hdom : ∀ p ∈ f.terms.entries, (p.1, x p.1) ∈ state.entries) :
     OmmxCore.linear.Linear.evaluate ratScalar f state = ok (.Ok (evalLinear f x)) :=
-  OmmxCore.Proofs.linear_evaluate_spec f state hstate x hdom
+  OmmxCore.Proofs.linear_evaluate_spec f state x hdom
 
 /-- Extracted `Linear::evaluate_bound` succeeds on valid rational variable
 bounds, produces a `ValidBound`, and soundly bounds `evalLinear f x` for every
 assignment within those variable bounds. -/
 theorem linear_evaluate_bound_sound (f : OmmxCore.linear.Linear ℚ)
-    (vars : OmmxCore.collections.SortedVecMap OmmxCore.id.VariableID
+    (vars : collections.OrderedMap OmmxCore.id.VariableID
       (OmmxCore.decision_variable.DecisionVariable ℚ))
-    (hsorted : SortedKeys vars)
-    (hvalid : ∀ p ∈ vars.entries.val, ValidBound p.2.bound) :
+    (hvalid : ∀ p ∈ vars.entries, ValidBound p.2.bound) :
     ∃ fbound, OmmxCore.linear.Linear.evaluate_bound ratScalar f vars = ok (.Ok fbound) ∧
       ValidBound fbound ∧
       ∀ x : Assignment,
-        (∀ p ∈ vars.entries.val, BoundHolds p.2.bound (x p.1)) →
+        (∀ p ∈ vars.entries, BoundHolds p.2.bound (x p.1)) →
         BoundHolds fbound (evalLinear f x) :=
-  OmmxCore.Proofs.linear_evaluate_bound_sound f vars hsorted hvalid
+  OmmxCore.Proofs.linear_evaluate_bound_sound f vars hvalid
 
 /-! ## Extracted Indicator Big-M lowering -/
 
@@ -90,11 +89,11 @@ theorem convert_indicator_rejects_semi_kind
     {inst : OmmxCore.instance.Instance ℚ} (hwf : WellFormed inst)
     {indicator_id : OmmxCore.id.IndicatorConstraintID}
     {ic : OmmxCore.indicator.IndicatorConstraint ℚ}
-    (hic : (indicator_id, ic) ∈ inst.indicator_constraints.entries.val)
+    (hic : (indicator_id, ic) ∈ inst.indicator_constraints.entries)
     {vid : OmmxCore.id.VariableID} {coeff : OmmxCore.coefficient.Coefficient ℚ}
     {dv : OmmxCore.decision_variable.DecisionVariable ℚ}
-    (hterm : (vid, coeff) ∈ ic.function.terms.entries.val)
-    (hdv : (vid, dv) ∈ inst.decision_variables.entries.val)
+    (hterm : (vid, coeff) ∈ ic.function.terms.entries)
+    (hdv : (vid, dv) ∈ inst.decision_variables.entries)
     (hsemi : dv.kind = .SemiContinuous ∨ dv.kind = .SemiInteger) :
     ∃ vid' k, (k = .SemiContinuous ∨ k = .SemiInteger) ∧
       OmmxCore.instance.Instance.convert_indicator_to_constraint ratScalar inst indicator_id =

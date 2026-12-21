@@ -2,8 +2,8 @@ use num::{BigRational, One};
 use ommx_core::{
     Bound, Coefficient, Constraint, ConstraintID, DecisionVariable, DecisionVariableError,
     Equality, IndicatorConstraint, IndicatorConstraintID, IndicatorConversionError,
-    IndicatorTriggerValue, Instance, InstanceError, Kind, Linear, LinearError, Scalar, Sense,
-    SortedVecMap, Tolerance, VariableID,
+    IndicatorTriggerValue, Instance, InstanceError, Kind, Linear, LinearError, OrderedMap, Scalar,
+    Sense, Tolerance, VariableID,
 };
 use proptest::prelude::*;
 
@@ -27,11 +27,12 @@ fn linear_from_terms<N: Scalar>(terms: &[(u64, N)], constant: N) -> Linear<N> {
 
 fn is_feasible_exact(
     inst: &Instance<BigRational>,
-    state: &SortedVecMap<VariableID, BigRational>,
+    state: &OrderedMap<VariableID, BigRational>,
 ) -> bool {
     let exact = Tolerance::<BigRational>::exact();
-    for (vid, dv) in inst.decision_variables().as_slice() {
-        let Some(val) = state.get(*vid) else {
+    let mut dv_it = inst.decision_variables().iter();
+    while let Some((vid, dv)) = dv_it.next() {
+        let Some(val) = state.get(vid) else {
             return false;
         };
         if !dv.bound().contains(val, &exact) {
@@ -52,7 +53,8 @@ fn is_feasible_exact(
             _ => return false,
         }
     }
-    for (_, c) in inst.constraints().as_slice() {
+    let mut c_it = inst.constraints().iter();
+    while let Some((_, c)) = c_it.next() {
         let val = c.function().evaluate(state).unwrap();
         match c.equality() {
             Equality::EqualToZero => {
@@ -67,7 +69,8 @@ fn is_feasible_exact(
             }
         }
     }
-    for (_, ic) in inst.indicator_constraints().as_slice() {
+    let mut ic_it = inst.indicator_constraints().iter();
+    while let Some((_, ic)) = ic_it.next() {
         let y = state.get(ic.indicator_variable()).unwrap();
         let triggered = match ic.trigger_value() {
             IndicatorTriggerValue::Zero => y.is_zero(),
@@ -160,19 +163,19 @@ fn linear_algebra_eval_and_bounds() {
 
     // Exact rational evaluate & evaluate_bound
     let g = linear_from_terms(&[(1, rat(2, 3)), (2, rat(-3, 2))], rat(1, 6));
-    let mut state = SortedVecMap::new();
+    let mut state = OrderedMap::new();
     state.insert(VariableID::new(1), rat(3, 1));
     state.insert(VariableID::new(2), rat(2, 1));
     // (2/3)*3 + (-3/2)*2 + 1/6 = 2 - 3 + 1/6 = -5/6
     assert_eq!(g.evaluate(&state).unwrap(), rat(-5, 6));
 
-    let empty_state: SortedVecMap<VariableID, BigRational> = SortedVecMap::new();
+    let empty_state: OrderedMap<VariableID, BigRational> = OrderedMap::new();
     assert_eq!(
         g.evaluate(&empty_state),
         Err(LinearError::MissingVariable(VariableID::new(1)))
     );
 
-    let mut vars = SortedVecMap::new();
+    let mut vars = OrderedMap::new();
     vars.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::new(Some(rat(0, 1)), Some(rat(6, 1))).unwrap()),
@@ -190,7 +193,7 @@ fn linear_algebra_eval_and_bounds() {
 
 #[test]
 fn instance_invariants_enforced_at_construction() {
-    let mut vars = SortedVecMap::new();
+    let mut vars = OrderedMap::new();
     vars.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::of_binary()),
@@ -202,8 +205,8 @@ fn instance_invariants_enforced_at_construction() {
         Sense::Minimize,
         Linear::single_term(VariableID::new(99), coeff(1.0_f64)),
         vars.clone(),
-        SortedVecMap::new(),
-        SortedVecMap::new(),
+        OrderedMap::new(),
+        OrderedMap::new(),
     );
     assert_eq!(
         err,
@@ -211,7 +214,7 @@ fn instance_invariants_enforced_at_construction() {
     );
 
     // Non-binary indicator variable
-    let mut ics = SortedVecMap::new();
+    let mut ics = OrderedMap::new();
     ics.insert(
         IndicatorConstraintID::new(5),
         IndicatorConstraint::new(
@@ -225,7 +228,7 @@ fn instance_invariants_enforced_at_construction() {
         Sense::Minimize,
         Linear::zero(),
         vars.clone(),
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics,
     );
     assert_eq!(
@@ -237,12 +240,12 @@ fn instance_invariants_enforced_at_construction() {
     );
 
     // Duplicate numeric constraint ID across regular & indicator maps
-    let mut cs = SortedVecMap::new();
+    let mut cs = OrderedMap::new();
     cs.insert(
         ConstraintID::new(5),
         Constraint::equal_to_zero(Linear::zero()),
     );
-    let mut ics = SortedVecMap::new();
+    let mut ics = OrderedMap::new();
     ics.insert(
         IndicatorConstraintID::new(5),
         IndicatorConstraint::new(
@@ -259,7 +262,7 @@ fn instance_invariants_enforced_at_construction() {
 #[test]
 fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
     // x in [0, 5], y binary, f(x) = x - 2 => f in [-2, 3], u = 3, l = -2.
-    let mut vars = SortedVecMap::new();
+    let mut vars = OrderedMap::new();
     vars.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::new(Some(rat(0, 1)), Some(rat(5, 1))).unwrap()),
@@ -267,7 +270,7 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
     vars.insert(VariableID::new(10), DecisionVariable::binary());
 
     // 1) trigger = One, EqualToZero -> emits upper (x + 3y - 5 <= 0) then lower (-x + 2y <= 0)
-    let mut ics = SortedVecMap::new();
+    let mut ics = OrderedMap::new();
     let f = linear_from_terms(&[(1, rat(1, 1))], rat(-2, 1));
     ics.insert(
         IndicatorConstraintID::new(7),
@@ -282,7 +285,7 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
         Sense::Minimize,
         Linear::single_term(VariableID::new(1), coeff(rat(1, 1))),
         vars.clone(),
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics,
     )
     .unwrap();
@@ -307,7 +310,7 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
     );
 
     // 2) trigger = Zero, EqualToZero -> emits upper (x - 3y - 2 <= 0) then lower (-x - 2y + 2 <= 0)
-    let mut ics_zero = SortedVecMap::new();
+    let mut ics_zero = OrderedMap::new();
     ics_zero.insert(
         IndicatorConstraintID::new(7),
         IndicatorConstraint::new(
@@ -321,7 +324,7 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
         Sense::Minimize,
         Linear::zero(),
         vars,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics_zero,
     )
     .unwrap();
@@ -339,13 +342,13 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
     );
 
     // 3) f64 inequality with trigger = One: emits only upper side
-    let mut vars_f64 = SortedVecMap::new();
+    let mut vars_f64 = OrderedMap::new();
     vars_f64.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::new(Some(0.0_f64), Some(5.0_f64)).unwrap()),
     );
     vars_f64.insert(VariableID::new(10), DecisionVariable::binary());
-    let mut ics_f64 = SortedVecMap::new();
+    let mut ics_f64 = OrderedMap::new();
     ics_f64.insert(
         IndicatorConstraintID::new(3),
         IndicatorConstraint::new(
@@ -359,7 +362,7 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
         Sense::Maximize,
         Linear::zero(),
         vars_f64,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics_f64,
     )
     .unwrap();
@@ -376,7 +379,7 @@ fn indicator_big_m_inequality_and_equality_both_triggers_rational_and_f64() {
 #[test]
 fn indicator_big_m_redundant_sides_and_y_cancellation() {
     // x in [0, 5], y binary
-    let mut vars = SortedVecMap::new();
+    let mut vars = OrderedMap::new();
     vars.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::new(Some(rat(0, 1)), Some(rat(5, 1))).unwrap()),
@@ -384,7 +387,7 @@ fn indicator_big_m_redundant_sides_and_y_cancellation() {
     vars.insert(VariableID::new(10), DecisionVariable::binary());
 
     // Case A: vacuous f = 0 with EqualToZero -> 0 rows emitted
-    let mut ics = SortedVecMap::new();
+    let mut ics = OrderedMap::new();
     ics.insert(
         IndicatorConstraintID::new(1),
         IndicatorConstraint::new(
@@ -419,7 +422,7 @@ fn indicator_big_m_redundant_sides_and_y_cancellation() {
         Sense::Minimize,
         Linear::zero(),
         vars,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics,
     )
     .unwrap();
@@ -439,13 +442,13 @@ fn indicator_big_m_redundant_sides_and_y_cancellation() {
 #[test]
 fn indicator_big_m_rejection_and_atomicity() {
     // 1) SemiContinuous rejection without mutation
-    let mut vars = SortedVecMap::new();
+    let mut vars = OrderedMap::new();
     vars.insert(
         VariableID::new(1),
         DecisionVariable::semi_continuous(Bound::new(Some(2.0_f64), Some(5.0_f64)).unwrap()),
     );
     vars.insert(VariableID::new(10), DecisionVariable::binary());
-    let mut ics = SortedVecMap::new();
+    let mut ics = OrderedMap::new();
     ics.insert(
         IndicatorConstraintID::new(7),
         IndicatorConstraint::new(
@@ -459,7 +462,7 @@ fn indicator_big_m_rejection_and_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics,
     )
     .unwrap();
@@ -474,13 +477,13 @@ fn indicator_big_m_rejection_and_atomicity() {
     assert_eq!(inst, before);
 
     // 2) SemiInteger rejection without mutation
-    let mut vars_si = SortedVecMap::new();
+    let mut vars_si = OrderedMap::new();
     vars_si.insert(
         VariableID::new(1),
         DecisionVariable::semi_integer(Bound::new(Some(2.0_f64), Some(5.0_f64)).unwrap()),
     );
     vars_si.insert(VariableID::new(10), DecisionVariable::binary());
-    let mut ics_si = SortedVecMap::new();
+    let mut ics_si = OrderedMap::new();
     ics_si.insert(
         IndicatorConstraintID::new(7),
         IndicatorConstraint::new(
@@ -494,7 +497,7 @@ fn indicator_big_m_rejection_and_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars_si,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics_si,
     )
     .unwrap();
@@ -508,13 +511,13 @@ fn indicator_big_m_rejection_and_atomicity() {
 
     // 3) Unbounded upper rejected; inequality with unbounded lower & finite upper accepted;
     //    equality with unbounded lower rejected!
-    let mut vars_unb = SortedVecMap::new();
+    let mut vars_unb = OrderedMap::new();
     vars_unb.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::new(None, Some(rat(5, 1))).unwrap()),
     );
     vars_unb.insert(VariableID::new(10), DecisionVariable::binary());
-    let mut ics_le = SortedVecMap::new();
+    let mut ics_le = OrderedMap::new();
     ics_le.insert(
         IndicatorConstraintID::new(1),
         IndicatorConstraint::new(
@@ -528,7 +531,7 @@ fn indicator_big_m_rejection_and_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars_unb.clone(),
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics_le,
     )
     .unwrap();
@@ -541,7 +544,7 @@ fn indicator_big_m_rejection_and_atomicity() {
         1
     );
 
-    let mut ics_eq = SortedVecMap::new();
+    let mut ics_eq = OrderedMap::new();
     ics_eq.insert(
         IndicatorConstraintID::new(1),
         IndicatorConstraint::new(
@@ -555,7 +558,7 @@ fn indicator_big_m_rejection_and_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars_unb,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics_eq,
     )
     .unwrap();
@@ -569,9 +572,9 @@ fn indicator_big_m_rejection_and_atomicity() {
     assert_eq!(inst_eq, before_eq);
 
     // 4) f64::MAX side-arithmetic overflow rejected without mutation
-    let mut vars_ovf = SortedVecMap::new();
+    let mut vars_ovf = OrderedMap::new();
     vars_ovf.insert(VariableID::new(10), DecisionVariable::binary());
-    let mut ics_ovf = SortedVecMap::new();
+    let mut ics_ovf = OrderedMap::new();
     ics_ovf.insert(
         IndicatorConstraintID::new(7),
         IndicatorConstraint::new(
@@ -585,7 +588,7 @@ fn indicator_big_m_rejection_and_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars_ovf,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics_ovf,
     )
     .unwrap();
@@ -599,7 +602,7 @@ fn indicator_big_m_rejection_and_atomicity() {
 
 #[test]
 fn indicator_big_m_id_exhaustion_and_bulk_atomicity() {
-    let mut vars = SortedVecMap::new();
+    let mut vars = OrderedMap::new();
     vars.insert(
         VariableID::new(1),
         DecisionVariable::continuous(Bound::new(Some(rat(-2, 1)), Some(rat(3, 1))).unwrap()),
@@ -609,7 +612,7 @@ fn indicator_big_m_id_exhaustion_and_bulk_atomicity() {
     // At reserved_max_id = u64::MAX (next = None):
     // - 1-row indicator fails atomically
     // - 0-row redundant indicator succeeds!
-    let mut ics = SortedVecMap::new();
+    let mut ics = OrderedMap::new();
     ics.insert(
         IndicatorConstraintID::new(1),
         IndicatorConstraint::new(
@@ -632,7 +635,7 @@ fn indicator_big_m_id_exhaustion_and_bulk_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars.clone(),
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics,
         Some(u64::MAX),
     )
@@ -657,7 +660,7 @@ fn indicator_big_m_id_exhaustion_and_bulk_atomicity() {
     // At reserved_max_id = u64::MAX - 1 (next = Some(u64::MAX)):
     // - 2-row equality fails atomically
     // - 1-row inequality allocates ConstraintID(u64::MAX) and sets next = None
-    let mut ics2 = SortedVecMap::new();
+    let mut ics2 = OrderedMap::new();
     ics2.insert(
         IndicatorConstraintID::new(1),
         IndicatorConstraint::new(
@@ -680,7 +683,7 @@ fn indicator_big_m_id_exhaustion_and_bulk_atomicity() {
         Sense::Minimize,
         Linear::zero(),
         vars,
-        SortedVecMap::new(),
+        OrderedMap::new(),
         ics2,
         Some(u64::MAX - 1),
     )
@@ -747,7 +750,7 @@ proptest! {
             _ => Bound::one(),
         };
 
-        let mut vars = SortedVecMap::new();
+        let mut vars = OrderedMap::new();
         vars.insert(VariableID::new(0), DecisionVariable::continuous(x0_b));
         vars.insert(VariableID::new(1), DecisionVariable::integer(x1_b));
         vars.insert(
@@ -757,7 +760,7 @@ proptest! {
 
         let objective = linear_from_terms(&[(0, rat(3, 2)), (1, rat(-1, 1)), (10, rat(2, 1))], rat(1, 3));
 
-        let mut ics = SortedVecMap::new();
+        let mut ics = OrderedMap::new();
         ics.insert(
             IndicatorConstraintID::new(1),
             IndicatorConstraint::new(
@@ -781,7 +784,7 @@ proptest! {
             Sense::Minimize,
             objective,
             vars,
-            SortedVecMap::new(),
+            OrderedMap::new(),
             ics,
         )
         .unwrap();
@@ -791,7 +794,7 @@ proptest! {
         prop_assert!(target.indicator_constraints().is_empty());
 
         for (sx0, sx1, sy0) in samples {
-            let mut state = SortedVecMap::new();
+            let mut state = OrderedMap::new();
             let vx0 = rat(x0_lo, 1) + rat(x0_w * sx0, 4);
             let vx1 = rat(x1_lo + (sx1 % (x1_w + 1)), 1);
             let vy0 = if sy0 { rat(1, 1) } else { rat(0, 1) };

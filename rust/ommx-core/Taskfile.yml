@@ -32,22 +32,24 @@ tasks:
         rm -f "$tarball"
 
   extract:
-    desc: Regenerate lean/Extracted/*.lean from rust/ommx-core
+    desc: Regenerate lean/Extracted/{Types,Funs}.lean from rust/ommx-core
     cmds:
-      # --no-default-features excludes f64/f32/num::BigRational and std::fmt so the extracted core stays pure and zero-dependency.
       - |
         set -euo pipefail
         export TMPDIR="{{.TMPDIR}}" PATH="{{.AENEAS_HOME}}:$HOME/.cargo/bin:$PATH"
         mkdir -p "$TMPDIR"
-        (cd ../.. && RUSTUP_TOOLCHAIN="{{.RUST_NIGHTLY}}" charon cargo --preset=aeneas --dest-file="$TMPDIR/ommx_core.llbc" -- -p ommx-core --no-default-features)
-        # -loops-to-rec emits structural recursive loop functions; -use-lean-modules false emits standard import headers matching /lean (OMMXProof).
-        aeneas -backend lean -loops-to-rec -split-files -use-lean-modules false -namespace OmmxCore -subdir Extracted -dest lean "$TMPDIR/ommx_core.llbc"
+        # --no-default-features excludes f64/f32/num::BigRational and std::fmt; --opaque="ommx_core::collections" maps std BTreeMap/BTreeSet to Spec/BTreeModel.lean.
+        (cd ../.. && RUSTUP_TOOLCHAIN="{{.RUST_NIGHTLY}}" charon cargo --preset=aeneas --opaque="ommx_core::collections" --dest-file="$TMPDIR/ommx_core.llbc" -- -p ommx-core --no-default-features)
+        # -loops-to-rec emits recursive loop functions; -all-computable omits noncomputable since our external model has zero axioms; -use-lean-modules false matches /lean (OMMXProof).
+        aeneas -backend lean -loops-to-rec -split-files -all-computable -use-lean-modules false -namespace OmmxCore -subdir Extracted -dest lean "$TMPDIR/ommx_core.llbc"
+        # Aeneas always writes *_Template.lean scaffolds alongside user-supplied *External.lean; remove them so no axiom templates remain in git.
+        rm -f lean/Extracted/*_Template.lean
 
   lean:
     desc: Build Lean proofs and elaboration-time trust audit with --wfail
     dir: lean
     cmds:
-      - lake build --wfail
+      - export PATH="$HOME/.elan/bin:$PATH" && lake build --wfail
 
   check:
     desc: Verify extraction has zero drift and Lean proofs + trust audit pass

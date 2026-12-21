@@ -27,7 +27,7 @@ mod rational_impl;
 
 pub use bound::{Bound, BoundError};
 pub use coefficient::{Coefficient, CoefficientError};
-pub use collections::{SortedVecMap, SortedVecSet};
+pub use collections::{MapIter, OrderedMap, OrderedSet, SetIter};
 pub use constraint::{Constraint, Equality, Sense};
 pub use decision_variable::{DecisionVariable, DecisionVariableError, Kind};
 pub use id::{ConstraintID, IdKey, IndicatorConstraintID, VariableID};

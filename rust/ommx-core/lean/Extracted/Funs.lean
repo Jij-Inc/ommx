@@ -2,6 +2,7 @@
 -- [ommx_core]: function definitions
 import Aeneas
 import Extracted.Types
+import Extracted.FunsExternal
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
 set_option linter.hashCommand false
@@ -630,537 +631,6 @@ def
     scalarScalarInst
 }
 
-/-- [ommx_core::collections::{impl core::clone::Clone for ommx_core::collections::SortedVecMap<K, V>}::clone]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 18:9-18:14
-    Visibility: public -/
-def collections.SortedVecMap.Insts.CoreCloneClone.clone
-  {K : Type} {V : Type} (corecloneCloneInst : core.clone.Clone K)
-  (corecloneCloneInst1 : core.clone.Clone V)
-  (self : collections.SortedVecMap K V) :
-  Result (collections.SortedVecMap K V)
-  := do
-  let v ← alloc.vec.CloneVec.clone (BuiltinClone (K × V)) self.entries
-  ok { entries := v }
-
-/-- Trait implementation: [ommx_core::collections::{impl core::clone::Clone for ommx_core::collections::SortedVecMap<K, V>}]
-    Source: 'rust/ommx-core/src/collections.rs', lines 18:9-18:14 -/
-@[reducible]
-def collections.SortedVecMap.Insts.CoreCloneClone {K : Type} {V : Type}
-  (corecloneCloneInst : core.clone.Clone K) (corecloneCloneInst1 :
-  core.clone.Clone V) : core.clone.Clone (collections.SortedVecMap K V) := {
-  clone := collections.SortedVecMap.Insts.CoreCloneClone.clone
-    corecloneCloneInst corecloneCloneInst1
-}
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::new]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 32:4-36:5
-    Visibility: public -/
-def collections.SortedVecMap.new
-  {K : Type} (V : Type) (idIdKeyInst : id.IdKey K) :
-  Result (collections.SortedVecMap K V)
-  := do
-  ok { entries := (alloc.vec.Vec.new (K × V)) }
-
-/-- [ommx_core::collections::{impl core::default::Default for ommx_core::collections::SortedVecMap<K, V>}::default]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 25:4-27:5
-    Visibility: public -/
-def collections.SortedVecMap.Insts.CoreDefaultDefault.default
-  {K : Type} (V : Type) (idIdKeyInst : id.IdKey K) :
-  Result (collections.SortedVecMap K V)
-  := do
-  collections.SortedVecMap.new V idIdKeyInst
-
-/-- Trait implementation: [ommx_core::collections::{impl core::default::Default for ommx_core::collections::SortedVecMap<K, V>}]
-    Source: 'rust/ommx-core/src/collections.rs', lines 24:0-28:1 -/
-@[reducible]
-def collections.SortedVecMap.Insts.CoreDefaultDefault {K : Type} (V : Type)
-  (idIdKeyInst : id.IdKey K) : core.default.Default (collections.SortedVecMap K
-  V) := {
-  default := collections.SortedVecMap.Insts.CoreDefaultDefault.default V
-    idIdKeyInst
-}
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::len]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 39:4-41:5
-    Visibility: public -/
-def collections.SortedVecMap.len
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) :
-  Result Std.Usize
-  := do
-  ok (alloc.vec.Vec.len self.entries)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::is_empty]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 45:4-47:5
-    Visibility: public -/
-def collections.SortedVecMap.is_empty
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) :
-  Result Bool
-  := do
-  let i := alloc.vec.Vec.len self.entries
-  ok (i = 0#usize)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::as_slice]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 50:4-52:5
-    Visibility: public -/
-def collections.SortedVecMap.as_slice
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) :
-  Result (Slice (K × V))
-  := do
-  ok (alloc.vec.Vec.deref self.entries)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::get]: loop 0:
-    Source: 'rust/ommx-core/src/collections.rs', lines 58:8-69:5
-    Visibility: public -/
-@[rust_loop]
-def collections.SortedVecMap.get_loop
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) (target : Std.U64) (i : Std.Usize) :
-  Result (Option V)
-  := do
-  let i1 := alloc.vec.Vec.len self.entries
-  if i < i1
-  then
-    let (t, t1) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (K × V))
-        self.entries i
-    let entry_key ← idIdKeyInst.raw_id t
-    if entry_key = target
-    then ok (some t1)
-    else
-      if entry_key > target
-      then ok none
-      else
-        let i2 ← i + 1#usize
-        collections.SortedVecMap.get_loop idIdKeyInst self target i2
-  else ok none
-partial_fixpoint
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::get]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 55:4-69:5
-    Visibility: public -/
-def collections.SortedVecMap.get
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) (key : K) :
-  Result (Option V)
-  := do
-  let target ← idIdKeyInst.raw_id key
-  collections.SortedVecMap.get_loop idIdKeyInst self target 0#usize
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::contains_key]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 72:4-74:5
-    Visibility: public -/
-def collections.SortedVecMap.contains_key
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) (key : K) :
-  Result Bool
-  := do
-  let o ← collections.SortedVecMap.get idIdKeyInst self key
-  ok (core.option.Option.is_some o)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::last_key]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 77:4-84:5
-    Visibility: public -/
-def collections.SortedVecMap.last_key
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) :
-  Result (Option K)
-  := do
-  let len := alloc.vec.Vec.len self.entries
-  if len = 0#usize
-  then ok none
-  else
-    let i ← len - 1#usize
-    let (t, _) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (K × V))
-        self.entries i
-    ok (some t)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::try_push_ascending]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 92:4-99:5
-    Visibility: public -/
-def collections.SortedVecMap.try_push_ascending
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K)
-  (self : collections.SortedVecMap K V) (key : K) (value : V) :
-  Result (Bool × (collections.SortedVecMap K V))
-  := do
-  let len := alloc.vec.Vec.len self.entries
-  if len > 0#usize
-  then
-    let i ← len - 1#usize
-    let (t, _) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (K × V))
-        self.entries i
-    let i1 ← idIdKeyInst.raw_id t
-    let i2 ← idIdKeyInst.raw_id key
-    if i1 >= i2
-    then ok (false, self)
-    else
-      let v ← alloc.vec.Vec.push self.entries (key, value)
-      ok (true, { entries := v })
-  else
-    let v ← alloc.vec.Vec.push self.entries (key, value)
-    ok (true, { entries := v })
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::insert]: loop 0:
-    Source: 'rust/ommx-core/src/collections.rs', lines 115:8-132:9
-    Visibility: public -/
-@[rust_loop]
-def collections.SortedVecMap.insert_loop
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K) (corecloneCloneInst :
-  core.clone.Clone V) (v : alloc.vec.Vec (K × V)) (key : K) (value : V)
-  (target : Std.U64) (len : Std.Usize) (next : alloc.vec.Vec (K × V))
-  (i : Std.Usize) (inserted : Bool) (replaced : Option V) :
-  Result ((alloc.vec.Vec (K × V)) × Bool × (Option V))
-  := do
-  if i < len
-  then
-    let (cur_k, cur_v) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (K × V)) v i
-    let cur_id ← idIdKeyInst.raw_id cur_k
-    let (next1, inserted1, replaced1) ←
-      if cur_id < target
-      then
-        do
-        let t ← corecloneCloneInst.clone cur_v
-        let next2 ← alloc.vec.Vec.push next (cur_k, t)
-        ok (next2, inserted, replaced)
-      else
-        if cur_id = target
-        then
-          do
-          let t ← corecloneCloneInst.clone cur_v
-          let t1 ← corecloneCloneInst.clone value
-          let next2 ← alloc.vec.Vec.push next (key, t1)
-          ok (next2, true, some t)
-        else
-          do
-          let (next2, inserted2) ←
-            if inserted
-            then ok (next, inserted)
-            else
-              do
-              let t ← corecloneCloneInst.clone value
-              let next3 ← alloc.vec.Vec.push next (key, t)
-              ok (next3, true)
-          let t ← corecloneCloneInst.clone cur_v
-          let next3 ← alloc.vec.Vec.push next2 (cur_k, t)
-          ok (next3, inserted2, replaced)
-    let i1 ← i + 1#usize
-    collections.SortedVecMap.insert_loop idIdKeyInst corecloneCloneInst v key
-      value target len next1 i1 inserted1 replaced1
-  else ok (next, inserted, replaced)
-partial_fixpoint
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::insert]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 107:4-140:5
-    Visibility: public -/
-def collections.SortedVecMap.insert
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K) (corecloneCloneInst :
-  core.clone.Clone V) (self : collections.SortedVecMap K V) (key : K)
-  (value : V) :
-  Result ((Option V) × (collections.SortedVecMap K V))
-  := do
-  let target ← idIdKeyInst.raw_id key
-  let len := alloc.vec.Vec.len self.entries
-  let i ← len + 1#usize
-  let next := alloc.vec.Vec.with_capacity (K × V) i
-  let (next1, inserted, replaced) ←
-    collections.SortedVecMap.insert_loop idIdKeyInst corecloneCloneInst
-      self.entries key value target len next 0#usize false none
-  if inserted
-  then ok (replaced, { entries := next1 })
-  else
-    let next2 ← alloc.vec.Vec.push next1 (key, value)
-    ok (replaced, { entries := next2 })
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::remove]: loop 0:
-    Source: 'rust/ommx-core/src/collections.rs', lines 150:8-158:9
-    Visibility: public -/
-@[rust_loop]
-def collections.SortedVecMap.remove_loop
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K) (corecloneCloneInst :
-  core.clone.Clone V) (v : alloc.vec.Vec (K × V)) (target : Std.U64)
-  (len : Std.Usize) (next : alloc.vec.Vec (K × V)) (i : Std.Usize)
-  (removed : Option V) :
-  Result ((alloc.vec.Vec (K × V)) × (Option V))
-  := do
-  if i < len
-  then
-    let (cur_k, cur_v) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (K × V)) v i
-    let i1 ← idIdKeyInst.raw_id cur_k
-    let (next1, removed1) ←
-      if i1 = target
-      then do
-           let t ← corecloneCloneInst.clone cur_v
-           ok (next, some t)
-      else
-        do
-        let t ← corecloneCloneInst.clone cur_v
-        let next2 ← alloc.vec.Vec.push next (cur_k, t)
-        ok (next2, removed)
-    let i2 ← i + 1#usize
-    collections.SortedVecMap.remove_loop idIdKeyInst corecloneCloneInst v
-      target len next1 i2 removed1
-  else ok (next, removed)
-partial_fixpoint
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecMap<K, V>}::remove]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 143:4-162:5
-    Visibility: public -/
-def collections.SortedVecMap.remove
-  {K : Type} {V : Type} (idIdKeyInst : id.IdKey K) (corecloneCloneInst :
-  core.clone.Clone V) (self : collections.SortedVecMap K V) (key : K) :
-  Result ((Option V) × (collections.SortedVecMap K V))
-  := do
-  let target ← idIdKeyInst.raw_id key
-  let len := alloc.vec.Vec.len self.entries
-  let next := alloc.vec.Vec.with_capacity (K × V) len
-  let (next1, removed) ←
-    collections.SortedVecMap.remove_loop idIdKeyInst corecloneCloneInst
-      self.entries target len next 0#usize none
-  ok (removed, { entries := next1 })
-
-/-- [ommx_core::collections::{impl core::clone::Clone for ommx_core::collections::SortedVecSet<K>}::clone]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 174:9-174:14
-    Visibility: public -/
-def collections.SortedVecSet.Insts.CoreCloneClone.clone
-  {K : Type} (corecloneCloneInst : core.clone.Clone K)
-  (self : collections.SortedVecSet K) :
-  Result (collections.SortedVecSet K)
-  := do
-  let v ← alloc.vec.CloneVec.clone corecloneCloneInst self.items
-  ok { items := v }
-
-/-- Trait implementation: [ommx_core::collections::{impl core::clone::Clone for ommx_core::collections::SortedVecSet<K>}]
-    Source: 'rust/ommx-core/src/collections.rs', lines 174:9-174:14 -/
-@[reducible]
-def collections.SortedVecSet.Insts.CoreCloneClone {K : Type}
-  (corecloneCloneInst : core.clone.Clone K) : core.clone.Clone
-  (collections.SortedVecSet K) := {
-  clone := collections.SortedVecSet.Insts.CoreCloneClone.clone
-    corecloneCloneInst
-}
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::new]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 188:4-190:5
-    Visibility: public -/
-def collections.SortedVecSet.new
-  {K : Type} (idIdKeyInst : id.IdKey K) :
-  Result (collections.SortedVecSet K)
-  := do
-  ok { items := (alloc.vec.Vec.new K) }
-
-/-- [ommx_core::collections::{impl core::default::Default for ommx_core::collections::SortedVecSet<K>}::default]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 181:4-183:5
-    Visibility: public -/
-def collections.SortedVecSet.Insts.CoreDefaultDefault.default
-  {K : Type} (idIdKeyInst : id.IdKey K) :
-  Result (collections.SortedVecSet K)
-  := do
-  collections.SortedVecSet.new idIdKeyInst
-
-/-- Trait implementation: [ommx_core::collections::{impl core::default::Default for ommx_core::collections::SortedVecSet<K>}]
-    Source: 'rust/ommx-core/src/collections.rs', lines 180:0-184:1 -/
-@[reducible]
-def collections.SortedVecSet.Insts.CoreDefaultDefault {K : Type} (idIdKeyInst :
-  id.IdKey K) : core.default.Default (collections.SortedVecSet K) := {
-  default := collections.SortedVecSet.Insts.CoreDefaultDefault.default
-    idIdKeyInst
-}
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::len]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 193:4-195:5
-    Visibility: public -/
-def collections.SortedVecSet.len
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K) :
-  Result Std.Usize
-  := do
-  ok (alloc.vec.Vec.len self.items)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::is_empty]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 199:4-201:5
-    Visibility: public -/
-def collections.SortedVecSet.is_empty
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K) :
-  Result Bool
-  := do
-  let i := alloc.vec.Vec.len self.items
-  ok (i = 0#usize)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::as_slice]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 204:4-206:5
-    Visibility: public -/
-def collections.SortedVecSet.as_slice
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K) :
-  Result (Slice K)
-  := do
-  ok (alloc.vec.Vec.deref self.items)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::contains]: loop 0:
-    Source: 'rust/ommx-core/src/collections.rs', lines 212:8-223:5
-    Visibility: public -/
-@[rust_loop]
-def collections.SortedVecSet.contains_loop
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K)
-  (target : Std.U64) (i : Std.Usize) :
-  Result Bool
-  := do
-  let i1 := alloc.vec.Vec.len self.items
-  if i < i1
-  then
-    let t ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice K) self.items
-        i
-    let cur_id ← idIdKeyInst.raw_id t
-    if cur_id = target
-    then ok true
-    else
-      if cur_id > target
-      then ok false
-      else
-        let i2 ← i + 1#usize
-        collections.SortedVecSet.contains_loop idIdKeyInst self target i2
-  else ok false
-partial_fixpoint
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::contains]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 209:4-223:5
-    Visibility: public -/
-def collections.SortedVecSet.contains
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K)
-  (key : K) :
-  Result Bool
-  := do
-  let target ← idIdKeyInst.raw_id key
-  collections.SortedVecSet.contains_loop idIdKeyInst self target 0#usize
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::last]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 226:4-233:5
-    Visibility: public -/
-def collections.SortedVecSet.last
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K) :
-  Result (Option K)
-  := do
-  let len := alloc.vec.Vec.len self.items
-  if len = 0#usize
-  then ok none
-  else
-    let i ← len - 1#usize
-    let t ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice K) self.items
-        i
-    ok (some t)
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::insert]: loop 0:
-    Source: 'rust/ommx-core/src/collections.rs', lines 246:8-263:9
-    Visibility: public -/
-@[rust_loop]
-def collections.SortedVecSet.insert_loop
-  {K : Type} (idIdKeyInst : id.IdKey K) (v : alloc.vec.Vec K) (key : K)
-  (target : Std.U64) (len : Std.Usize) (next : alloc.vec.Vec K) (i : Std.Usize)
-  (inserted : Bool) (existed : Bool) :
-  Result ((alloc.vec.Vec K) × Bool × Bool)
-  := do
-  if i < len
-  then
-    let cur ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice K) v i
-    let cur_id ← idIdKeyInst.raw_id cur
-    let (next1, inserted1, existed1) ←
-      if cur_id < target
-      then
-        do
-        let next2 ← alloc.vec.Vec.push next cur
-        ok (next2, inserted, existed)
-      else
-        if cur_id = target
-        then
-          do
-          let next2 ← alloc.vec.Vec.push next cur
-          ok (next2, true, true)
-        else
-          do
-          let (next2, inserted2) ←
-            if inserted
-            then ok (next, inserted)
-            else do
-                 let next3 ← alloc.vec.Vec.push next key
-                 ok (next3, true)
-          let next3 ← alloc.vec.Vec.push next2 cur
-          ok (next3, inserted2, existed)
-    let i1 ← i + 1#usize
-    collections.SortedVecSet.insert_loop idIdKeyInst v key target len next1 i1
-      inserted1 existed1
-  else ok (next, inserted, existed)
-partial_fixpoint
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::insert]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 238:4-271:5
-    Visibility: public -/
-def collections.SortedVecSet.insert
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K)
-  (key : K) :
-  Result (Bool × (collections.SortedVecSet K))
-  := do
-  let target ← idIdKeyInst.raw_id key
-  let len := alloc.vec.Vec.len self.items
-  let i ← len + 1#usize
-  let next := alloc.vec.Vec.with_capacity K i
-  let (next1, inserted, existed) ←
-    collections.SortedVecSet.insert_loop idIdKeyInst self.items key target len
-      next 0#usize false false
-  let next2 ← if inserted
-                then ok next1
-                else alloc.vec.Vec.push next1 key
-  ok (¬ existed, { items := next2 })
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::remove]: loop 0:
-    Source: 'rust/ommx-core/src/collections.rs', lines 281:8-289:9
-    Visibility: public -/
-@[rust_loop]
-def collections.SortedVecSet.remove_loop
-  {K : Type} (idIdKeyInst : id.IdKey K) (v : alloc.vec.Vec K)
-  (target : Std.U64) (len : Std.Usize) (next : alloc.vec.Vec K) (i : Std.Usize)
-  (removed : Bool) :
-  Result ((alloc.vec.Vec K) × Bool)
-  := do
-  if i < len
-  then
-    let cur ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice K) v i
-    let i1 ← idIdKeyInst.raw_id cur
-    let (next1, removed1) ←
-      if i1 = target
-      then ok (next, true)
-      else do
-           let next2 ← alloc.vec.Vec.push next cur
-           ok (next2, removed)
-    let i2 ← i + 1#usize
-    collections.SortedVecSet.remove_loop idIdKeyInst v target len next1 i2
-      removed1
-  else ok (next, removed)
-partial_fixpoint
-
-/-- [ommx_core::collections::{ommx_core::collections::SortedVecSet<K>}::remove]:
-    Source: 'rust/ommx-core/src/collections.rs', lines 274:4-293:5
-    Visibility: public -/
-def collections.SortedVecSet.remove
-  {K : Type} (idIdKeyInst : id.IdKey K) (self : collections.SortedVecSet K)
-  (key : K) :
-  Result (Bool × (collections.SortedVecSet K))
-  := do
-  let target ← idIdKeyInst.raw_id key
-  let len := alloc.vec.Vec.len self.items
-  let next := alloc.vec.Vec.with_capacity K len
-  let (next1, removed) ←
-    collections.SortedVecSet.remove_loop idIdKeyInst self.items target len next
-      0#usize false
-  ok (removed, { items := next1 })
-
 /-- [ommx_core::constraint::{impl core::clone::Clone for ommx_core::constraint::Sense}::clone]:
     Source: 'rust/ommx-core/src/constraint.rs', lines 6:9-6:14
     Visibility: public -/
@@ -1281,14 +751,14 @@ impl_def constraint.Equality.Insts.CoreCmpEq : core.cmp.Eq constraint.Equality
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::VariableID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 14:9-14:14
+    Source: 'rust/ommx-core/src/id.rs', lines 17:9-17:14
     Visibility: public -/
 def id.VariableID.Insts.CoreCloneClone.clone
   (self : id.VariableID) : Result id.VariableID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 14:9-14:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 17:9-17:14 -/
 @[reducible]
 def id.VariableID.Insts.CoreCloneClone : core.clone.Clone id.VariableID := {
   clone := id.VariableID.Insts.CoreCloneClone.clone
@@ -1302,13 +772,13 @@ def linear.Linear.Insts.CoreCloneClone.clone
   :
   Result (linear.Linear N)
   := do
-  let svm ←
-    collections.SortedVecMap.Insts.CoreCloneClone.clone
+  let om ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
       id.VariableID.Insts.CoreCloneClone
       (coefficient.Coefficient.Insts.CoreCloneClone corecloneCloneInst)
       self.terms
   let t ← corecloneCloneInst.clone self.constant
-  ok { terms := svm, constant := t }
+  ok { terms := om, constant := t }
 
 /-- [ommx_core::constraint::{impl core::clone::Clone for ommx_core::constraint::Constraint<N>}::clone]:
     Source: 'rust/ommx-core/src/constraint.rs', lines 30:9-30:14
@@ -1600,28 +1070,28 @@ def decision_variable.DecisionVariable.impl.bound
   ok self.bound
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 14:16-14:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 17:16-17:20 -/
 @[reducible]
 def id.VariableID.Insts.CoreMarkerCopy : core.marker.Copy id.VariableID := {
   cloneInst := id.VariableID.Insts.CoreCloneClone
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 14:22-14:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 17:22-17:31 -/
 @[reducible]
 def id.VariableID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.VariableID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::VariableID> for ommx_core::id::VariableID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 14:22-14:31
+    Source: 'rust/ommx-core/src/id.rs', lines 17:22-17:31
     Visibility: public -/
 def id.VariableID.Insts.CoreCmpPartialEqVariableID.eq
   (self : id.VariableID) (other : id.VariableID) : Result Bool := do
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::VariableID> for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 14:22-14:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 17:22-17:31 -/
 @[reducible]
 impl_def id.VariableID.Insts.CoreCmpPartialEqVariableID : core.cmp.PartialEq
   id.VariableID id.VariableID := {
@@ -1631,14 +1101,14 @@ impl_def id.VariableID.Insts.CoreCmpPartialEqVariableID : core.cmp.PartialEq
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::VariableID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 14:33-14:35
+    Source: 'rust/ommx-core/src/id.rs', lines 17:33-17:35
     Visibility: public -/
 def id.VariableID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.VariableID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 14:33-14:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 17:33-17:35 -/
 @[reducible]
 def id.VariableID.Insts.CoreCmpEq : core.cmp.Eq id.VariableID := {
   partialEqInst := id.VariableID.Insts.CoreCmpPartialEqVariableID
@@ -1646,26 +1116,26 @@ def id.VariableID.Insts.CoreCmpEq : core.cmp.Eq id.VariableID := {
 }
 
 /-- [ommx_core::id::{ommx_core::id::VariableID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 20:4-22:5
+    Source: 'rust/ommx-core/src/id.rs', lines 23:4-25:5
     Visibility: public -/
 def id.VariableID.new (raw : Std.U64) : Result id.VariableID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::VariableID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 25:4-27:5
+    Source: 'rust/ommx-core/src/id.rs', lines 28:4-30:5
     Visibility: public -/
 def id.VariableID.into_inner (self : id.VariableID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::VariableID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 31:4-33:5
+    Source: 'rust/ommx-core/src/id.rs', lines 34:4-36:5
     Visibility: public -/
 def id.VariableID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.VariableID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 30:0-34:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 33:0-37:1 -/
 @[reducible]
 def id.VariableID.Insts.CoreConvertFromU64 : core.convert.From id.VariableID
   Std.U64 := {
@@ -1673,44 +1143,52 @@ def id.VariableID.Insts.CoreConvertFromU64 : core.convert.From id.VariableID
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::VariableID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 37:4-39:5
+    Source: 'rust/ommx-core/src/id.rs', lines 40:4-42:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromVariableID.from
   (value : id.VariableID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::VariableID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 36:0-40:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 39:0-43:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromVariableID : core.convert.From Std.U64
   id.VariableID := {
   «from» := U64.Insts.CoreConvertFromVariableID.from
 }
 
+/-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::VariableID}::from_raw]:
+    Source: 'rust/ommx-core/src/id.rs', lines 50:4-52:5
+    Visibility: public -/
+def id.VariableID.Insts.Ommx_coreIdIdKey.from_raw
+  (raw : Std.U64) : Result id.VariableID := do
+  ok raw
+
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::VariableID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 43:4-45:5
+    Source: 'rust/ommx-core/src/id.rs', lines 46:4-48:5
     Visibility: public -/
 def id.VariableID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.VariableID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 42:0-46:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 45:0-53:1 -/
 @[reducible]
 def id.VariableID.Insts.Ommx_coreIdIdKey : id.IdKey id.VariableID := {
   coremarkerCopyInst := id.VariableID.Insts.CoreMarkerCopy
   raw_id := id.VariableID.Insts.Ommx_coreIdIdKey.raw_id
+  from_raw := id.VariableID.Insts.Ommx_coreIdIdKey.from_raw
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::ConstraintID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 56:9-56:14
+    Source: 'rust/ommx-core/src/id.rs', lines 63:9-63:14
     Visibility: public -/
 def id.ConstraintID.Insts.CoreCloneClone.clone
   (self : id.ConstraintID) : Result id.ConstraintID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 56:9-56:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 63:9-63:14 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreCloneClone : core.clone.Clone id.ConstraintID
   := {
@@ -1718,7 +1196,7 @@ def id.ConstraintID.Insts.CoreCloneClone : core.clone.Clone id.ConstraintID
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 56:16-56:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 63:16-63:20 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy id.ConstraintID
   := {
@@ -1726,21 +1204,21 @@ def id.ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy id.ConstraintID
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 56:22-56:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 63:22-63:31 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.ConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::ConstraintID> for ommx_core::id::ConstraintID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 56:22-56:31
+    Source: 'rust/ommx-core/src/id.rs', lines 63:22-63:31
     Visibility: public -/
 def id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq
   (self : id.ConstraintID) (other : id.ConstraintID) : Result Bool := do
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::ConstraintID> for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 56:22-56:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 63:22-63:31 -/
 @[reducible]
 impl_def id.ConstraintID.Insts.CoreCmpPartialEqConstraintID :
   core.cmp.PartialEq id.ConstraintID id.ConstraintID := {
@@ -1750,14 +1228,14 @@ impl_def id.ConstraintID.Insts.CoreCmpPartialEqConstraintID :
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::ConstraintID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 56:33-56:35
+    Source: 'rust/ommx-core/src/id.rs', lines 63:33-63:35
     Visibility: public -/
 def id.ConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.ConstraintID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 56:33-56:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 63:33-63:35 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.ConstraintID := {
   partialEqInst := id.ConstraintID.Insts.CoreCmpPartialEqConstraintID
@@ -1765,26 +1243,26 @@ def id.ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.ConstraintID := {
 }
 
 /-- [ommx_core::id::{ommx_core::id::ConstraintID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 62:4-64:5
+    Source: 'rust/ommx-core/src/id.rs', lines 69:4-71:5
     Visibility: public -/
 def id.ConstraintID.new (raw : Std.U64) : Result id.ConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::ConstraintID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 67:4-69:5
+    Source: 'rust/ommx-core/src/id.rs', lines 74:4-76:5
     Visibility: public -/
 def id.ConstraintID.into_inner (self : id.ConstraintID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::ConstraintID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 73:4-75:5
+    Source: 'rust/ommx-core/src/id.rs', lines 80:4-82:5
     Visibility: public -/
 def id.ConstraintID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.ConstraintID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 72:0-76:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 79:0-83:1 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
   id.ConstraintID Std.U64 := {
@@ -1792,44 +1270,52 @@ def id.ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::ConstraintID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 79:4-81:5
+    Source: 'rust/ommx-core/src/id.rs', lines 86:4-88:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromConstraintID.from
   (value : id.ConstraintID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::ConstraintID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 78:0-82:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 85:0-89:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromConstraintID : core.convert.From Std.U64
   id.ConstraintID := {
   «from» := U64.Insts.CoreConvertFromConstraintID.from
 }
 
+/-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::ConstraintID}::from_raw]:
+    Source: 'rust/ommx-core/src/id.rs', lines 96:4-98:5
+    Visibility: public -/
+def id.ConstraintID.Insts.Ommx_coreIdIdKey.from_raw
+  (raw : Std.U64) : Result id.ConstraintID := do
+  ok raw
+
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::ConstraintID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 85:4-87:5
+    Source: 'rust/ommx-core/src/id.rs', lines 92:4-94:5
     Visibility: public -/
 def id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.ConstraintID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 84:0-88:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 91:0-99:1 -/
 @[reducible]
 def id.ConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey id.ConstraintID := {
   coremarkerCopyInst := id.ConstraintID.Insts.CoreMarkerCopy
   raw_id := id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+  from_raw := id.ConstraintID.Insts.Ommx_coreIdIdKey.from_raw
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::IndicatorConstraintID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 98:9-98:14
+    Source: 'rust/ommx-core/src/id.rs', lines 109:9-109:14
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreCloneClone.clone
   (self : id.IndicatorConstraintID) : Result id.IndicatorConstraintID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 98:9-98:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 109:9-109:14 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreCloneClone : core.clone.Clone
   id.IndicatorConstraintID := {
@@ -1837,7 +1323,7 @@ def id.IndicatorConstraintID.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 98:16-98:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 109:16-109:20 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
   id.IndicatorConstraintID := {
@@ -1845,14 +1331,14 @@ def id.IndicatorConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 98:22-98:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 109:22-109:31 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.IndicatorConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::IndicatorConstraintID> for ommx_core::id::IndicatorConstraintID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 98:22-98:31
+    Source: 'rust/ommx-core/src/id.rs', lines 109:22-109:31
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID.eq
   (self : id.IndicatorConstraintID) (other : id.IndicatorConstraintID) :
@@ -1861,7 +1347,7 @@ def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID.eq
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::IndicatorConstraintID> for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 98:22-98:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 109:22-109:31 -/
 @[reducible]
 impl_def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID :
   core.cmp.PartialEq id.IndicatorConstraintID id.IndicatorConstraintID := {
@@ -1871,14 +1357,14 @@ impl_def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID :
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::IndicatorConstraintID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 98:33-98:35
+    Source: 'rust/ommx-core/src/id.rs', lines 109:33-109:35
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.IndicatorConstraintID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 98:33-98:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 109:33-109:35 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreCmpEq : core.cmp.Eq
   id.IndicatorConstraintID := {
@@ -1889,28 +1375,28 @@ def id.IndicatorConstraintID.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [ommx_core::id::{ommx_core::id::IndicatorConstraintID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 104:4-106:5
+    Source: 'rust/ommx-core/src/id.rs', lines 115:4-117:5
     Visibility: public -/
 def id.IndicatorConstraintID.new
   (raw : Std.U64) : Result id.IndicatorConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::IndicatorConstraintID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 109:4-111:5
+    Source: 'rust/ommx-core/src/id.rs', lines 120:4-122:5
     Visibility: public -/
 def id.IndicatorConstraintID.into_inner
   (self : id.IndicatorConstraintID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::IndicatorConstraintID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 115:4-117:5
+    Source: 'rust/ommx-core/src/id.rs', lines 126:4-128:5
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.IndicatorConstraintID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 114:0-118:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 125:0-129:1 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreConvertFromU64 : core.convert.From
   id.IndicatorConstraintID Std.U64 := {
@@ -1918,34 +1404,42 @@ def id.IndicatorConstraintID.Insts.CoreConvertFromU64 : core.convert.From
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::IndicatorConstraintID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 121:4-123:5
+    Source: 'rust/ommx-core/src/id.rs', lines 132:4-134:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromIndicatorConstraintID.from
   (value : id.IndicatorConstraintID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::IndicatorConstraintID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 120:0-124:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 131:0-135:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromIndicatorConstraintID : core.convert.From Std.U64
   id.IndicatorConstraintID := {
   «from» := U64.Insts.CoreConvertFromIndicatorConstraintID.from
 }
 
+/-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::IndicatorConstraintID}::from_raw]:
+    Source: 'rust/ommx-core/src/id.rs', lines 142:4-144:5
+    Visibility: public -/
+def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.from_raw
+  (raw : Std.U64) : Result id.IndicatorConstraintID := do
+  ok raw
+
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::IndicatorConstraintID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 127:4-129:5
+    Source: 'rust/ommx-core/src/id.rs', lines 138:4-140:5
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.IndicatorConstraintID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 126:0-130:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 137:0-145:1 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey
   id.IndicatorConstraintID := {
   coremarkerCopyInst := id.IndicatorConstraintID.Insts.CoreMarkerCopy
   raw_id := id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+  from_raw := id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.from_raw
 }
 
 /-- [ommx_core::indicator::{impl core::clone::Clone for ommx_core::indicator::IndicatorTriggerValue}::clone]:
@@ -2155,18 +1649,18 @@ def instance.Instance.Insts.CoreCloneClone.clone
   := do
   let l ←
     linear.Linear.Insts.CoreCloneClone.clone corecloneCloneInst self.objective
-  let svm ←
-    collections.SortedVecMap.Insts.CoreCloneClone.clone
+  let om ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
       id.VariableID.Insts.CoreCloneClone
       (decision_variable.DecisionVariable.Insts.CoreCloneClone
       corecloneCloneInst) self.decision_variables
-  let svm1 ←
-    collections.SortedVecMap.Insts.CoreCloneClone.clone
+  let om1 ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
       id.ConstraintID.Insts.CoreCloneClone
       (constraint.Constraint.Insts.CoreCloneClone corecloneCloneInst)
       self.constraints
-  let svm2 ←
-    collections.SortedVecMap.Insts.CoreCloneClone.clone
+  let om2 ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
       id.IndicatorConstraintID.Insts.CoreCloneClone
       (indicator.IndicatorConstraint.Insts.CoreCloneClone corecloneCloneInst)
       self.indicator_constraints
@@ -2175,9 +1669,9 @@ def instance.Instance.Insts.CoreCloneClone.clone
       self
         with
         objective := l,
-        decision_variables := svm,
-        constraints := svm1,
-        indicator_constraints := svm2
+        decision_variables := om,
+        constraints := om1,
+        indicator_constraints := om2
     }
 
 /-- Trait implementation: [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::Instance<N>}]
@@ -2189,120 +1683,118 @@ def instance.Instance.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 113:4-115:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 144:4-146:5
     Visibility: public -/
 def linear.Linear.impl.terms
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
-  Result (collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
+  Result (collections.OrderedMap id.VariableID (coefficient.Coefficient N))
   := do
   ok self.terms
 
 /-- [ommx_core::instance::check_linear_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 163:4-171:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 162:4-168:1 -/
 @[rust_loop]
 def instance.check_linear_variables_loop
   {N : Type}
-  («variables» : collections.SortedVecMap id.VariableID
-  (decision_variable.DecisionVariable N))
-  (terms : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (i : Std.Usize) :
-  Result (core.result.Result Unit instance.InstanceError)
-  := do
-  let i1 := Slice.len terms
-  if i < i1
-  then
-    let (var_id, _) ← Slice.index_usize terms i
-    let b ←
-      collections.SortedVecMap.contains_key
-        id.VariableID.Insts.Ommx_coreIdIdKey «variables» var_id
-    if b
-    then
-      let i2 ← i + 1#usize
-      instance.check_linear_variables_loop «variables» terms i2
-    else
-      ok (core.result.Result.Err (instance.InstanceError.MissingVariable
-        var_id))
-  else ok (core.result.Result.Ok ())
-partial_fixpoint
-
-/-- [ommx_core::instance::check_linear_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 157:0-171:1 -/
-def instance.check_linear_variables
-  {N : Type} (scalarScalarInst : scalar.Scalar N) (expr : linear.Linear N)
-  («variables» : collections.SortedVecMap id.VariableID
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let svm ← linear.Linear.impl.terms scalarScalarInst expr
-  let terms ←
-    collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey svm
-  instance.check_linear_variables_loop «variables» terms 0#usize
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (var_id, _) := p
+    let b ←
+      collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey
+        «variables» var_id
+    if b
+    then instance.check_linear_variables_loop it1 «variables»
+    else
+      ok (core.result.Result.Err (instance.InstanceError.MissingVariable
+        var_id))
+partial_fixpoint
+
+/-- [ommx_core::instance::check_linear_variables]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 157:0-168:1 -/
+def instance.check_linear_variables
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (expr : linear.Linear N)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let om ← linear.Linear.impl.terms scalarScalarInst expr
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey om
+  instance.check_linear_variables_loop it «variables»
 
 /-- [ommx_core::instance::check_constraints_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 179:4-184:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 175:4-179:1 -/
 @[rust_loop]
 def instance.check_constraints_variables_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  («variables» : collections.SortedVecMap id.VariableID
-  (decision_variable.DecisionVariable N))
-  (c_slice : Slice (id.ConstraintID × (constraint.Constraint N)))
-  (i : Std.Usize) :
+  (it : collections.MapIter id.ConstraintID (constraint.Constraint N))
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let i1 := Slice.len c_slice
-  if i < i1
-  then
-    let (_, c) ← Slice.index_usize c_slice i
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, c) := p
     let l ← constraint.Constraint.impl.function c
     let r ← instance.check_linear_variables scalarScalarInst l «variables»
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue _ =>
-      let i2 ← i + 1#usize
-      instance.check_constraints_variables_loop scalarScalarInst «variables»
-        c_slice i2
+      instance.check_constraints_variables_loop scalarScalarInst it1
+        «variables»
     | core.ops.control_flow.ControlFlow.Break residual =>
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Unit (core.convert.FromSame instance.InstanceError) residual
-  else ok (core.result.Result.Ok ())
 partial_fixpoint
 
 /-- [ommx_core::instance::check_constraints_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 173:0-184:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 170:0-179:1 -/
 def instance.check_constraints_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (constraints : collections.SortedVecMap id.ConstraintID
-  (constraint.Constraint N))
-  («variables» : collections.SortedVecMap id.VariableID
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let c_slice ←
-    collections.SortedVecMap.as_slice id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
       constraints
-  instance.check_constraints_variables_loop scalarScalarInst «variables»
-    c_slice 0#usize
+  instance.check_constraints_variables_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_indicators_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 192:4-207:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 186:4-199:1 -/
 @[rust_loop]
 def instance.check_indicators_variables_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  («variables» : collections.SortedVecMap id.VariableID
-  (decision_variable.DecisionVariable N))
-  (ic_slice : Slice (id.IndicatorConstraintID × (indicator.IndicatorConstraint
-  N))) (j : Std.Usize) :
+  (it : collections.MapIter id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let i := Slice.len ic_slice
-  if j < i
-  then
-    let (ic_id, ic) ← Slice.index_usize ic_slice j
+  let (o, it1) ←
+    collections.MapIter.next id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (ic_id, ic) := p
     let ind_var ← indicator.IndicatorConstraint.impl.indicator_variable ic
-    let o ←
-      collections.SortedVecMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+    let o1 ←
+      collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
         «variables» ind_var
-    match o with
+    match o1 with
     | none =>
       ok (core.result.Result.Err (instance.InstanceError.MissingVariable
         ind_var))
@@ -2324,49 +1816,48 @@ def instance.check_indicators_variables_loop
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | core.ops.control_flow.ControlFlow.Continue _ =>
-          let j1 ← j + 1#usize
-          instance.check_indicators_variables_loop scalarScalarInst
-            «variables» ic_slice j1
+          instance.check_indicators_variables_loop scalarScalarInst it1
+            «variables»
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame instance.InstanceError) residual
-  else ok (core.result.Result.Ok ())
 partial_fixpoint
 
 /-- [ommx_core::instance::check_indicators_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 186:0-207:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 181:0-199:1 -/
 def instance.check_indicators_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (indicators : collections.SortedVecMap id.IndicatorConstraintID
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N))
-  («variables» : collections.SortedVecMap id.VariableID
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let ic_slice ←
-    collections.SortedVecMap.as_slice
-      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey indicators
-  instance.check_indicators_variables_loop scalarScalarInst «variables»
-    ic_slice 0#usize
+  let it ←
+    collections.OrderedMap.iter id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+      indicators
+  instance.check_indicators_variables_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_indicator_body_kinds]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 214:4-229:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 206:4-219:1 -/
 @[rust_loop]
 def instance.check_indicator_body_kinds_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (terms : Slice (id.VariableID × (coefficient.Coefficient N)))
-  («variables» : collections.SortedVecMap id.VariableID
-  (decision_variable.DecisionVariable N)) (i : Std.Usize) :
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.IndicatorConversionError)
   := do
-  let i1 := Slice.len terms
-  if i < i1
-  then
-    let (var_id, _) ← Slice.index_usize terms i
-    let o ←
-      collections.SortedVecMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (var_id, _) := p
+    let o1 ←
+      collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
         «variables» var_id
-    match o with
+    match o1 with
     | none =>
       ok (core.result.Result.Err
         (instance.IndicatorConversionError.MissingVariable var_id))
@@ -2391,80 +1882,69 @@ def instance.check_indicator_body_kinds_loop
             (instance.IndicatorConversionError.UnsupportedVariableKind var_id
             kind))
         else
-          let i2 ← i + 1#usize
-          instance.check_indicator_body_kinds_loop scalarScalarInst terms
-            «variables» i2
-  else ok (core.result.Result.Ok ())
+          instance.check_indicator_body_kinds_loop scalarScalarInst it1
+            «variables»
 partial_fixpoint
 
 /-- [ommx_core::instance::check_indicator_body_kinds]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 209:0-229:1 -/
-@[reducible]
+    Source: 'rust/ommx-core/src/instance.rs', lines 201:0-219:1 -/
 def instance.check_indicator_body_kinds
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (terms : Slice (id.VariableID × (coefficient.Coefficient N)))
-  («variables» : collections.SortedVecMap id.VariableID
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) :
   Result (core.result.Result Unit instance.IndicatorConversionError)
   := do
-  instance.check_indicator_body_kinds_loop scalarScalarInst terms «variables»
-    0#usize
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+  instance.check_indicator_body_kinds_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_disjoint_constraint_ids]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 239:4-252:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 226:4-233:1 -/
 @[rust_loop]
 def instance.check_disjoint_constraint_ids_loop
-  {N : Type} (c_slice : Slice (id.ConstraintID × (constraint.Constraint N)))
-  (ic_slice : Slice (id.IndicatorConstraintID × (indicator.IndicatorConstraint
-  N))) (i : Std.Usize) (j : Std.Usize) :
+  {N : Type}
+  (it : collections.MapIter id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let i1 := Slice.len c_slice
-  if i < i1
-  then
-    let i2 := Slice.len ic_slice
-    if j < i2
+  let (o, it1) ←
+    collections.MapIter.next id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (ic_id, _) := p
+    let raw ← id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id ic_id
+    let ci ← id.ConstraintID.new raw
+    let b ←
+      collections.OrderedMap.contains_key
+        id.ConstraintID.Insts.Ommx_coreIdIdKey constraints ci
+    if b
     then
-      let (ci, _) ← Slice.index_usize c_slice i
-      let cid ← id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id ci
-      let (ici, _) ← Slice.index_usize ic_slice j
-      let iid ← id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id ici
-      if cid = iid
-      then
-        ok (core.result.Result.Err
-          (instance.InstanceError.DuplicateConstraintID cid))
-      else
-        if cid < iid
-        then
-          let i3 ← i + 1#usize
-          instance.check_disjoint_constraint_ids_loop c_slice ic_slice i3 j
-        else
-          let j1 ← j + 1#usize
-          instance.check_disjoint_constraint_ids_loop c_slice ic_slice i j1
-    else ok (core.result.Result.Ok ())
-  else ok (core.result.Result.Ok ())
+      ok (core.result.Result.Err (instance.InstanceError.DuplicateConstraintID
+        raw))
+    else instance.check_disjoint_constraint_ids_loop it1 constraints
 partial_fixpoint
 
 /-- [ommx_core::instance::check_disjoint_constraint_ids]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 231:0-252:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 221:0-233:1 -/
 def instance.check_disjoint_constraint_ids
   {N : Type}
-  (constraints : collections.SortedVecMap id.ConstraintID
-  (constraint.Constraint N))
-  (indicators : collections.SortedVecMap id.IndicatorConstraintID
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N)) :
   Result (core.result.Result Unit instance.InstanceError)
   := do
-  let c_slice ←
-    collections.SortedVecMap.as_slice id.ConstraintID.Insts.Ommx_coreIdIdKey
-      constraints
-  let ic_slice ←
-    collections.SortedVecMap.as_slice
-      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey indicators
-  instance.check_disjoint_constraint_ids_loop c_slice ic_slice 0#usize 0#usize
+  let it ←
+    collections.OrderedMap.iter id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+      indicators
+  instance.check_disjoint_constraint_ids_loop it constraints
 
 /-- [ommx_core::instance::max_opt_u64]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 254:0-267:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 235:0-248:1 -/
 def instance.max_opt_u64
   (a : Option Std.U64) (b : Option Std.U64) : Result (Option Std.U64) := do
   match a with
@@ -2479,7 +1959,7 @@ def instance.max_opt_u64
                 else ok b
 
 /-- [ommx_core::instance::advance_next_id]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 274:4-284:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 255:4-265:1 -/
 @[rust_loop]
 def instance.advance_next_id_loop
   (next : Option Std.U64) (count : Std.Usize) (i : Std.Usize) :
@@ -2500,7 +1980,7 @@ def instance.advance_next_id_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::advance_next_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 269:0-284:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 250:0-265:1 -/
 @[reducible]
 def instance.advance_next_id
   (next : Option Std.U64) (count : Std.Usize) :
@@ -2510,7 +1990,7 @@ def instance.advance_next_id
   instance.advance_next_id_loop next count 0#usize
 
 /-- [ommx_core::instance::map_linear_err]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 286:0-291:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 267:0-272:1 -/
 def instance.map_linear_err
   (err : linear.LinearError) : Result instance.IndicatorConversionError := do
   match err with
@@ -2520,16 +2000,16 @@ def instance.map_linear_err
     ok (instance.IndicatorConversionError.MissingVariable v)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::with_reserved_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 315:4-352:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 296:4-333:5
     Visibility: public -/
 def instance.Instance.with_reserved_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
   (objective : linear.Linear N)
-  (decision_variables : collections.SortedVecMap id.VariableID
+  (decision_variables : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N))
-  (constraints : collections.SortedVecMap id.ConstraintID
-  (constraint.Constraint N))
-  (indicator_constraints : collections.SortedVecMap id.IndicatorConstraintID
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicator_constraints : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N)) (reserved_max_id : Option Std.U64) :
   Result (core.result.Result (instance.Instance N) instance.InstanceError)
   := do
@@ -2558,7 +2038,7 @@ def instance.Instance.with_reserved_constraint_id
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
           let o ←
-            collections.SortedVecMap.last_key
+            collections.OrderedMap.last_key
               id.ConstraintID.Insts.Ommx_coreIdIdKey constraints
           let max_regular ←
             match o with
@@ -2568,7 +2048,7 @@ def instance.Instance.with_reserved_constraint_id
               let i ← id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id k
               ok (some i)
           let o1 ←
-            collections.SortedVecMap.last_key
+            collections.OrderedMap.last_key
               id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
               indicator_constraints
           let max_indicator ←
@@ -2621,16 +2101,16 @@ def instance.Instance.with_reserved_constraint_id
       residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::new]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 295:4-310:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 276:4-291:5
     Visibility: public -/
 def instance.Instance.new
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
   (objective : linear.Linear N)
-  (decision_variables : collections.SortedVecMap id.VariableID
+  (decision_variables : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N))
-  (constraints : collections.SortedVecMap id.ConstraintID
-  (constraint.Constraint N))
-  (indicator_constraints : collections.SortedVecMap id.IndicatorConstraintID
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicator_constraints : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N)) :
   Result (core.result.Result (instance.Instance N) instance.InstanceError)
   := do
@@ -2638,7 +2118,7 @@ def instance.Instance.new
     objective decision_variables constraints indicator_constraints none
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sense]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 355:4-357:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 336:4-338:5
     Visibility: public -/
 def instance.Instance.impl.sense
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -2648,7 +2128,7 @@ def instance.Instance.impl.sense
   ok self.sense
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::objective]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 360:4-362:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 341:4-343:5
     Visibility: public -/
 def instance.Instance.impl.objective
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -2658,39 +2138,39 @@ def instance.Instance.impl.objective
   ok self.objective
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::decision_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 365:4-367:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 346:4-348:5
     Visibility: public -/
 def instance.Instance.impl.decision_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
-  Result (collections.SortedVecMap id.VariableID
+  Result (collections.OrderedMap id.VariableID
     (decision_variable.DecisionVariable N))
   := do
   ok self.decision_variables
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 370:4-372:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 351:4-353:5
     Visibility: public -/
 def instance.Instance.impl.constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
-  Result (collections.SortedVecMap id.ConstraintID (constraint.Constraint N))
+  Result (collections.OrderedMap id.ConstraintID (constraint.Constraint N))
   := do
   ok self.constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::indicator_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 375:4-379:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 356:4-360:5
     Visibility: public -/
 def instance.Instance.impl.indicator_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
-  Result (collections.SortedVecMap id.IndicatorConstraintID
+  Result (collections.OrderedMap id.IndicatorConstraintID
     (indicator.IndicatorConstraint N))
   := do
   ok self.indicator_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 383:4-385:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 364:4-366:5
     Visibility: public -/
 def instance.Instance.impl.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -2700,16 +2180,16 @@ def instance.Instance.impl.next_constraint_id
   ok self.next_constraint_id
 
 /-- [ommx_core::linear::scale_term_bound]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 302:0-318:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 282:0-298:1 -/
 def linear.scale_term_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  («variables» : collections.SortedVecMap id.VariableID
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) (var_id : id.VariableID)
   (coeff : coefficient.Coefficient N) :
   Result (core.result.Result (bound.Bound N) linear.LinearError)
   := do
   let o ←
-    collections.SortedVecMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
       «variables» var_id
   match o with
   | none =>
@@ -2730,20 +2210,21 @@ def linear.scale_term_bound
       ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::evaluate_bound_terms]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 326:4-336:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 306:4-314:1 -/
 @[rust_loop]
 def linear.evaluate_bound_terms_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (terms : Slice (id.VariableID × (coefficient.Coefficient N)))
-  («variables» : collections.SortedVecMap id.VariableID
-  (decision_variable.DecisionVariable N)) (acc : bound.Bound N) (i : Std.Usize)
-  :
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) (acc : bound.Bound N) :
   Result (core.result.Result (bound.Bound N) linear.LinearError)
   := do
-  let i1 := Slice.len terms
-  if i < i1
-  then
-    let (var_id, coeff) ← Slice.index_usize terms i
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok acc)
+  | some p =>
+    let (var_id, coeff) := p
     let r ←
       linear.scale_term_bound scalarScalarInst «variables» var_id coeff
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -2752,36 +2233,33 @@ def linear.evaluate_bound_terms_loop
       let r1 ← bound.Bound.add_ref scalarScalarInst acc val
       match r1 with
       | core.result.Result.Ok b =>
-        let i2 ← i + 1#usize
-        linear.evaluate_bound_terms_loop scalarScalarInst terms «variables» b
-          i2
+        linear.evaluate_bound_terms_loop scalarScalarInst it1 «variables» b
       | core.result.Result.Err _ =>
         ok (core.result.Result.Err linear.LinearError.NonFinite)
     | core.ops.control_flow.ControlFlow.Break residual =>
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         (bound.Bound N) (core.convert.FromSame linear.LinearError) residual
-  else ok (core.result.Result.Ok acc)
 partial_fixpoint
 
 /-- [ommx_core::linear::evaluate_bound_terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 320:0-336:1 -/
-@[reducible]
+    Source: 'rust/ommx-core/src/linear.rs', lines 300:0-314:1 -/
 def linear.evaluate_bound_terms
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (terms : Slice (id.VariableID × (coefficient.Coefficient N)))
-  («variables» : collections.SortedVecMap id.VariableID
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) (acc : bound.Bound N) :
   Result (core.result.Result (bound.Bound N) linear.LinearError)
   := do
-  linear.evaluate_bound_terms_loop scalarScalarInst terms «variables» acc
-    0#usize
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+  linear.evaluate_bound_terms_loop scalarScalarInst it «variables» acc
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate_bound]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 290:4-299:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 270:4-279:5
     Visibility: public -/
 def linear.Linear.evaluate_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
-  («variables» : collections.SortedVecMap id.VariableID
+  («variables» : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N)) :
   Result (core.result.Result (bound.Bound N) linear.LinearError)
   := do
@@ -2789,197 +2267,86 @@ def linear.Linear.evaluate_bound
   let r ← bound.Bound.point scalarScalarInst t
   match r with
   | core.result.Result.Ok b =>
-    let s ←
-      collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey
-        self.terms
-    linear.evaluate_bound_terms scalarScalarInst s «variables» b
+    linear.evaluate_bound_terms scalarScalarInst self.terms «variables» b
   | core.result.Result.Err _ =>
     ok (core.result.Result.Err linear.LinearError.NonFinite)
 
-/-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]: loop 1:
-    Source: 'rust/ommx-core/src/linear.rs', lines 183:8-187:9
-    Visibility: public -/
-@[rust_loop]
-def linear.Linear.add_ref_loop0_loop0
+/-- [ommx_core::linear::merge_coeff]:
+    Source: 'rust/ommx-core/src/linear.rs', lines 62:0-74:1 -/
+def linear.merge_coeff
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (lhs_slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (merged : collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  (i : Std.Usize) :
-  Result (collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (var : id.VariableID) (coeff : coefficient.Coefficient N) :
+  Result (core.result.Result (Option (coefficient.Coefficient N))
+    linear.LinearError)
   := do
-  let i1 := Slice.len lhs_slice
-  if i < i1
-  then
-    let (lk, lv) ← Slice.index_usize lhs_slice i
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey terms var
+  match o with
+  | none =>
     let c ←
       coefficient.Coefficient.Insts.CoreCloneClone.clone
-        scalarScalarInst.corecloneCloneInst lv
-    let (_, merged1) ←
-      collections.SortedVecMap.try_push_ascending
-        id.VariableID.Insts.Ommx_coreIdIdKey merged lk c
-    let i2 ← i + 1#usize
-    linear.Linear.add_ref_loop0_loop0 scalarScalarInst lhs_slice merged1 i2
-  else ok merged
-partial_fixpoint
+        scalarScalarInst.corecloneCloneInst coeff
+    ok (core.result.Result.Ok (some c))
+  | some existing =>
+    let r ← coefficient.Coefficient.add_ref scalarScalarInst existing coeff
+    match r with
+    | core.result.Result.Ok opt => ok (core.result.Result.Ok opt)
+    | core.result.Result.Err _ =>
+      ok (core.result.Result.Err linear.LinearError.NonFinite)
 
-/-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]: loop 2:
-    Source: 'rust/ommx-core/src/linear.rs', lines 189:8-193:9
-    Visibility: public -/
+/-- [ommx_core::linear::merge_terms]: loop 0:
+    Source: 'rust/ommx-core/src/linear.rs', lines 81:4-93:1 -/
 @[rust_loop]
-def linear.Linear.add_ref_loop0_loop1
+def linear.merge_terms_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (rhs_slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (merged : collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  (j : Std.Usize) :
-  Result (collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (acc : collections.OrderedMap id.VariableID (coefficient.Coefficient N)) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID
+    (coefficient.Coefficient N)) linear.LinearError)
   := do
-  let i := Slice.len rhs_slice
-  if j < i
-  then
-    let (rk, rv) ← Slice.index_usize rhs_slice j
-    let c ←
-      coefficient.Coefficient.Insts.CoreCloneClone.clone
-        scalarScalarInst.corecloneCloneInst rv
-    let (_, merged1) ←
-      collections.SortedVecMap.try_push_ascending
-        id.VariableID.Insts.Ommx_coreIdIdKey merged rk c
-    let j1 ← j + 1#usize
-    linear.Linear.add_ref_loop0_loop1 scalarScalarInst rhs_slice merged1 j1
-  else ok merged
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok acc)
+  | some p =>
+    let (rk, rv) := p
+    let r ← linear.merge_coeff scalarScalarInst acc rk rv
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | none =>
+        let (_, acc1) ←
+          collections.OrderedMap.remove id.VariableID.Insts.Ommx_coreIdIdKey
+            acc rk
+        linear.merge_terms_loop scalarScalarInst it1 acc1
+      | some c =>
+        let (_, acc1) ←
+          collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+            acc rk c
+        linear.merge_terms_loop scalarScalarInst it1 acc1
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+        (core.convert.FromSame linear.LinearError) residual
 partial_fixpoint
 
-/-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]: loop 3:
-    Source: 'rust/ommx-core/src/linear.rs', lines 183:8-187:9
-    Visibility: public -/
-@[rust_loop]
-def linear.Linear.add_ref_loop0_loop2
+/-- [ommx_core::linear::merge_terms]:
+    Source: 'rust/ommx-core/src/linear.rs', lines 76:0-93:1 -/
+def linear.merge_terms
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (lhs_slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (merged : collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  (i : Std.Usize) :
-  Result (collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
+  (acc : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (rhs : collections.OrderedMap id.VariableID (coefficient.Coefficient N)) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID
+    (coefficient.Coefficient N)) linear.LinearError)
   := do
-  let i1 := Slice.len lhs_slice
-  if i < i1
-  then
-    let (lk, lv) ← Slice.index_usize lhs_slice i
-    let c ←
-      coefficient.Coefficient.Insts.CoreCloneClone.clone
-        scalarScalarInst.corecloneCloneInst lv
-    let (_, merged1) ←
-      collections.SortedVecMap.try_push_ascending
-        id.VariableID.Insts.Ommx_coreIdIdKey merged lk c
-    let i2 ← i + 1#usize
-    linear.Linear.add_ref_loop0_loop2 scalarScalarInst lhs_slice merged1 i2
-  else ok merged
-partial_fixpoint
-
-/-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]: loop 4:
-    Source: 'rust/ommx-core/src/linear.rs', lines 189:8-193:9
-    Visibility: public -/
-@[rust_loop]
-def linear.Linear.add_ref_loop0_loop3
-  {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (rhs_slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (merged : collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  (j : Std.Usize) :
-  Result (collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  := do
-  let i := Slice.len rhs_slice
-  if j < i
-  then
-    let (rk, rv) ← Slice.index_usize rhs_slice j
-    let c ←
-      coefficient.Coefficient.Insts.CoreCloneClone.clone
-        scalarScalarInst.corecloneCloneInst rv
-    let (_, merged1) ←
-      collections.SortedVecMap.try_push_ascending
-        id.VariableID.Insts.Ommx_coreIdIdKey merged rk c
-    let j1 ← j + 1#usize
-    linear.Linear.add_ref_loop0_loop3 scalarScalarInst rhs_slice merged1 j1
-  else ok merged
-partial_fixpoint
-
-/-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 159:8-199:5
-    Visibility: public -/
-@[rust_loop]
-def linear.Linear.add_ref_loop0
-  {N : Type} (scalarScalarInst : scalar.Scalar N) (constant : N)
-  (lhs_slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (rhs_slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (merged : collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  (i : Std.Usize) (j : Std.Usize) :
-  Result (core.result.Result (linear.Linear N) linear.LinearError)
-  := do
-  let i1 := Slice.len lhs_slice
-  if i < i1
-  then
-    let i2 := Slice.len rhs_slice
-    if j < i2
-    then
-      let (lk, lv) ← Slice.index_usize lhs_slice i
-      let (rk, rv) ← Slice.index_usize rhs_slice j
-      let lid ← id.VariableID.Insts.Ommx_coreIdIdKey.raw_id lk
-      let rid ← id.VariableID.Insts.Ommx_coreIdIdKey.raw_id rk
-      if lid < rid
-      then
-        let c ←
-          coefficient.Coefficient.Insts.CoreCloneClone.clone
-            scalarScalarInst.corecloneCloneInst lv
-        let (_, merged1) ←
-          collections.SortedVecMap.try_push_ascending
-            id.VariableID.Insts.Ommx_coreIdIdKey merged lk c
-        let i3 ← i + 1#usize
-        linear.Linear.add_ref_loop0 scalarScalarInst constant lhs_slice
-          rhs_slice merged1 i3 j
-      else
-        if rid < lid
-        then
-          let c ←
-            coefficient.Coefficient.Insts.CoreCloneClone.clone
-              scalarScalarInst.corecloneCloneInst rv
-          let (_, merged1) ←
-            collections.SortedVecMap.try_push_ascending
-              id.VariableID.Insts.Ommx_coreIdIdKey merged rk c
-          let j1 ← j + 1#usize
-          linear.Linear.add_ref_loop0 scalarScalarInst constant lhs_slice
-            rhs_slice merged1 i j1
-        else
-          let r ← coefficient.Coefficient.add_ref scalarScalarInst lv rv
-          match r with
-          | core.result.Result.Ok o =>
-            let merged1 ←
-              match o with
-              | none => ok merged
-              | some sum =>
-                do
-                let (_, merged2) ←
-                  collections.SortedVecMap.try_push_ascending
-                    id.VariableID.Insts.Ommx_coreIdIdKey merged lk sum
-                ok merged2
-            let i3 ← i + 1#usize
-            let j1 ← j + 1#usize
-            linear.Linear.add_ref_loop0 scalarScalarInst constant lhs_slice
-              rhs_slice merged1 i3 j1
-          | core.result.Result.Err _ =>
-            ok (core.result.Result.Err linear.LinearError.NonFinite)
-    else
-      let merged1 ←
-        linear.Linear.add_ref_loop0_loop0 scalarScalarInst lhs_slice merged i
-      let merged2 ←
-        linear.Linear.add_ref_loop0_loop1 scalarScalarInst rhs_slice merged1 j
-      ok (core.result.Result.Ok { terms := merged2, constant })
-  else
-    let merged1 ←
-      linear.Linear.add_ref_loop0_loop2 scalarScalarInst lhs_slice merged i
-    let merged2 ←
-      linear.Linear.add_ref_loop0_loop3 scalarScalarInst rhs_slice merged1 j
-    ok (core.result.Result.Ok { terms := merged2, constant })
-partial_fixpoint
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey rhs
+  linear.merge_terms_loop scalarScalarInst it acc
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 147:4-199:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 175:4-185:5
     Visibility: public -/
 def linear.Linear.add_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -2990,63 +2357,63 @@ def linear.Linear.add_ref
   let b ← scalarScalarInst.is_finite constant
   if b
   then
-    let lhs_slice ←
-      collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey
-        self.terms
-    let rhs_slice ←
-      collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey
-        rhs.terms
-    let merged ←
-      collections.SortedVecMap.new (coefficient.Coefficient N)
-        id.VariableID.Insts.Ommx_coreIdIdKey
-    linear.Linear.add_ref_loop0 scalarScalarInst constant lhs_slice rhs_slice
-      merged 0#usize 0#usize
+    let om ←
+      collections.OrderedMap.Insts.CoreCloneClone.clone
+        id.VariableID.Insts.CoreCloneClone
+        (coefficient.Coefficient.Insts.CoreCloneClone
+        scalarScalarInst.corecloneCloneInst) self.terms
+    let r ← linear.merge_terms scalarScalarInst om rhs.terms
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok { terms := val, constant })
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (linear.Linear N) (core.convert.FromSame linear.LinearError) residual
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::neg_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 132:8-136:9
+    Source: 'rust/ommx-core/src/linear.rs', lines 162:8-164:9
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.neg_ref_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
-  (slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (next_terms : collections.SortedVecMap id.VariableID (coefficient.Coefficient
-  N)) (i : Std.Usize) :
-  Result (collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (next_terms : collections.OrderedMap id.VariableID (coefficient.Coefficient
+  N)) :
+  Result (collections.OrderedMap id.VariableID (coefficient.Coefficient N))
   := do
-  let i1 := Slice.len slice
-  if i < i1
-  then
-    let (var_id, coeff) ← Slice.index_usize slice i
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok next_terms
+  | some p =>
+    let (var_id, coeff) := p
     let c ← coefficient.Coefficient.neg_ref scalarScalarInst coeff
     let (_, next_terms1) ←
-      collections.SortedVecMap.try_push_ascending
-        id.VariableID.Insts.Ommx_coreIdIdKey next_terms var_id c
-    let i2 ← i + 1#usize
-    linear.Linear.neg_ref_loop scalarScalarInst slice next_terms1 i2
-  else ok next_terms
+      collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+        next_terms var_id c
+    linear.Linear.neg_ref_loop scalarScalarInst it1 next_terms1
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::neg_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 128:4-141:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 159:4-169:5
     Visibility: public -/
 def linear.Linear.neg_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
   Result (linear.Linear N)
   := do
-  let slice ←
-    collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey
-      self.terms
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey self.terms
   let next_terms ←
-    collections.SortedVecMap.new (coefficient.Coefficient N)
+    collections.OrderedMap.new (coefficient.Coefficient N)
       id.VariableID.Insts.Ommx_coreIdIdKey
-  let next_terms1 ←
-    linear.Linear.neg_ref_loop scalarScalarInst slice next_terms 0#usize
+  let next_terms1 ← linear.Linear.neg_ref_loop scalarScalarInst it next_terms
   let t ← scalarScalarInst.neg_ref self.constant
   ok { terms := next_terms1, constant := t }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::single_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 79:4-86:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 116:4-123:5
     Visibility: public -/
 def linear.Linear.single_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (var : id.VariableID)
@@ -3054,17 +2421,16 @@ def linear.Linear.single_term
   Result (linear.Linear N)
   := do
   let terms ←
-    collections.SortedVecMap.new (coefficient.Coefficient N)
+    collections.OrderedMap.new (coefficient.Coefficient N)
       id.VariableID.Insts.Ommx_coreIdIdKey
   let (_, terms1) ←
-    collections.SortedVecMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
-      (coefficient.Coefficient.Insts.CoreCloneClone
-      scalarScalarInst.corecloneCloneInst) terms var coeff
+    collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey terms
+      var coeff
   let t ← scalarScalarInst.zero
   ok { terms := terms1, constant := t }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::constant]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 68:4-76:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 105:4-113:5
     Visibility: public -/
 def linear.Linear.impl.constant
   {N : Type} (scalarScalarInst : scalar.Scalar N) (c : N) :
@@ -3073,14 +2439,14 @@ def linear.Linear.impl.constant
   let b ← scalarScalarInst.is_finite c
   if b
   then
-    let svm ←
-      collections.SortedVecMap.new (coefficient.Coefficient N)
+    let om ←
+      collections.OrderedMap.new (coefficient.Coefficient N)
         id.VariableID.Insts.Ommx_coreIdIdKey
-    ok (core.result.Result.Ok { terms := svm, constant := c })
+    ok (core.result.Result.Ok { terms := om, constant := c })
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_indicator_conversion]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 392:4-514:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 373:4-495:5
     Visibility: public -/
 def instance.Instance.plan_indicator_conversion
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -3089,8 +2455,7 @@ def instance.Instance.plan_indicator_conversion
     instance.IndicatorConversionError)
   := do
   let o ←
-    collections.SortedVecMap.get
-      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+    collections.OrderedMap.get id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
       self.indicator_constraints indicator_id
   match o with
   | none =>
@@ -3098,12 +2463,9 @@ def instance.Instance.plan_indicator_conversion
       (instance.IndicatorConversionError.IndicatorNotFound indicator_id))
   | some c =>
     let l ← indicator.IndicatorConstraint.impl.function c
-    let svm ← linear.Linear.impl.terms scalarScalarInst l
-    let s ←
-      collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey
-        svm
+    let om ← linear.Linear.impl.terms scalarScalarInst l
     let r ←
-      instance.check_indicator_body_kinds scalarScalarInst s
+      instance.check_indicator_body_kinds scalarScalarInst om
         self.decision_variables
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
@@ -3488,7 +2850,7 @@ def instance.Instance.plan_indicator_conversion
         instance.IndicatorConversionError) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 524:8-540:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 505:8-521:5 -/
 @[rust_loop]
 def instance.Instance.apply_indicator_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -3497,10 +2859,10 @@ def instance.Instance.apply_indicator_plan_loop
   (new_ids : alloc.vec.Vec id.ConstraintID) (i : Std.Usize) :
   Result ((core.result.Result ((indicator.IndicatorConstraint N) ×
     (alloc.vec.Vec id.ConstraintID)) instance.IndicatorConversionError) ×
-    constraint.Sense × (linear.Linear N) × (collections.SortedVecMap
+    constraint.Sense × (linear.Linear N) × (collections.OrderedMap
     id.VariableID (decision_variable.DecisionVariable N)) ×
-    (collections.SortedVecMap id.ConstraintID (constraint.Constraint N)) ×
-    (collections.SortedVecMap id.IndicatorConstraintID
+    (collections.OrderedMap id.ConstraintID (constraint.Constraint N)) ×
+    (collections.OrderedMap id.IndicatorConstraintID
     (indicator.IndicatorConstraint N)) × (Option Std.U64))
   := do
   let i1 := alloc.vec.Vec.len generated
@@ -3521,36 +2883,32 @@ def instance.Instance.apply_indicator_plan_loop
       let c1 ←
         constraint.Constraint.Insts.CoreCloneClone.clone
           scalarScalarInst.corecloneCloneInst c
-      let (_, svm) ←
-        collections.SortedVecMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
-          (constraint.Constraint.Insts.CoreCloneClone
-          scalarScalarInst.corecloneCloneInst) self.constraints cid c1
+      let (_, om) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          self.constraints cid c1
       let new_ids1 ← alloc.vec.Vec.push new_ids cid
       let i2 ← i + 1#usize
       instance.Instance.apply_indicator_plan_loop scalarScalarInst
-        { self with constraints := svm, next_constraint_id := o } indicator_id
+        { self with constraints := om, next_constraint_id := o } indicator_id
         generated new_ids1 i2
   else
-    let (o, svm) ←
-      collections.SortedVecMap.remove
+    let (o, om) ←
+      collections.OrderedMap.remove
         id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
-        (indicator.IndicatorConstraint.Insts.CoreCloneClone
-        scalarScalarInst.corecloneCloneInst) self.indicator_constraints
-        indicator_id
+        self.indicator_constraints indicator_id
     match o with
     | none =>
       ok (core.result.Result.Err
         (instance.IndicatorConversionError.IndicatorNotFound indicator_id),
         self.sense, self.objective, self.decision_variables, self.constraints,
-        svm, self.next_constraint_id)
+        om, self.next_constraint_id)
     | some ic =>
       ok (core.result.Result.Ok (ic, new_ids), self.sense, self.objective,
-        self.decision_variables, self.constraints, svm,
-        self.next_constraint_id)
+        self.decision_variables, self.constraints, om, self.next_constraint_id)
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 517:4-540:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 498:4-521:5 -/
 def instance.Instance.apply_indicator_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (indicator_id : id.IndicatorConstraintID)
@@ -3561,21 +2919,21 @@ def instance.Instance.apply_indicator_plan
   := do
   let i := alloc.vec.Vec.len generated
   let new_ids := alloc.vec.Vec.with_capacity id.ConstraintID i
-  let (r, s, l, svm, svm1, svm2, o) ←
+  let (r, s, l, om, om1, om2, o) ←
     instance.Instance.apply_indicator_plan_loop scalarScalarInst self
       indicator_id generated new_ids 0#usize
   ok (r,
     {
       sense := s,
       objective := l,
-      decision_variables := svm,
-      constraints := svm1,
-      indicator_constraints := svm2,
+      decision_variables := om,
+      constraints := om1,
+      indicator_constraints := om2,
       next_constraint_id := o
     })
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_indicator_to_constraint]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 551:4-558:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 532:4-539:5
     Visibility: public -/
 def instance.Instance.convert_indicator_to_constraint
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -3612,49 +2970,51 @@ def instance.Instance.convert_indicator_to_constraint
     ok (r1, self)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 566:8-574:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 546:8-552:5 -/
 @[rust_loop]
 def instance.Instance.plan_all_indicators_loop
-  {N : Type} (scalarScalarInst : scalar.Scalar N) (s : constraint.Sense)
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N)) (s : constraint.Sense)
   (l : linear.Linear N)
-  (svm : collections.SortedVecMap id.VariableID
+  (om : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N))
-  (svm1 : collections.SortedVecMap id.ConstraintID (constraint.Constraint N))
-  (svm2 : collections.SortedVecMap id.IndicatorConstraintID
+  (om1 : collections.OrderedMap id.ConstraintID (constraint.Constraint N))
+  (om2 : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N)) (sim_next : Option Std.U64)
-  (ic_slice : Slice (id.IndicatorConstraintID × (indicator.IndicatorConstraint
-  N))) (count : Std.Usize)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
-  (constraint.Constraint N)))) (sim_next1 : Option Std.U64) (i : Std.Usize) :
+  (constraint.Constraint N)))) (sim_next1 : Option Std.U64) :
   Result (core.result.Result (alloc.vec.Vec (id.IndicatorConstraintID ×
     (alloc.vec.Vec (constraint.Constraint N))))
     instance.IndicatorConversionError)
   := do
-  if i < count
-  then
-    let (ic_id, _) ← Slice.index_usize ic_slice i
+  let (o, it1) ←
+    collections.MapIter.next id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok plans)
+  | some p =>
+    let (ic_id, _) := p
     let r ←
       instance.Instance.plan_indicator_conversion scalarScalarInst
         {
           sense := s,
           objective := l,
-          decision_variables := svm,
-          constraints := svm1,
-          indicator_constraints := svm2,
+          decision_variables := om,
+          constraints := om1,
+          indicator_constraints := om2,
           next_constraint_id := sim_next
         } ic_id
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue val =>
-      let i1 := alloc.vec.Vec.len val
-      let r1 ← instance.advance_next_id sim_next1 i1
+      let i := alloc.vec.Vec.len val
+      let r1 ← instance.advance_next_id sim_next1 i
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
       | core.ops.control_flow.ControlFlow.Continue val1 =>
         let plans1 ← alloc.vec.Vec.push plans (ic_id, val)
-        let i2 ← i + 1#usize
-        instance.Instance.plan_all_indicators_loop scalarScalarInst s l svm
-          svm1 svm2 sim_next ic_slice count plans1 val1 i2
+        instance.Instance.plan_all_indicators_loop scalarScalarInst it1 s l om
+          om1 om2 sim_next plans1 val1
       | core.ops.control_flow.ControlFlow.Break residual =>
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           (alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
@@ -3665,11 +3025,10 @@ def instance.Instance.plan_all_indicators_loop
         (alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
         (constraint.Constraint N)))) (core.convert.FromSame
         instance.IndicatorConversionError) residual
-  else ok (core.result.Result.Ok plans)
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 560:4-574:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 541:4-552:5 -/
 def instance.Instance.plan_all_indicators
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
@@ -3677,33 +3036,33 @@ def instance.Instance.plan_all_indicators
     (alloc.vec.Vec (constraint.Constraint N))))
     instance.IndicatorConversionError)
   := do
-  let ic_slice ←
-    collections.SortedVecMap.as_slice
-      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+  let i ←
+    collections.OrderedMap.len id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
       self.indicator_constraints
-  let count := Slice.len ic_slice
   let plans :=
     alloc.vec.Vec.with_capacity (id.IndicatorConstraintID × (alloc.vec.Vec
-      (constraint.Constraint N))) count
-  instance.Instance.plan_all_indicators_loop scalarScalarInst self.sense
+      (constraint.Constraint N))) i
+  let it ←
+    collections.OrderedMap.iter id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+      self.indicator_constraints
+  instance.Instance.plan_all_indicators_loop scalarScalarInst it self.sense
     self.objective self.decision_variables self.constraints
-    self.indicator_constraints self.next_constraint_id ic_slice count plans
-    self.next_constraint_id 0#usize
+    self.indicator_constraints self.next_constraint_id plans
+    self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 584:8-592:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 561:8-569:5 -/
 @[rust_loop]
 def instance.Instance.apply_all_indicator_plans_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
   (constraint.Constraint N))))
-  (results : collections.SortedVecMap id.IndicatorConstraintID
+  (results : collections.OrderedMap id.IndicatorConstraintID
   ((indicator.IndicatorConstraint N) × (alloc.vec.Vec id.ConstraintID)))
   (j : Std.Usize) :
-  Result ((core.result.Result (collections.SortedVecMap
-    id.IndicatorConstraintID ((indicator.IndicatorConstraint N) ×
-    (alloc.vec.Vec id.ConstraintID))) instance.IndicatorConversionError) ×
-    (instance.Instance N))
+  Result ((core.result.Result (collections.OrderedMap id.IndicatorConstraintID
+    ((indicator.IndicatorConstraint N) × (alloc.vec.Vec id.ConstraintID)))
+    instance.IndicatorConversionError) × (instance.Instance N))
   := do
   let i := alloc.vec.Vec.len plans
   if j < i
@@ -3722,7 +3081,7 @@ def instance.Instance.apply_all_indicator_plans_loop
     match cf with
     | core.ops.control_flow.ControlFlow.Continue val =>
       let (_, results1) ←
-        collections.SortedVecMap.try_push_ascending
+        collections.OrderedMap.insert
           id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey results ic_id val
       let j1 ← j + 1#usize
       instance.Instance.apply_all_indicator_plans_loop scalarScalarInst self1
@@ -3730,7 +3089,7 @@ def instance.Instance.apply_all_indicator_plans_loop
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r1 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          (collections.SortedVecMap id.IndicatorConstraintID
+          (collections.OrderedMap id.IndicatorConstraintID
           ((indicator.IndicatorConstraint N) × (alloc.vec.Vec
           id.ConstraintID))) (core.convert.FromSame
           instance.IndicatorConversionError) residual
@@ -3739,33 +3098,31 @@ def instance.Instance.apply_all_indicator_plans_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 576:4-592:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 554:4-569:5 -/
 def instance.Instance.apply_all_indicator_plans
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
   (constraint.Constraint N)))) :
-  Result ((core.result.Result (collections.SortedVecMap
-    id.IndicatorConstraintID ((indicator.IndicatorConstraint N) ×
-    (alloc.vec.Vec id.ConstraintID))) instance.IndicatorConversionError) ×
-    (instance.Instance N))
+  Result ((core.result.Result (collections.OrderedMap id.IndicatorConstraintID
+    ((indicator.IndicatorConstraint N) × (alloc.vec.Vec id.ConstraintID)))
+    instance.IndicatorConversionError) × (instance.Instance N))
   := do
   let results ←
-    collections.SortedVecMap.new ((indicator.IndicatorConstraint N) ×
+    collections.OrderedMap.new ((indicator.IndicatorConstraint N) ×
       (alloc.vec.Vec id.ConstraintID))
       id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
   instance.Instance.apply_all_indicator_plans_loop scalarScalarInst self plans
     results 0#usize
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_all_indicators_to_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 599:4-605:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 576:4-582:5
     Visibility: public -/
 def instance.Instance.convert_all_indicators_to_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
-  Result ((core.result.Result (collections.SortedVecMap
-    id.IndicatorConstraintID ((indicator.IndicatorConstraint N) ×
-    (alloc.vec.Vec id.ConstraintID))) instance.IndicatorConversionError) ×
-    (instance.Instance N))
+  Result ((core.result.Result (collections.OrderedMap id.IndicatorConstraintID
+    ((indicator.IndicatorConstraint N) × (alloc.vec.Vec id.ConstraintID)))
+    instance.IndicatorConversionError) × (instance.Instance N))
   := do
   let r ← instance.Instance.plan_all_indicators scalarScalarInst self
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -3775,7 +3132,7 @@ def instance.Instance.convert_all_indicators_to_constraints
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        (collections.SortedVecMap id.IndicatorConstraintID
+        (collections.OrderedMap id.IndicatorConstraintID
         ((indicator.IndicatorConstraint N) × (alloc.vec.Vec id.ConstraintID)))
         (core.convert.FromSame instance.IndicatorConversionError) residual
     ok (r1, self)
@@ -3812,17 +3169,17 @@ def linear.Linear.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::zero]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 60:4-65:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 97:4-102:5
     Visibility: public -/
 def linear.Linear.zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
   Result (linear.Linear N)
   := do
-  let svm ←
-    collections.SortedVecMap.new (coefficient.Coefficient N)
+  let om ←
+    collections.OrderedMap.new (coefficient.Coefficient N)
       id.VariableID.Insts.Ommx_coreIdIdKey
   let t ← scalarScalarInst.zero
-  ok { terms := svm, constant := t }
+  ok { terms := om, constant := t }
 
 /-- [ommx_core::linear::{impl core::default::Default for ommx_core::linear::Linear<N>}::default]:
     Source: 'rust/ommx-core/src/linear.rs', lines 53:4-55:5
@@ -3842,45 +3199,36 @@ def linear.Linear.Insts.CoreDefaultDefault {N : Type} (scalarScalarInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 93:4-110:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 130:4-141:5
     Visibility: public -/
 def linear.Linear.add_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
   (var : id.VariableID) (coeff : coefficient.Coefficient N) :
   Result ((core.result.Result Unit linear.LinearError) × (linear.Linear N))
   := do
-  let o ←
-    collections.SortedVecMap.get id.VariableID.Insts.Ommx_coreIdIdKey
-      self.terms var
-  match o with
-  | none =>
-    let (_, svm) ←
-      collections.SortedVecMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
-        (coefficient.Coefficient.Insts.CoreCloneClone
-        scalarScalarInst.corecloneCloneInst) self.terms var coeff
-    ok (core.result.Result.Ok (), { self with terms := svm })
-  | some existing =>
-    let r ← coefficient.Coefficient.add_ref scalarScalarInst existing coeff
-    match r with
-    | core.result.Result.Ok opt =>
-      match opt with
-      | none =>
-        let (_, svm) ←
-          collections.SortedVecMap.remove id.VariableID.Insts.Ommx_coreIdIdKey
-            (coefficient.Coefficient.Insts.CoreCloneClone
-            scalarScalarInst.corecloneCloneInst) self.terms var
-        ok (core.result.Result.Ok (), { self with terms := svm })
-      | some c =>
-        let (_, svm) ←
-          collections.SortedVecMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
-            (coefficient.Coefficient.Insts.CoreCloneClone
-            scalarScalarInst.corecloneCloneInst) self.terms var c
-        ok (core.result.Result.Ok (), { self with terms := svm })
-    | core.result.Result.Err _ =>
-      ok (core.result.Result.Err linear.LinearError.NonFinite, self)
+  let r ← linear.merge_coeff scalarScalarInst self.terms var coeff
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | none =>
+      let (_, om) ←
+        collections.OrderedMap.remove id.VariableID.Insts.Ommx_coreIdIdKey
+          self.terms var
+      ok (core.result.Result.Ok (), { self with terms := om })
+    | some c =>
+      let (_, om) ←
+        collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+          self.terms var c
+      ok (core.result.Result.Ok (), { self with terms := om })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame linear.LinearError) residual
+    ok (r1, self)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::constant_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 118:4-120:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 149:4-151:5
     Visibility: public -/
 def linear.Linear.constant_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -3889,21 +3237,21 @@ def linear.Linear.constant_term
   ok self.constant
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::is_zero]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 123:4-125:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 154:4-156:5
     Visibility: public -/
 def linear.Linear.is_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
   Result Bool
   := do
   let b ←
-    collections.SortedVecMap.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
+    collections.OrderedMap.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
       self.terms
   if b
   then scalarScalarInst.is_zero self.constant
   else ok false
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::sub_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 202:4-205:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 188:4-191:5
     Visibility: public -/
 def linear.Linear.sub_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -3914,44 +3262,42 @@ def linear.Linear.sub_ref
   linear.Linear.add_ref scalarScalarInst self neg_rhs
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::scale_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 230:8-246:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 215:8-229:5
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.scale_ref_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
   (factor_coeff : coefficient.Coefficient N) (constant : N)
-  (slice : Slice (id.VariableID × (coefficient.Coefficient N)))
-  (scaled : collections.SortedVecMap id.VariableID (coefficient.Coefficient N))
-  (i : Std.Usize) :
+  (scaled : collections.OrderedMap id.VariableID (coefficient.Coefficient N)) :
   Result (core.result.Result (linear.Linear N) linear.LinearError)
   := do
-  let i1 := Slice.len slice
-  if i < i1
-  then
-    let (var_id, coeff) ← Slice.index_usize slice i
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok { terms := scaled, constant })
+  | some p =>
+    let (var_id, coeff) := p
     let r ←
       coefficient.Coefficient.mul_ref scalarScalarInst coeff factor_coeff
     match r with
-    | core.result.Result.Ok o =>
-      let scaled1 ←
-        match o with
-        | none => ok scaled
-        | some prod =>
-          do
-          let (_, scaled2) ←
-            collections.SortedVecMap.try_push_ascending
-              id.VariableID.Insts.Ommx_coreIdIdKey scaled var_id prod
-          ok scaled2
-      let i2 ← i + 1#usize
-      linear.Linear.scale_ref_loop scalarScalarInst factor_coeff constant slice
-        scaled1 i2
+    | core.result.Result.Ok o1 =>
+      match o1 with
+      | none =>
+        linear.Linear.scale_ref_loop scalarScalarInst it1 factor_coeff constant
+          scaled
+      | some prod =>
+        let (_, scaled1) ←
+          collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+            scaled var_id prod
+        linear.Linear.scale_ref_loop scalarScalarInst it1 factor_coeff constant
+          scaled1
     | core.result.Result.Err _ =>
       ok (core.result.Result.Err linear.LinearError.NonFinite)
-  else ok (core.result.Result.Ok { terms := scaled, constant })
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::scale_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 211:4-246:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 197:4-229:5
     Visibility: public -/
 def linear.Linear.scale_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -3975,38 +3321,43 @@ def linear.Linear.scale_ref
         let b2 ← scalarScalarInst.is_finite constant
         if b2
         then
-          let slice ←
-            collections.SortedVecMap.as_slice
-              id.VariableID.Insts.Ommx_coreIdIdKey self.terms
+          let it ←
+            collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+              self.terms
           let scaled ←
-            collections.SortedVecMap.new (coefficient.Coefficient N)
+            collections.OrderedMap.new (coefficient.Coefficient N)
               id.VariableID.Insts.Ommx_coreIdIdKey
-          linear.Linear.scale_ref_loop scalarScalarInst c constant slice scaled
-            0#usize
+          linear.Linear.scale_ref_loop scalarScalarInst it c constant scaled
         else ok (core.result.Result.Err linear.LinearError.NonFinite)
       | core.result.Result.Err _ =>
         ok (core.result.Result.Err linear.LinearError.NonFinite)
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 257:8-282:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 239:8-262:5
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.evaluate_loop
-  {N : Type} (scalarScalarInst : scalar.Scalar N) (t : N)
-  (state : collections.SortedVecMap id.VariableID N)
-  (slice : Slice (id.VariableID × (coefficient.Coefficient N))) (acc : N)
-  (i : Std.Usize) :
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N)) 
+  (t : N) (state : collections.OrderedMap id.VariableID N) (acc : N) :
   Result (core.result.Result N linear.LinearError)
   := do
-  let i1 := Slice.len slice
-  if i < i1
-  then
-    let (var_id, coeff) ← Slice.index_usize slice i
-    let o ←
-      collections.SortedVecMap.get id.VariableID.Insts.Ommx_coreIdIdKey state
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none =>
+    let total ← scalarScalarInst.add_ref acc t
+    let b ← scalarScalarInst.is_finite total
+    if b
+    then ok (core.result.Result.Ok total)
+    else ok (core.result.Result.Err linear.LinearError.NonFinite)
+  | some p =>
+    let (var_id, coeff) := p
+    let o1 ←
+      collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey state
         var_id
-    match o with
+    match o1 with
     | none =>
       ok (core.result.Result.Err (linear.LinearError.MissingVariable var_id))
     | some v =>
@@ -4022,37 +3373,27 @@ def linear.Linear.evaluate_loop
           let b2 ← scalarScalarInst.is_finite next_acc
           if b2
           then
-            let i2 ← i + 1#usize
-            linear.Linear.evaluate_loop scalarScalarInst t state slice next_acc
-              i2
+            linear.Linear.evaluate_loop scalarScalarInst it1 t state next_acc
           else ok (core.result.Result.Err linear.LinearError.NonFinite)
         else ok (core.result.Result.Err linear.LinearError.NonFinite)
       else ok (core.result.Result.Err linear.LinearError.NonFinite)
-  else
-    let total ← scalarScalarInst.add_ref acc t
-    let b ← scalarScalarInst.is_finite total
-    if b
-    then ok (core.result.Result.Ok total)
-    else ok (core.result.Result.Err linear.LinearError.NonFinite)
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 253:4-282:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 236:4-262:5
     Visibility: public -/
 def linear.Linear.evaluate
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
-  (state : collections.SortedVecMap id.VariableID N) :
+  (state : collections.OrderedMap id.VariableID N) :
   Result (core.result.Result N linear.LinearError)
   := do
-  let slice ←
-    collections.SortedVecMap.as_slice id.VariableID.Insts.Ommx_coreIdIdKey
-      self.terms
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey self.terms
   let acc ← scalarScalarInst.zero
-  linear.Linear.evaluate_loop scalarScalarInst self.constant state slice acc
-    0#usize
+  linear.Linear.evaluate_loop scalarScalarInst it self.constant state acc
 
 /-- [ommx_core::linear::{impl core::ops::arith::Neg<ommx_core::linear::Linear<N>> for ommx_core::linear::Linear<N>}::neg]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 341:4-343:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 319:4-321:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithNegLinear.neg
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -4061,7 +3402,7 @@ def linear.Linear.Insts.CoreOpsArithNegLinear.neg
   linear.Linear.neg_ref scalarScalarInst self
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Neg<ommx_core::linear::Linear<N>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 338:0-344:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 316:0-322:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithNegLinear {N : Type} (scalarScalarInst :
   scalar.Scalar N) : core.ops.arith.Neg (linear.Linear N) (linear.Linear N)
@@ -4070,7 +3411,7 @@ def linear.Linear.Insts.CoreOpsArithNegLinear {N : Type} (scalarScalarInst :
 }
 
 /-- [ommx_core::linear::{impl core::ops::arith::Add<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}::add]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 349:4-351:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 327:4-329:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError.add
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -4080,7 +3421,7 @@ def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError.add
   linear.Linear.add_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Add<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 346:0-352:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 324:0-330:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Add (linear.Linear N)
@@ -4091,7 +3432,7 @@ def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError {N : Type}
 }
 
 /-- [ommx_core::linear::{impl core::ops::arith::Sub<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}::sub]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 357:4-359:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 335:4-337:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError.sub
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -4101,7 +3442,7 @@ def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError.sub
   linear.Linear.sub_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Sub<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 354:0-360:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 332:0-338:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Sub (linear.Linear N)

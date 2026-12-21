@@ -1,9 +1,10 @@
 import Aeneas
 import Extracted.Funs
+import Spec.BTreeModel
 import Spec.Definitions
 import Proofs.ScalarRat
 import Proofs.Bound
-import Proofs.SortedVecMap
+import Proofs.OrderedMap
 import Proofs.Linear
 import OMMXProof.Instance.Transform.IndicatorBigM.Formulation
 
@@ -18,7 +19,7 @@ Connects the Aeneas-extracted `Instance::convert_indicator_to_constraint`
 
 namespace OmmxCore.Proofs
 
-open Aeneas Aeneas.Std Result OmmxCore OmmxCore.Spec
+open Aeneas Aeneas.Std Result OmmxCore OmmxCore.Spec OmmxCore.Spec.BTreeModel
 
 /-! ## Low-level `Result` / `U64` / `Try` helpers -/
 
@@ -94,71 +95,53 @@ private theorem max_opt_u64_ge_left (a b : Option Std.U64) :
 /-! ## Extracting host invariants from `WellFormed inst` -/
 
 private theorem check_linear_variables_loop_mem
-    (vars : collections.SortedVecMap id.VariableID (decision_variable.DecisionVariable ℚ))
-    (hvars : SortedKeys vars)
-    (terms : Slice (id.VariableID × ℚ)) (i : Usize) (hi : i.val ≤ terms.val.length)
-    (hok : instance.check_linear_variables_loop vars terms i = ok (.Ok ())) :
-    ∀ p ∈ terms.val.drop i.val, ∃ dv, (p.1, dv) ∈ vars.entries.val := by
-  unfold instance.check_linear_variables_loop at hok
-  by_cases hlt : i.val < terms.val.length
-  · have hlt_u : i < Slice.len terms := by
-      rw [UScalar.lt_equiv, slice_len_val]; exact hlt
-    rw [if_pos hlt_u, slice_index_eq_ok terms i hlt, bind_ok] at hok
-    rcases hcur : terms.val[i.val]'hlt with ⟨cur_k, cur_v⟩
-    rw [hcur] at hok
-    simp only [uncurry_apply_pair] at hok
-    unfold collections.SortedVecMap.contains_key at hok
-    rcases sortedVecMap_get_spec id.VariableID.Insts.Ommx_coreIdIdKey variableID_raw_id
-        vars hvars cur_k with ⟨o, ho_eq, ho_some, _⟩
-    rw [ho_eq, bind_ok] at hok
-    cases o with
+    (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
+    (it : List (Std.U64 × ℚ))
+    (hok : instance.check_linear_variables_loop it vars = ok (.Ok ())) :
+    ∀ p ∈ it, ∃ dv, (p.1, dv) ∈ vars.entries := by
+  induction it with
+  | nil => intro p hp; cases hp
+  | cons hd tl ih =>
+    rcases hd with ⟨cur_k, cur_v⟩
+    unfold instance.check_linear_variables_loop collections.MapIter.next
+      collections.OrderedMap.contains_key at hok
+    simp only [variableID_from_raw, variableID_raw_id, bind_ok, uncurry_apply_pair] at hok
+    cases hlu : mapLookup cur_k vars.entries with
     | none =>
-      simp only [core.option.Option.is_some, Option.isSome_none, bind_ok,
-        Bool.false_eq_true, ↓reduceIte] at hok
+      rw [hlu] at hok
+      simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hok
       exact absurd (ok_eq_ok_iff.mp hok) (by simp)
     | some dv =>
-      simp only [core.option.Option.is_some, Option.isSome_some, bind_ok, ↓reduceIte] at hok
-      rcases usize_add_one_eq_ok i hlt terms.property with ⟨i1, hi1_eq, hi1_val⟩
-      rw [hi1_eq, bind_ok] at hok
-      have hrest := check_linear_variables_loop_mem vars hvars terms i1 (by omega) hok
+      rw [hlu] at hok
+      simp only [Option.isSome_some, ↓reduceIte] at hok
+      have hrest := ih hok
       intro p hp
-      rw [List.drop_eq_getElem_cons hlt, hcur, List.mem_cons] at hp
-      rcases hp with rfl | hp'
-      · exact ⟨dv, (ho_some dv).mp rfl⟩
-      · exact hrest p (by simpa [hi1_val] using hp')
-  · have hieq : i.val = terms.val.length := by omega
-    intro p hp
-    simp [hieq] at hp
-termination_by terms.val.length - i.val
-decreasing_by omega
+      rcases List.mem_cons.mp hp with rfl | hp'
+      · exact ⟨dv, (mapLookup_eq_some_iff vars.sorted cur_k dv).mp hlu⟩
+      · exact hrest p hp'
 
 private theorem check_indicators_variables_loop_spec
-    (vars : collections.SortedVecMap id.VariableID (decision_variable.DecisionVariable ℚ))
-    (hvars : SortedKeys vars)
-    (ic_slice : Slice (id.IndicatorConstraintID × indicator.IndicatorConstraint ℚ))
-    (j : Usize) (hj : j.val ≤ ic_slice.val.length)
-    (hok : instance.check_indicators_variables_loop ratScalar vars ic_slice j = ok (.Ok ())) :
-    ∀ p ∈ ic_slice.val.drop j.val,
-      (∃ dv, (p.2.indicator_variable, dv) ∈ vars.entries.val ∧
+    (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
+    (it : List (Std.U64 × indicator.IndicatorConstraint ℚ))
+    (hok : instance.check_indicators_variables_loop ratScalar it vars = ok (.Ok ())) :
+    ∀ p ∈ it,
+      (∃ dv, (p.2.indicator_variable, dv) ∈ vars.entries ∧
         dv.kind = decision_variable.Kind.Binary) ∧
-      (∀ t ∈ p.2.function.terms.entries.val, ∃ dv, (t.1, dv) ∈ vars.entries.val) := by
-  unfold instance.check_indicators_variables_loop at hok
-  by_cases hlt : j.val < ic_slice.val.length
-  · have hlt_u : j < Slice.len ic_slice := by
-      rw [UScalar.lt_equiv, slice_len_val]; exact hlt
-    rw [if_pos hlt_u, slice_index_eq_ok ic_slice j hlt, bind_ok] at hok
-    rcases hcur : ic_slice.val[j.val]'hlt with ⟨cur_id, cur_ic⟩
-    rw [hcur] at hok
-    simp only [uncurry_apply_pair] at hok
-    unfold indicator.IndicatorConstraint.impl.indicator_variable at hok
-    rw [bind_ok] at hok
-    rcases sortedVecMap_get_spec id.VariableID.Insts.Ommx_coreIdIdKey variableID_raw_id
-        vars hvars cur_ic.indicator_variable with ⟨o, ho_eq, ho_some, _⟩
-    rw [ho_eq, bind_ok] at hok
-    cases o with
+      (∀ t ∈ p.2.function.terms.entries, ∃ dv, (t.1, dv) ∈ vars.entries) := by
+  induction it with
+  | nil => intro p hp; cases hp
+  | cons hd tl ih =>
+    rcases hd with ⟨cur_id, cur_ic⟩
+    unfold instance.check_indicators_variables_loop collections.MapIter.next
+      indicator.IndicatorConstraint.impl.indicator_variable collections.OrderedMap.get at hok
+    simp only [indicatorConstraintID_from_raw, variableID_raw_id, bind_ok,
+      uncurry_apply_pair] at hok
+    cases hlu : mapLookup cur_ic.indicator_variable vars.entries with
     | none =>
+      rw [hlu] at hok
       exact absurd (ok_eq_ok_iff.mp hok) (by simp)
     | some dv =>
+      rw [hlu] at hok
       dsimp only at hok
       unfold decision_variable.DecisionVariable.impl.kind at hok
       rcases kind_ne_binary_spec dv.kind with ⟨b_ne, hb_ne_eq, hb_ne_iff⟩
@@ -180,39 +163,30 @@ private theorem check_indicators_variables_loop_spec
           exact absurd (ok_eq_ok_iff.mp hok) (by simp)
         | Ok _ =>
           simp only [try_branch_ok, bind_ok] at hok
-          rcases usize_add_one_eq_ok j hlt ic_slice.property with ⟨j1, hj1_eq, hj1_val⟩
-          rw [hj1_eq, bind_ok] at hok
-          have hrest := check_indicators_variables_loop_spec vars hvars ic_slice j1 (by omega) hok
+          have hrest := ih hok
           unfold instance.check_linear_variables linear.Linear.impl.terms
-            collections.SortedVecMap.as_slice at hrlin
+            collections.OrderedMap.iter at hrlin
           simp only [bind_ok] at hrlin
-          have hterms := check_linear_variables_loop_mem vars hvars cur_ic.function.terms.entries.deref
-            0#usize (Nat.zero_le _) hrlin
+          have hterms := check_linear_variables_loop_mem vars cur_ic.function.terms.entries hrlin
           intro p hp
-          rw [List.drop_eq_getElem_cons hlt, hcur, List.mem_cons] at hp
-          rcases hp with rfl | hp'
-          · refine ⟨⟨dv, (ho_some dv).mp rfl, hbin⟩, fun t ht => ?_⟩
-            exact hterms t (by simpa [alloc.vec.Vec.deref] using ht)
-          · exact hrest p (by simpa [hj1_val] using hp')
-  · have hjeq : j.val = ic_slice.val.length := by omega
-    intro p hp
-    simp [hjeq] at hp
-termination_by ic_slice.val.length - j.val
-decreasing_by omega
+          rcases List.mem_cons.mp hp with rfl | hp'
+          · exact ⟨⟨dv, (mapLookup_eq_some_iff vars.sorted cur_ic.indicator_variable dv).mp hlu,
+              hbin⟩, hterms⟩
+          · exact hrest p hp'
 
 /-- Host invariants extracted from `WellFormed inst`:
 1. Every indicator's trigger variable is a `Binary` decision variable in `inst.decision_variables`.
 2. Every variable in every indicator body exists in `inst.decision_variables`.
 3. Whenever `inst.next_constraint_id = some next`, every existing regular constraint ID is `< next`. -/
 theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFormed inst) :
-    (∀ p ∈ inst.indicator_constraints.entries.val,
-      (∃ dv, (p.2.indicator_variable, dv) ∈ inst.decision_variables.entries.val ∧
+    (∀ p ∈ inst.indicator_constraints.entries,
+      (∃ dv, (p.2.indicator_variable, dv) ∈ inst.decision_variables.entries ∧
         dv.kind = decision_variable.Kind.Binary) ∧
-      (∀ t ∈ p.2.function.terms.entries.val,
-        ∃ dv, (t.1, dv) ∈ inst.decision_variables.entries.val)) ∧
+      (∀ t ∈ p.2.function.terms.entries,
+        ∃ dv, (t.1, dv) ∈ inst.decision_variables.entries)) ∧
     (∀ next, inst.next_constraint_id = some next →
-      ∀ p ∈ inst.constraints.entries.val, p.1.val < next.val) := by
-  rcases hwf with ⟨hvars, hcons, _, _, _, _, _, reserved, hhost⟩
+      ∀ p ∈ inst.constraints.entries, p.1.val < next.val) := by
+  rcases hwf with ⟨_, _, _, _, reserved, hhost⟩
   unfold instance.Instance.with_reserved_constraint_id at hhost
   rcases bind_eq_ok hhost with ⟨r0, _, hhost⟩
   cases r0 with
@@ -242,28 +216,24 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
     exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
   | Ok _ => ?_
   simp only [try_branch_ok, bind_ok] at hhost
-  -- Part 1: indicator invariants from `hr2`
   have hind_inv :
-      ∀ p ∈ inst.indicator_constraints.entries.val,
-        (∃ dv, (p.2.indicator_variable, dv) ∈ inst.decision_variables.entries.val ∧
+      ∀ p ∈ inst.indicator_constraints.entries,
+        (∃ dv, (p.2.indicator_variable, dv) ∈ inst.decision_variables.entries ∧
           dv.kind = decision_variable.Kind.Binary) ∧
-        (∀ t ∈ p.2.function.terms.entries.val,
-          ∃ dv, (t.1, dv) ∈ inst.decision_variables.entries.val) := by
-    unfold instance.check_indicators_variables collections.SortedVecMap.as_slice at hr2
+        (∀ t ∈ p.2.function.terms.entries,
+          ∃ dv, (t.1, dv) ∈ inst.decision_variables.entries) := by
+    unfold instance.check_indicators_variables collections.OrderedMap.iter at hr2
     rw [bind_ok] at hr2
-    have h := check_indicators_variables_loop_spec inst.decision_variables hvars
-      inst.indicator_constraints.entries.deref 0#usize (Nat.zero_le _) hr2
-    intro p hp
-    exact h p (by simpa [alloc.vec.Vec.deref] using hp)
-  -- Part 2: next_constraint_id watermark from `hhost`
+    exact check_indicators_variables_loop_spec inst.decision_variables
+      inst.indicator_constraints.entries hr2
   refine ⟨hind_inv, ?_⟩
-  rcases sortedVecMap_last_key_spec id.ConstraintID.Insts.Ommx_coreIdIdKey
-      inst.constraints hcons with ⟨olast, hlast_eq, hlast_none, hlast_some⟩
+  rcases orderedMap_last_key_spec id.ConstraintID.Insts.Ommx_coreIdIdKey
+      constraintID_from_raw inst.constraints with ⟨olast, hlast_eq, hlast_none, hlast_some⟩
   rw [hlast_eq, bind_ok] at hhost
   cases olast with
   | none =>
     intro _ _ p hp
-    rw [hlast_none.mp rfl] at hp
+    rw [hlast_none rfl] at hp
     cases hp
   | some k =>
     simp only [constraintID_raw_id, bind_ok] at hhost
@@ -343,113 +313,104 @@ private theorem bigM_eq_zero_iff {fx y l u : ℚ}
 /-! ## Big-M row evaluation helpers -/
 
 private theorem upper_zero_row_eval {f yt out : linear.Linear ℚ}
-    (hf : SortedKeys f.terms) (ind_var : id.VariableID) (u : ℚ)
+    (ind_var : id.VariableID) (u : ℚ)
     (hyt : linear.Linear.single_term ratScalar ind_var (-u) = ok yt)
     (hadd : linear.Linear.add_ref ratScalar f yt = ok (.Ok out)) (x : Assignment) :
     evalLinear out x = evalLinear f x - u * x ind_var := by
-  have ⟨hyt_s, hyt_e⟩ := linear_single_term_spec ind_var (-u) hyt
-  have ⟨_, hadd_e⟩ := linear_add_ref_spec f yt hf hyt_s hadd
+  have hyt_e := linear_single_term_spec ind_var (-u) hyt
+  have hadd_e := linear_add_ref_spec f yt hadd
   rw [hadd_e x, hyt_e x]
   ring
 
 private theorem upper_one_row_eval {f yt f1 c5 out : linear.Linear ℚ}
-    (hf : SortedKeys f.terms) (ind_var : id.VariableID) (u : ℚ)
+    (ind_var : id.VariableID) (u : ℚ)
     (hyt : linear.Linear.single_term ratScalar ind_var u = ok yt)
     (hadd1 : linear.Linear.add_ref ratScalar f yt = ok (.Ok f1))
     (hc5 : linear.Linear.impl.constant ratScalar (-u) = ok (.Ok c5))
     (hadd2 : linear.Linear.add_ref ratScalar f1 c5 = ok (.Ok out)) (x : Assignment) :
     evalLinear out x = evalLinear f x + u * x ind_var - u := by
-  have ⟨hyt_s, hyt_e⟩ := linear_single_term_spec ind_var u hyt
-  have ⟨hf1_s, hf1_e⟩ := linear_add_ref_spec f yt hf hyt_s hadd1
-  rcases linear_constant_spec (-u) with ⟨c5', hc5', hc5'_s, hc5'_e⟩
+  have hyt_e := linear_single_term_spec ind_var u hyt
+  have hf1_e := linear_add_ref_spec f yt hadd1
+  rcases linear_constant_spec (-u) with ⟨c5', hc5', hc5'_e⟩
   rw [hc5'] at hc5
   have heq : c5' = c5 := by
     have := ok_eq_ok_iff.mp hc5; injection this
   subst heq
-  have ⟨_, hadd2_e⟩ := linear_add_ref_spec f1 c5' hf1_s hc5'_s hadd2
+  have hadd2_e := linear_add_ref_spec f1 c5' hadd2
   rw [hadd2_e x, hf1_e x, hyt_e x, hc5'_e x]
   ring
 
 private theorem lower_zero_row_eval {f nf yt out : linear.Linear ℚ}
-    (hf : SortedKeys f.terms) (ind_var : id.VariableID) (l1 : ℚ)
+    (ind_var : id.VariableID) (l1 : ℚ)
     (hnf : linear.Linear.neg_ref ratScalar f = ok nf)
     (hyt : linear.Linear.single_term ratScalar ind_var l1 = ok yt)
     (hadd : linear.Linear.add_ref ratScalar nf yt = ok (.Ok out)) (x : Assignment) :
     evalLinear out x = -evalLinear f x + l1 * x ind_var := by
-  have ⟨hnf_s, hnf_e⟩ := linear_neg_ref_spec f hf hnf
-  have ⟨hyt_s, hyt_e⟩ := linear_single_term_spec ind_var l1 hyt
-  have ⟨_, hadd_e⟩ := linear_add_ref_spec nf yt hnf_s hyt_s hadd
+  have hnf_e := linear_neg_ref_spec f hnf
+  have hyt_e := linear_single_term_spec ind_var l1 hyt
+  have hadd_e := linear_add_ref_spec nf yt hadd
   rw [hadd_e x, hnf_e x, hyt_e x]
 
 private theorem lower_one_row_eval {f nf yt f1 c3 out : linear.Linear ℚ}
-    (hf : SortedKeys f.terms) (ind_var : id.VariableID) (l1 : ℚ)
+    (ind_var : id.VariableID) (l1 : ℚ)
     (hnf : linear.Linear.neg_ref ratScalar f = ok nf)
     (hyt : linear.Linear.single_term ratScalar ind_var (-l1) = ok yt)
     (hadd1 : linear.Linear.add_ref ratScalar nf yt = ok (.Ok f1))
     (hc3 : linear.Linear.impl.constant ratScalar l1 = ok (.Ok c3))
     (hadd2 : linear.Linear.add_ref ratScalar f1 c3 = ok (.Ok out)) (x : Assignment) :
     evalLinear out x = -evalLinear f x - l1 * x ind_var + l1 := by
-  have ⟨hnf_s, hnf_e⟩ := linear_neg_ref_spec f hf hnf
-  have ⟨hyt_s, hyt_e⟩ := linear_single_term_spec ind_var (-l1) hyt
-  have ⟨hf1_s, hf1_e⟩ := linear_add_ref_spec nf yt hnf_s hyt_s hadd1
-  rcases linear_constant_spec l1 with ⟨c3', hc3', hc3'_s, hc3'_e⟩
+  have hnf_e := linear_neg_ref_spec f hnf
+  have hyt_e := linear_single_term_spec ind_var (-l1) hyt
+  have hf1_e := linear_add_ref_spec nf yt hadd1
+  rcases linear_constant_spec l1 with ⟨c3', hc3', hc3'_e⟩
   rw [hc3'] at hc3
   have heq : c3' = c3 := by
     have := ok_eq_ok_iff.mp hc3; injection this
   subst heq
-  have ⟨_, hadd2_e⟩ := linear_add_ref_spec f1 c3' hf1_s hc3'_s hadd2
+  have hadd2_e := linear_add_ref_spec f1 c3' hadd2
   rw [hadd2_e x, hf1_e x, hnf_e x, hyt_e x, hc3'_e x]
   ring
 
 /-! ## `plan_indicator_conversion` specification -/
 
 private theorem plan_indicator_conversion_mem {inst : instance.Instance ℚ}
-    (hinds : SortedKeys inst.indicator_constraints)
     {indicator_id : id.IndicatorConstraintID}
     {generated : alloc.vec.Vec (constraint.Constraint ℚ)}
     (hplan : instance.Instance.plan_indicator_conversion ratScalar inst indicator_id =
       ok (.Ok generated)) :
-    ∃ ic, (indicator_id, ic) ∈ inst.indicator_constraints.entries.val := by
-  unfold instance.Instance.plan_indicator_conversion at hplan
-  rcases sortedVecMap_get_spec id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
-      indicatorConstraintID_raw_id inst.indicator_constraints hinds indicator_id with
-    ⟨o, ho_eq, ho_some, _⟩
-  rw [ho_eq, bind_ok] at hplan
-  cases o with
+    ∃ ic, (indicator_id, ic) ∈ inst.indicator_constraints.entries := by
+  unfold instance.Instance.plan_indicator_conversion collections.OrderedMap.get at hplan
+  simp only [indicatorConstraintID_raw_id, bind_ok] at hplan
+  cases hlu : mapLookup indicator_id inst.indicator_constraints.entries with
   | none =>
+    rw [hlu] at hplan
     exact absurd (ok_eq_ok_iff.mp hplan) (by simp)
   | some ic =>
-    exact ⟨ic, (ho_some ic).mp rfl⟩
+    exact ⟨ic, (mapLookup_eq_some_iff inst.indicator_constraints.sorted indicator_id ic).mp hlu⟩
 
 private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
     (hwf : WellFormed inst) {indicator_id : id.IndicatorConstraintID}
     {generated : alloc.vec.Vec (constraint.Constraint ℚ)}
     (hplan : instance.Instance.plan_indicator_conversion ratScalar inst indicator_id =
       ok (.Ok generated)) :
-    ∃ ic, (indicator_id, ic) ∈ inst.indicator_constraints.entries.val ∧
+    ∃ ic, (indicator_id, ic) ∈ inst.indicator_constraints.entries ∧
       ∀ x : Assignment,
-        (∀ p ∈ inst.decision_variables.entries.val, BoundHolds p.2.bound (x p.1)) →
+        (∀ p ∈ inst.decision_variables.entries, BoundHolds p.2.bound (x p.1)) →
         (x ic.indicator_variable = 0 ∨ x ic.indicator_variable = 1) →
         ((∀ c ∈ generated.val, ConstraintHolds c x) ↔ IndicatorHolds ic x) := by
-  have hvars := hwf.1
-  have hinds := hwf.2.2.1
-  have hbounds := hwf.2.2.2.2.1
-  have hlin_ic := hwf.2.2.2.2.2.2.1
-  unfold instance.Instance.plan_indicator_conversion at hplan
-  rcases sortedVecMap_get_spec id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
-      indicatorConstraintID_raw_id inst.indicator_constraints hinds indicator_id with
-    ⟨o, ho_eq, ho_some, _⟩
-  rw [ho_eq, bind_ok] at hplan
-  cases o with
+  have hbounds := hwf.2.1
+  unfold instance.Instance.plan_indicator_conversion collections.OrderedMap.get at hplan
+  simp only [indicatorConstraintID_raw_id, bind_ok] at hplan
+  cases hlu : mapLookup indicator_id inst.indicator_constraints.entries with
   | none =>
+    rw [hlu] at hplan
     exact absurd (ok_eq_ok_iff.mp hplan) (by simp)
   | some ic =>
-    have hic_mem : (indicator_id, ic) ∈ inst.indicator_constraints.entries.val :=
-      (ho_some ic).mp rfl
-    have hfic_sorted : SortedKeys ic.function.terms := (hlin_ic (indicator_id, ic) hic_mem).1
+    rw [hlu] at hplan
+    have hic_mem : (indicator_id, ic) ∈ inst.indicator_constraints.entries :=
+      (mapLookup_eq_some_iff inst.indicator_constraints.sorted indicator_id ic).mp hlu
     refine ⟨ic, hic_mem, ?_⟩
-    unfold indicator.IndicatorConstraint.impl.function linear.Linear.impl.terms
-      collections.SortedVecMap.as_slice at hplan
+    unfold indicator.IndicatorConstraint.impl.function linear.Linear.impl.terms at hplan
     simp only [bind_ok] at hplan
     rcases bind_eq_ok hplan with ⟨rchk, _, hplan⟩
     cases rchk with
@@ -458,7 +419,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
       exact absurd (ok_eq_ok_iff.mp hplan) (by simp)
     | Ok _ => ?_
     simp only [try_branch_ok, bind_ok] at hplan
-    rcases linear_evaluate_bound_sound ic.function inst.decision_variables hvars hbounds with
+    rcases linear_evaluate_bound_sound ic.function inst.decision_variables hbounds with
       ⟨fbound, hfb_eq, _, hfb_sound⟩
     rw [hfb_eq, bind_ok] at hplan
     simp only [ratScalar_zero, bind_ok] at hplan
@@ -528,8 +489,8 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                       simpa [BoundHolds, hfb_l] using hfx_b.1
                     have hfx_u : evalLinear ic.function x ≤ u := by
                       simpa [BoundHolds, hfb_u] using hfx_b.2
-                    have hup_e := upper_zero_row_eval hfic_sorted ic.indicator_variable u hyt1 hr4 x
-                    have hlo_e := lower_zero_row_eval hfic_sorted ic.indicator_variable l1 hnf hyt2 hr5 x
+                    have hup_e := upper_zero_row_eval ic.indicator_variable u hyt1 hr4 x
+                    have hlo_e := lower_zero_row_eval ic.indicator_variable l1 hnf hyt2 hr5 x
                     have hbm := bigM_eq_zero_iff hy hfx_l hfx_u
                     simp only [hu_pos, hl_neg, ↓reduceIte] at hbm
                     rw [hg_val]
@@ -602,9 +563,9 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                               simpa [BoundHolds, hfb_l] using hfx_b.1
                             have hfx_u : evalLinear ic.function x ≤ u := by
                               simpa [BoundHolds, hfb_u] using hfx_b.2
-                            have hup_e := upper_one_row_eval hfic_sorted ic.indicator_variable u
+                            have hup_e := upper_one_row_eval ic.indicator_variable u
                               hyt1 hr4 hr5 hr6 x
-                            have hlo_e := lower_one_row_eval hfic_sorted ic.indicator_variable l1
+                            have hlo_e := lower_one_row_eval ic.indicator_variable l1
                               hnf hyt2 hr7 hr8 hr9 x
                             have hbm := bigM_eq_one_iff hy hfx_l hfx_u
                             simp only [hu_pos, hl_neg, ↓reduceIte] at hbm
@@ -643,7 +604,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                     simpa [BoundHolds, hfb_l] using hfx_b.1
                   have hfx_u : evalLinear ic.function x ≤ u := by
                     simpa [BoundHolds, hfb_u] using hfx_b.2
-                  have hup_e := upper_zero_row_eval hfic_sorted ic.indicator_variable u hyt1 hr3 x
+                  have hup_e := upper_zero_row_eval ic.indicator_variable u hyt1 hr3 x
                   have hbm := bigM_eq_zero_iff hy hfx_l hfx_u
                   simp only [hu_pos, hl_neg, ↓reduceIte, and_true] at hbm
                   rw [hg_val]
@@ -690,7 +651,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                         simpa [BoundHolds, hfb_l] using hfx_b.1
                       have hfx_u : evalLinear ic.function x ≤ u := by
                         simpa [BoundHolds, hfb_u] using hfx_b.2
-                      have hup_e := upper_one_row_eval hfic_sorted ic.indicator_variable u
+                      have hup_e := upper_one_row_eval ic.indicator_variable u
                         hyt1 hr3 hr4 hr5 x
                       have hbm := bigM_eq_one_iff hy hfx_l hfx_u
                       simp only [hu_pos, hl_neg, ↓reduceIte, and_true] at hbm
@@ -726,7 +687,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
               intro x hx hy
               have hfx_u : evalLinear ic.function x ≤ u := by
                 simpa [BoundHolds, hfb_u] using (hfb_sound x hx).2
-              have hup_e := upper_zero_row_eval hfic_sorted ic.indicator_variable u hyt1 hr3 x
+              have hup_e := upper_zero_row_eval ic.indicator_variable u hyt1 hr3 x
               have hbm := bigM_upper_zero_iff hy hfx_u
               simp only [hu_pos, ↓reduceIte] at hbm
               rw [hg_val]
@@ -770,7 +731,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                   intro x hx hy
                   have hfx_u : evalLinear ic.function x ≤ u := by
                     simpa [BoundHolds, hfb_u] using (hfb_sound x hx).2
-                  have hup_e := upper_one_row_eval hfic_sorted ic.indicator_variable u
+                  have hup_e := upper_one_row_eval ic.indicator_variable u
                     hyt1 hr3 hr4 hr5 x
                   have hbm := bigM_upper_one_iff hy hfx_u
                   simp only [hu_pos, ↓reduceIte] at hbm
@@ -823,7 +784,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                     simpa [BoundHolds, hfb_l] using hfx_b.1
                   have hfx_u : evalLinear ic.function x ≤ u := by
                     simpa [BoundHolds, hfb_u] using hfx_b.2
-                  have hlo_e := lower_zero_row_eval hfic_sorted ic.indicator_variable l1 hnf hyt hr3 x
+                  have hlo_e := lower_zero_row_eval ic.indicator_variable l1 hnf hyt hr3 x
                   have hbm := bigM_eq_zero_iff hy hfx_l hfx_u
                   simp only [hu_pos, hl_neg, ↓reduceIte, true_and] at hbm
                   rw [hg_val]
@@ -868,7 +829,7 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
                         simpa [BoundHolds, hfb_l] using hfx_b.1
                       have hfx_u : evalLinear ic.function x ≤ u := by
                         simpa [BoundHolds, hfb_u] using hfx_b.2
-                      have hlo_e := lower_one_row_eval hfic_sorted ic.indicator_variable l1
+                      have hlo_e := lower_one_row_eval ic.indicator_variable l1
                         hnf hyt hr3 hr4 hr5 x
                       have hbm := bigM_eq_one_iff hy hfx_l hfx_u
                       simp only [hu_pos, hl_neg, ↓reduceIte, true_and] at hbm
@@ -927,13 +888,11 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
 
 private theorem apply_indicator_plan_loop_spec
     (self : instance.Instance ℚ)
-    (hcons : SortedKeys self.constraints)
-    (hinds : SortedKeys self.indicator_constraints)
     (hnext_gt : ∀ next, self.next_constraint_id = some next →
-      ∀ p ∈ self.constraints.entries.val, p.1.val < next.val)
+      ∀ p ∈ self.constraints.entries, p.1.val < next.val)
     (indicator_id : id.IndicatorConstraintID)
     (ic : indicator.IndicatorConstraint ℚ)
-    (hic_mem : (indicator_id, ic) ∈ self.indicator_constraints.entries.val)
+    (hic_mem : (indicator_id, ic) ∈ self.indicator_constraints.entries)
     (generated : alloc.vec.Vec (constraint.Constraint ℚ))
     (new_ids : alloc.vec.Vec id.ConstraintID)
     (i : Usize) (_ : i.val ≤ generated.val.length)
@@ -943,9 +902,9 @@ private theorem apply_indicator_plan_loop_spec
     {res : core.result.Result (indicator.IndicatorConstraint ℚ × alloc.vec.Vec id.ConstraintID)
       instance.IndicatorConversionError}
     {s : constraint.Sense} {obj : linear.Linear ℚ}
-    {dvs : collections.SortedVecMap id.VariableID (decision_variable.DecisionVariable ℚ)}
-    {cons' : collections.SortedVecMap id.ConstraintID (constraint.Constraint ℚ)}
-    {inds' : collections.SortedVecMap id.IndicatorConstraintID (indicator.IndicatorConstraint ℚ)}
+    {dvs : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ)}
+    {cons' : collections.OrderedMap id.ConstraintID (constraint.Constraint ℚ)}
+    {inds' : collections.OrderedMap id.IndicatorConstraintID (indicator.IndicatorConstraint ℚ)}
     {nxt' : Option Std.U64}
     (hok : instance.Instance.apply_indicator_plan_loop ratScalar self indicator_id generated
       new_ids i = ok (res, s, obj, dvs, cons', inds', nxt')) :
@@ -954,11 +913,11 @@ private theorem apply_indicator_plan_loop_spec
       obj = self.objective ∧
       dvs = self.decision_variables ∧
       (∀ x : Assignment,
-        (∀ p ∈ cons'.entries.val, ConstraintHolds p.2 x) ↔
-          (∀ p ∈ self.constraints.entries.val, ConstraintHolds p.2 x) ∧
+        (∀ p ∈ cons'.entries, ConstraintHolds p.2 x) ↔
+          (∀ p ∈ self.constraints.entries, ConstraintHolds p.2 x) ∧
           (∀ c ∈ generated.val.drop i.val, ConstraintHolds c x)) ∧
-      (∀ p, p ∈ inds'.entries.val ↔
-        p ∈ self.indicator_constraints.entries.val ∧ p.1 ≠ indicator_id) := by
+      (∀ p, p ∈ inds'.entries ↔
+        p ∈ self.indicator_constraints.entries ∧ p.1 ≠ indicator_id) := by
   unfold instance.Instance.apply_indicator_plan_loop at hok
   unfold instance.advance_next_id_loop at hadv
   by_cases hlt : i.val < generated.val.length
@@ -980,57 +939,61 @@ private theorem apply_indicator_plan_loop_spec
           (generated.val[i.val]'hlt) = ok (generated.val[i.val]'hlt) :=
         constraint_clone_eq_ok _
       rw [hcl, bind_ok] at hok
-      rcases bind_eq_ok hok with ⟨ins_res, hins, hok⟩
-      rcases ins_res with ⟨old, svm⟩
-      simp only [uncurry_apply_pair] at hok
-      have ⟨_, hsvm_val, hsvm_sorted⟩ := sortedVecMap_insert_gt_spec
-        id.ConstraintID.Insts.Ommx_coreIdIdKey constraintID_raw_id
-        (constraint.Constraint.Insts.CoreCloneClone ratScalar.corecloneCloneInst)
-        constraint_clone_eq_ok
-        self.constraints hcons v (generated.val[i.val]'hlt) (hnext_gt v hnxt) hins
+      unfold collections.OrderedMap.insert at hok
+      simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
+      set om : collections.OrderedMap id.ConstraintID (constraint.Constraint ℚ) :=
+        ⟨(mapInsertList v (generated.val[i.val]'hlt) self.constraints.entries).2, _⟩
       rcases bind_eq_ok hok with ⟨new_ids1, _, hok⟩
       rw [hi1_eq, bind_ok] at hok
+      have hom_mem : ∀ p, p ∈ om.entries ↔
+          p = (v, generated.val[i.val]'hlt) ∨ p ∈ self.constraints.entries := by
+        intro p
+        rw [mapInsertList_mem_iff self.constraints.sorted v (generated.val[i.val]'hlt) p]
+        constructor
+        · rintro (rfl | ⟨hp, _⟩)
+          · exact Or.inl rfl
+          · exact Or.inr hp
+        · rintro (rfl | hp)
+          · exact Or.inl rfl
+          · refine Or.inr ⟨hp, ?_⟩
+            intro hpeq
+            have := hnext_gt v hnxt p hp
+            rw [hpeq] at this
+            exact Nat.lt_irrefl _ this
       have hnext_gt1 : ∀ next, U64.checked_add v 1#u64 = some next →
-          ∀ p ∈ svm.entries.val, p.1.val < next.val := by
+          ∀ p ∈ om.entries, p.1.val < next.val := by
         intro next hchk p hp
         have hval := u64_checked_add_one_some hchk
-        rw [hsvm_val, List.mem_append, List.mem_singleton] at hp
-        rcases hp with hp_old | hp_new
+        rcases (hom_mem p).mp hp with rfl | hp_old
+        · dsimp only; omega
         · have := hnext_gt v hnxt p hp_old; omega
-        · subst hp_new; dsimp only; omega
       have hrec := apply_indicator_plan_loop_spec
-        { self with constraints := svm, next_constraint_id := U64.checked_add v 1#u64 }
-        hsvm_sorted hinds hnext_gt1 indicator_id ic hic_mem generated new_ids1 i1 (by omega) hadv hok
+        { self with constraints := om, next_constraint_id := U64.checked_add v 1#u64 }
+        hnext_gt1 indicator_id ic hic_mem generated new_ids1 i1 (by omega) hadv hok
       rcases hrec with ⟨hres, hs, hobj, hdvs, hcons_iff, hinds_iff⟩
       refine ⟨hres, hs, hobj, hdvs, fun x => ?_, hinds_iff⟩
-      rw [hcons_iff x, hsvm_val, hi1_val, List.drop_eq_getElem_cons hlt]
-      simp only [List.mem_append, List.mem_singleton]
+      rw [hcons_iff x, hi1_val, List.drop_eq_getElem_cons hlt]
       constructor
       · rintro ⟨h1, h2⟩
-        refine ⟨fun p hp => h1 p (Or.inl hp), fun c hc => ?_⟩
+        refine ⟨fun p hp => h1 p ((hom_mem p).mpr (Or.inr hp)), fun c hc => ?_⟩
         rw [List.mem_cons] at hc
         rcases hc with rfl | hc'
-        · exact h1 (v, generated.val[i.val]'hlt) (Or.inr rfl)
+        · exact h1 (v, generated.val[i.val]'hlt) ((hom_mem _).mpr (Or.inl rfl))
         · exact h2 c hc'
       · rintro ⟨h1, h2⟩
         refine ⟨fun p hp => ?_, fun c hc => h2 c (List.mem_cons_of_mem _ hc)⟩
-        rcases hp with hp_old | rfl
-        · exact h1 p hp_old
+        rcases (hom_mem p).mp hp with rfl | hp_old
         · exact h2 (generated.val[i.val]'hlt) List.mem_cons_self
+        · exact h1 p hp_old
   · have hnotlt_u : ¬ (i < alloc.vec.Vec.len generated) := by
       rw [UScalar.lt_equiv, vec_len_val]; exact hlt
     have hieq : i.val = generated.val.length := by omega
     rw [if_neg hnotlt_u] at hok
-    rcases bind_eq_ok hok with ⟨rem_res, hrem, hok⟩
-    rcases rem_res with ⟨o, svm⟩
-    simp only [uncurry_apply_pair] at hok
-    have ⟨_, hsvm_iff, ho_some⟩ := sortedVecMap_remove_spec
-      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey indicatorConstraintID_raw_id
-      (indicator.IndicatorConstraint.Insts.CoreCloneClone ratScalar.corecloneCloneInst)
-      indicator_clone_eq_ok
-      self.indicator_constraints hinds indicator_id hrem
-    have ho_val : o = some ic := (ho_some ic).mpr hic_mem
-    subst ho_val
+    unfold collections.OrderedMap.remove at hok
+    simp only [indicatorConstraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
+    have hrem_fst : (mapRemoveList indicator_id self.indicator_constraints.entries).1 = some ic :=
+      (mapRemoveList_fst_iff self.indicator_constraints.sorted indicator_id ic).mpr hic_mem
+    rw [hrem_fst] at hok
     have hpairs := ok_eq_ok_iff.mp hok
     have h1 : res = .Ok (ic, new_ids) := (Prod.mk.inj hpairs).1.symm
     have h2 := (Prod.mk.inj hpairs).2
@@ -1042,22 +1005,23 @@ private theorem apply_indicator_plan_loop_spec
     have h5 := (Prod.mk.inj h4).2
     have hcons_eq : cons' = self.constraints := (Prod.mk.inj h5).1.symm
     have h6 := (Prod.mk.inj h5).2
-    have hinds_eq : inds' = svm := (Prod.mk.inj h6).1.symm
+    have hinds_eq : inds' = ⟨(mapRemoveList indicator_id self.indicator_constraints.entries).2, _⟩ :=
+      (Prod.mk.inj h6).1.symm
     subst hcons_eq; subst hinds_eq
-    refine ⟨⟨new_ids, h1⟩, hs, hobj, hdvs, fun x => ?_, hsvm_iff⟩
+    refine ⟨⟨new_ids, h1⟩, hs, hobj, hdvs, fun x => ?_, fun p =>
+      mapRemoveList_mem_iff self.indicator_constraints.sorted indicator_id p⟩
     simp [hieq]
 termination_by generated.val.length - i.val
 decreasing_by omega
 
-/-- Even without `next_constraint_id` ordering (only `SortedKeys indicator_constraints`),
-`apply_indicator_plan_loop` never returns `.Err` once `advance_next_id_loop` succeeded and
-`indicator_id` is present. Used for error-atomicity. -/
+/-- Even without `next_constraint_id` ordering, `apply_indicator_plan_loop` never
+returns `.Err` once `advance_next_id_loop` succeeded and `indicator_id` is present.
+Used for error-atomicity. -/
 private theorem apply_indicator_plan_loop_not_err
     (self : instance.Instance ℚ)
-    (hinds : SortedKeys self.indicator_constraints)
     (indicator_id : id.IndicatorConstraintID)
     (ic : indicator.IndicatorConstraint ℚ)
-    (hic_mem : (indicator_id, ic) ∈ self.indicator_constraints.entries.val)
+    (hic_mem : (indicator_id, ic) ∈ self.indicator_constraints.entries)
     (generated : alloc.vec.Vec (constraint.Constraint ℚ))
     (new_ids : alloc.vec.Vec id.ConstraintID)
     (i : Usize) (_ : i.val ≤ generated.val.length)
@@ -1066,9 +1030,9 @@ private theorem apply_indicator_plan_loop_not_err
       ok (.Ok next_out))
     {err : instance.IndicatorConversionError}
     {s : constraint.Sense} {obj : linear.Linear ℚ}
-    {dvs : collections.SortedVecMap id.VariableID (decision_variable.DecisionVariable ℚ)}
-    {cons' : collections.SortedVecMap id.ConstraintID (constraint.Constraint ℚ)}
-    {inds' : collections.SortedVecMap id.IndicatorConstraintID (indicator.IndicatorConstraint ℚ)}
+    {dvs : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ)}
+    {cons' : collections.OrderedMap id.ConstraintID (constraint.Constraint ℚ)}
+    {inds' : collections.OrderedMap id.IndicatorConstraintID (indicator.IndicatorConstraint ℚ)}
     {nxt' : Option Std.U64}
     (hok : instance.Instance.apply_indicator_plan_loop ratScalar self indicator_id generated
       new_ids i = ok (.Err err, s, obj, dvs, cons', inds', nxt')) :
@@ -1094,27 +1058,21 @@ private theorem apply_indicator_plan_loop_not_err
           (generated.val[i.val]'hlt) = ok (generated.val[i.val]'hlt) :=
         constraint_clone_eq_ok _
       rw [hcl, bind_ok] at hok
-      rcases bind_eq_ok hok with ⟨ins_res, _, hok⟩
-      rcases ins_res with ⟨_, svm⟩
-      simp only [uncurry_apply_pair] at hok
+      unfold collections.OrderedMap.insert at hok
+      simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
       rcases bind_eq_ok hok with ⟨new_ids1, _, hok⟩
       rw [hi1_eq, bind_ok] at hok
       exact apply_indicator_plan_loop_not_err
-        { self with constraints := svm, next_constraint_id := U64.checked_add v 1#u64 }
-        hinds indicator_id ic hic_mem generated new_ids1 i1 (by omega) hadv hok
+        { self with constraints := ⟨_, _⟩, next_constraint_id := U64.checked_add v 1#u64 }
+        indicator_id ic hic_mem generated new_ids1 i1 (by omega) hadv hok
   · have hnotlt_u : ¬ (i < alloc.vec.Vec.len generated) := by
       rw [UScalar.lt_equiv, vec_len_val]; exact hlt
     rw [if_neg hnotlt_u] at hok
-    rcases bind_eq_ok hok with ⟨rem_res, hrem, hok⟩
-    rcases rem_res with ⟨o, svm⟩
-    simp only [uncurry_apply_pair] at hok
-    have ⟨_, _, ho_some⟩ := sortedVecMap_remove_spec
-      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey indicatorConstraintID_raw_id
-      (indicator.IndicatorConstraint.Insts.CoreCloneClone ratScalar.corecloneCloneInst)
-      indicator_clone_eq_ok
-      self.indicator_constraints hinds indicator_id hrem
-    have ho_val : o = some ic := (ho_some ic).mpr hic_mem
-    subst ho_val
+    unfold collections.OrderedMap.remove at hok
+    simp only [indicatorConstraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
+    have hrem_fst : (mapRemoveList indicator_id self.indicator_constraints.entries).1 = some ic :=
+      (mapRemoveList_fst_iff self.indicator_constraints.sorted indicator_id ic).mpr hic_mem
+    rw [hrem_fst] at hok
     have hpairs := ok_eq_ok_iff.mp hok
     have herr := (Prod.mk.inj hpairs).1
     cases herr
@@ -1124,31 +1082,27 @@ decreasing_by omega
 /-! ## `check_indicator_body_kinds` rejection of `SemiContinuous` / `SemiInteger` -/
 
 private theorem check_indicator_body_kinds_loop_rejects_semi
-    (terms : Slice (id.VariableID × ℚ))
-    (vars : collections.SortedVecMap id.VariableID (decision_variable.DecisionVariable ℚ))
-    (hvars : SortedKeys vars)
-    (i : Usize) (hi : i.val ≤ terms.val.length)
-    (hmem_all : ∀ t ∈ terms.val.drop i.val, ∃ dv, (t.1, dv) ∈ vars.entries.val)
-    (hsemi : ∃ t ∈ terms.val.drop i.val, ∃ dv, (t.1, dv) ∈ vars.entries.val ∧
+    (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
+    (it : List (Std.U64 × ℚ))
+    (hmem_all : ∀ t ∈ it, ∃ dv, (t.1, dv) ∈ vars.entries)
+    (hsemi : ∃ t ∈ it, ∃ dv, (t.1, dv) ∈ vars.entries ∧
       (dv.kind = .SemiContinuous ∨ dv.kind = .SemiInteger)) :
     ∃ vid k, (k = .SemiContinuous ∨ k = .SemiInteger) ∧
-      instance.check_indicator_body_kinds_loop ratScalar terms vars i =
+      instance.check_indicator_body_kinds_loop ratScalar it vars =
         ok (.Err (.UnsupportedVariableKind vid k)) := by
-  unfold instance.check_indicator_body_kinds_loop
-  by_cases hlt : i.val < terms.val.length
-  · have hlt_u : i < Slice.len terms := by
-      rw [UScalar.lt_equiv, slice_len_val]; exact hlt
-    rw [if_pos hlt_u, slice_index_eq_ok terms i hlt, bind_ok]
-    rcases hcur : terms.val[i.val]'hlt with ⟨cur_k, cur_v⟩
-    simp only [uncurry_apply_pair]
-    have hcur_drop : (cur_k, cur_v) ∈ terms.val.drop i.val := by
-      rw [List.drop_eq_getElem_cons hlt, hcur]; exact List.mem_cons_self
-    rcases hmem_all (cur_k, cur_v) hcur_drop with ⟨dv, hdv_mem⟩
-    rcases sortedVecMap_get_spec id.VariableID.Insts.Ommx_coreIdIdKey variableID_raw_id
-        vars hvars cur_k with ⟨o, ho_eq, ho_some, _⟩
-    have ho_val : o = some dv := (ho_some dv).mpr hdv_mem
-    subst ho_val
-    rw [ho_eq, bind_ok]
+  induction it with
+  | nil =>
+    rcases hsemi with ⟨t, ht, _⟩
+    cases ht
+  | cons hd tl ih =>
+    rcases hd with ⟨cur_k, cur_v⟩
+    unfold instance.check_indicator_body_kinds_loop collections.MapIter.next
+      collections.OrderedMap.get
+    simp only [variableID_from_raw, variableID_raw_id, bind_ok, uncurry_apply_pair]
+    rcases hmem_all (cur_k, cur_v) List.mem_cons_self with ⟨dv, hdv_mem⟩
+    have hlu : mapLookup cur_k vars.entries = some dv :=
+      (mapLookup_eq_some_iff vars.sorted cur_k dv).mpr hdv_mem
+    rw [hlu]
     dsimp only
     unfold decision_variable.DecisionVariable.impl.kind
     rcases kind_eq_spec dv.kind .SemiContinuous with ⟨b_sc, hb_sc_eq, hb_sc_iff⟩
@@ -1171,31 +1125,19 @@ private theorem check_indicator_body_kinds_loop_rejects_semi
       | false =>
         have hsi : dv.kind ≠ .SemiInteger := fun h => by have := hb_si_iff.mpr h; cases this
         rw [if_neg (by decide)]
-        rcases usize_add_one_eq_ok i hlt terms.property with ⟨i1, hi1_eq, hi1_val⟩
-        rw [hi1_eq, bind_ok]
-        have hmem_all1 : ∀ t ∈ terms.val.drop i1.val, ∃ dv, (t.1, dv) ∈ vars.entries.val := by
-          intro t ht
-          apply hmem_all t
-          rw [List.drop_eq_getElem_cons hlt]
-          exact List.mem_cons_of_mem _ (by simpa [hi1_val] using ht)
-        have hsemi1 : ∃ t ∈ terms.val.drop i1.val, ∃ dv', (t.1, dv') ∈ vars.entries.val ∧
+        have hmem_all1 : ∀ t ∈ tl, ∃ dv, (t.1, dv) ∈ vars.entries :=
+          fun t ht => hmem_all t (List.mem_cons_of_mem _ ht)
+        have hsemi1 : ∃ t ∈ tl, ∃ dv', (t.1, dv') ∈ vars.entries ∧
             (dv'.kind = .SemiContinuous ∨ dv'.kind = .SemiInteger) := by
           rcases hsemi with ⟨t, ht, dv', hdv'_mem, hdv'_semi⟩
-          rw [List.drop_eq_getElem_cons hlt, hcur, List.mem_cons] at ht
-          rcases ht with rfl | ht'
-          · have heq := sortedKeys_val_eq hvars hdv_mem hdv'_mem
+          rcases List.mem_cons.mp ht with rfl | ht'
+          · have heq := orderedMap_val_eq vars hdv_mem hdv'_mem
             subst heq
             rcases hdv'_semi with h1 | h2
             · exact absurd h1 hsc
             · exact absurd h2 hsi
-          · exact ⟨t, by simpa [hi1_val] using ht', dv', hdv'_mem, hdv'_semi⟩
-        exact check_indicator_body_kinds_loop_rejects_semi terms vars hvars i1 (by omega)
-          hmem_all1 hsemi1
-  · have hieq : i.val = terms.val.length := by omega
-    rcases hsemi with ⟨t, ht, _⟩
-    simp [hieq] at ht
-termination_by terms.val.length - i.val
-decreasing_by omega
+          · exact ⟨t, ht', dv', hdv'_mem, hdv'_semi⟩
+        exact ih hmem_all1 hsemi1
 
 /-! ## Exported Theorems (delegated to by `Spec/Theorems.lean`) -/
 
@@ -1203,13 +1145,12 @@ decreasing_by omega
 instance, the returned instance is unchanged (`inst_after = inst`). -/
 theorem convert_indicator_error_atomic
     {inst inst_after : instance.Instance ℚ}
-    (hwf : WellFormed inst)
+    (_hwf : WellFormed inst)
     {indicator_id : id.IndicatorConstraintID}
     {err : instance.IndicatorConversionError}
     (h : instance.Instance.convert_indicator_to_constraint ratScalar inst indicator_id =
       ok (.Err err, inst_after)) :
     inst_after = inst := by
-  have hinds := hwf.2.2.1
   unfold instance.Instance.convert_indicator_to_constraint at h
   rcases bind_eq_ok h with ⟨rplan, hrplan, h⟩
   cases rplan with
@@ -1232,8 +1173,8 @@ theorem convert_indicator_error_atomic
       have hpairs := ok_eq_ok_iff.mp h
       have hr_eq : r_out = .Err err := (Prod.mk.inj hpairs).1
       subst hr_eq
-      rcases plan_indicator_conversion_mem hinds hrplan with ⟨ic, hic_mem⟩
-      exact False.elim (apply_indicator_plan_loop_not_err inst hinds indicator_id ic hic_mem
+      rcases plan_indicator_conversion_mem hrplan with ⟨ic, hic_mem⟩
+      exact False.elim (apply_indicator_plan_loop_not_err inst indicator_id ic hic_mem
         generated _ 0#usize (Nat.zero_le _) hradv hloop)
 
 /-- If a `WellFormed` instance has an active indicator whose body references a
@@ -1243,40 +1184,32 @@ theorem convert_indicator_rejects_semi_kind
     {inst : instance.Instance ℚ} (hwf : WellFormed inst)
     {indicator_id : id.IndicatorConstraintID}
     {ic : indicator.IndicatorConstraint ℚ}
-    (hic : (indicator_id, ic) ∈ inst.indicator_constraints.entries.val)
+    (hic : (indicator_id, ic) ∈ inst.indicator_constraints.entries)
     {vid : id.VariableID} {coeff : coefficient.Coefficient ℚ}
     {dv : decision_variable.DecisionVariable ℚ}
-    (hterm : (vid, coeff) ∈ ic.function.terms.entries.val)
-    (hdv : (vid, dv) ∈ inst.decision_variables.entries.val)
+    (hterm : (vid, coeff) ∈ ic.function.terms.entries)
+    (hdv : (vid, dv) ∈ inst.decision_variables.entries)
     (hsemi : dv.kind = .SemiContinuous ∨ dv.kind = .SemiInteger) :
     ∃ vid' k, (k = .SemiContinuous ∨ k = .SemiInteger) ∧
       instance.Instance.convert_indicator_to_constraint ratScalar inst indicator_id =
         ok (.Err (.UnsupportedVariableKind vid' k), inst) := by
-  have hvars := hwf.1
-  have hinds := hwf.2.2.1
   have hhost_inv := (wellFormed_host_invariants hwf).1 (indicator_id, ic) hic
-  have hmem_all : ∀ t ∈ ic.function.terms.entries.deref.val.drop (0#usize).val,
-      ∃ dv, (t.1, dv) ∈ inst.decision_variables.entries.val := by
-    intro t ht
-    exact hhost_inv.2 t (by simpa [alloc.vec.Vec.deref] using ht)
-  have hsemi_ex : ∃ t ∈ ic.function.terms.entries.deref.val.drop (0#usize).val,
-      ∃ dv', (t.1, dv') ∈ inst.decision_variables.entries.val ∧
+  have hsemi_ex : ∃ t ∈ ic.function.terms.entries,
+      ∃ dv', (t.1, dv') ∈ inst.decision_variables.entries ∧
         (dv'.kind = .SemiContinuous ∨ dv'.kind = .SemiInteger) :=
-    ⟨(vid, coeff), by simpa [alloc.vec.Vec.deref] using hterm, dv, hdv, hsemi⟩
-  rcases check_indicator_body_kinds_loop_rejects_semi ic.function.terms.entries.deref
-      inst.decision_variables hvars 0#usize (Nat.zero_le _) hmem_all hsemi_ex with
+    ⟨(vid, coeff), hterm, dv, hdv, hsemi⟩
+  rcases check_indicator_body_kinds_loop_rejects_semi inst.decision_variables
+      ic.function.terms.entries hhost_inv.2 hsemi_ex with
     ⟨vid', k, hk_semi, hchk_eq⟩
   refine ⟨vid', k, hk_semi, ?_⟩
   unfold instance.Instance.convert_indicator_to_constraint
-    instance.Instance.plan_indicator_conversion
-  rcases sortedVecMap_get_spec id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
-      indicatorConstraintID_raw_id inst.indicator_constraints hinds indicator_id with
-    ⟨o, ho_eq, ho_some, _⟩
-  have ho_val : o = some ic := (ho_some ic).mpr hic
-  subst ho_val
-  rw [ho_eq, bind_ok]
+    instance.Instance.plan_indicator_conversion collections.OrderedMap.get
+  simp only [indicatorConstraintID_raw_id, bind_ok]
+  have hlu : mapLookup indicator_id inst.indicator_constraints.entries = some ic :=
+    (mapLookup_eq_some_iff inst.indicator_constraints.sorted indicator_id ic).mpr hic
+  rw [hlu]
   unfold indicator.IndicatorConstraint.impl.function linear.Linear.impl.terms
-    collections.SortedVecMap.as_slice instance.check_indicator_body_kinds
+    instance.check_indicator_body_kinds collections.OrderedMap.iter
   simp only [bind_ok, hchk_eq, try_branch_err, from_residual_same]
 
 /-- Main soundness theorem for extracted `Instance::convert_indicator_to_constraint`:
@@ -1295,8 +1228,6 @@ theorem convert_indicator_sound
     inst_after.sense = inst.sense ∧
       (∀ x : Assignment, ObjectiveValue inst_after x = ObjectiveValue inst x) ∧
       (∀ x : Assignment, Feasible inst_after x ↔ Feasible inst x) := by
-  have hcons := hwf.2.1
-  have hinds := hwf.2.2.1
   have ⟨hhost_ind, hnext_gt⟩ := wellFormed_host_invariants hwf
   unfold instance.Instance.convert_indicator_to_constraint at hconv
   rcases bind_eq_ok hconv with ⟨rplan, hrplan, hconv⟩
@@ -1327,15 +1258,15 @@ theorem convert_indicator_sound
       subst hinst_after
       rcases plan_indicator_conversion_spec hwf hrplan with ⟨ic, hic_mem, hplan_iff⟩
       have ⟨_, hs, hobj, hdvs, hcons_iff, hinds_iff⟩ :=
-        apply_indicator_plan_loop_spec inst hcons hinds hnext_gt indicator_id ic hic_mem
+        apply_indicator_plan_loop_spec inst hnext_gt indicator_id ic hic_mem
           generated _ 0#usize (Nat.zero_le _) hradv hloop
       subst hs; subst hobj; subst hdvs
       refine ⟨rfl, fun _ => rfl, fun x => ?_⟩
       unfold Feasible
       have hdom_bounds :
-          (∀ p ∈ inst.decision_variables.entries.val,
+          (∀ p ∈ inst.decision_variables.entries,
             match DomainHolds? p.2 (x p.1) with | some P => P | none => False) →
-          (∀ p ∈ inst.decision_variables.entries.val, BoundHolds p.2.bound (x p.1)) ∧
+          (∀ p ∈ inst.decision_variables.entries, BoundHolds p.2.bound (x p.1)) ∧
           (x ic.indicator_variable = 0 ∨ x ic.indicator_variable = 1) := by
         intro hdom
         constructor
@@ -1359,9 +1290,9 @@ theorem convert_indicator_sound
         refine ⟨hdom, hcons_orig, fun p hp => ?_⟩
         by_cases hpid : p.1 = indicator_id
         · have heq : p.2 = ic := by
-            have hp' : (indicator_id, p.2) ∈ inst.indicator_constraints.entries.val := by
+            have hp' : (indicator_id, p.2) ∈ inst.indicator_constraints.entries := by
               rw [← hpid]; exact hp
-            exact sortedKeys_val_eq hinds hp' hic_mem
+            exact orderedMap_val_eq inst.indicator_constraints hp' hic_mem
           rw [heq]
           exact hic_holds
         · exact hinds_after p ((hinds_iff p).mpr ⟨hp, hpid⟩)

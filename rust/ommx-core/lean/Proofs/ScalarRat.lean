@@ -57,11 +57,20 @@ theorem ok_eq_ok_iff {α : Type} {a b : α} : (ok a = ok b) ↔ a = b :=
 @[simp] theorem variableID_raw_id (k : id.VariableID) :
     id.VariableID.Insts.Ommx_coreIdIdKey.raw_id k = ok k := rfl
 
+@[simp] theorem variableID_from_raw (k : Std.U64) :
+    id.VariableID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
+
 @[simp] theorem constraintID_raw_id (k : id.ConstraintID) :
     id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id k = ok k := rfl
 
+@[simp] theorem constraintID_from_raw (k : Std.U64) :
+    id.ConstraintID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
+
 @[simp] theorem indicatorConstraintID_raw_id (k : id.IndicatorConstraintID) :
     id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id k = ok k := rfl
+
+@[simp] theorem indicatorConstraintID_from_raw (k : Std.U64) :
+    id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
 
 @[simp] theorem approx_eq_exact (a b : ℚ) :
     tolerance.Tolerance.approx_eq ratScalar exactTol a b = ok (decide (a = b)) := by

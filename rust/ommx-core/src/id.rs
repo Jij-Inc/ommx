@@ -2,12 +2,15 @@
 
 /// Lightweight key trait backed by a primitive `u64` identifier.
 ///
-/// Using `raw_id()` for key ordering keeps [`crate::SortedVecMap`] and
-/// [`crate::SortedVecSet`] comparisons on primitive `u64` `<`/`==` instead of
-/// layered `PartialEq`/`Ord` trait dictionaries in Aeneas extraction.
+/// Using `raw_id()` / `from_raw()` for key ordering keeps [`crate::OrderedMap`]
+/// and [`crate::OrderedSet`] backed directly by `std::collections::BTreeMap<u64, V>`
+/// and `BTreeSet<u64>` without layered `PartialEq`/`Ord` trait dictionaries in
+/// Aeneas extraction.
 pub trait IdKey: Copy {
     /// Underlying numeric identifier.
     fn raw_id(self) -> u64;
+    /// Reconstruct a typed key from its underlying raw `u64`.
+    fn from_raw(raw: u64) -> Self;
 }
 
 /// Unique numeric identifier of a decision variable within an instance.
@@ -42,6 +45,10 @@ impl From<VariableID> for u64 {
 impl IdKey for VariableID {
     fn raw_id(self) -> u64 {
         self.0
+    }
+
+    fn from_raw(raw: u64) -> Self {
+        Self(raw)
     }
 }
 
@@ -85,6 +92,10 @@ impl IdKey for ConstraintID {
     fn raw_id(self) -> u64 {
         self.0
     }
+
+    fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
 }
 
 #[cfg(any(test, feature = "std-fmt"))]
@@ -126,6 +137,10 @@ impl From<IndicatorConstraintID> for u64 {
 impl IdKey for IndicatorConstraintID {
     fn raw_id(self) -> u64 {
         self.0
+    }
+
+    fn from_raw(raw: u64) -> Self {
+        Self(raw)
     }
 }
 
