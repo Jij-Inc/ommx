@@ -24,8 +24,11 @@ recover a particular failure — either by downcast (when the failure
 arrived as `ommx::Error`) or by direct pattern matching (when an API
 returns the typed error directly):
 
-- [`InfeasibleDetected`](crate::InfeasibleDetected) — produced by [`Propagate`](crate::Propagate) when a constraint
-  becomes infeasible after substitution. The reason enum and its payloads are
+- [`InfeasibleDetected`](crate::InfeasibleDetected) — produced when a constraint
+  or reified promotion batch is proven infeasible (such as an inequality
+  function bound, contradictory fixed values in a reified OneHot or SOS1
+  promotion, or conflicting fixings during post-promotion unit propagation).
+  The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.
 - [`InfeasibleOrUnboundedDetected`](crate::InfeasibleOrUnboundedDetected) — a

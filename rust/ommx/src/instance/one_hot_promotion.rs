@@ -15,10 +15,16 @@
 //! proves that every aggregate storage effect must succeed, so applying it
 //! never clones the [`Instance`] and cannot return a recoverable error.
 
-use super::Instance;
+use super::{
+    reified_promotion::{
+        BatchPromotionEffects, BatchSpecialInsert, PreparedReifiedCommit, ReifiedPromotionOutcome,
+    },
+    Instance,
+};
 use crate::{
-    Coefficient, ConstraintContext, ConstraintID, Equality, InactiveConstraintMetadata, Kind,
-    LinearMonomial, OneHotConstraint, OneHotConstraintID, VariableID, VariableIDSet,
+    ATol, Coefficient, Constraint, ConstraintContext, ConstraintID, Equality, Evaluate, Function,
+    InactiveConstraintMetadata, InfeasibleDetected, Kind, Linear, LinearMonomial, OneHotConstraint,
+    OneHotConstraintID, VariableID, VariableIDSet,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -105,6 +111,332 @@ impl From<&crate::v1::OneHot> for OneHotPromotionRequest {
     fn from(hint: &crate::v1::OneHot) -> Self {
         BTreeSet::from([ConstraintID::from(hint.constraint_id)])
     }
+}
+
+/// Untrusted request for reifying and promoting one-hot equalities that may
+/// reference fixed decision variables.
+///
+/// Maps each active regular source constraint ID to the non-empty set of binary
+/// member IDs claimed in the model before fixed-variable substitution.
+pub type ReifiedOneHotPromotionRequest = BTreeMap<ConstraintID, VariableIDSet>;
+
+/// Result of one best-effort reified OneHot promotion batch, keyed by source ID.
+pub type ReifiedOneHotPromotion =
+    BTreeMap<ConstraintID, ReifiedPromotionOutcome<OneHotConstraintID>>;
+
+/// Pure per-request reification decision before target ID allocation or mutation.
+#[derive(Debug, Clone, PartialEq)]
+enum OneHotReificationDecision {
+    Active {
+        one_hot_constraint: OneHotConstraint,
+    },
+    Consumed {
+        inactive_one_hot_constraint: OneHotConstraint,
+        derived_fixings: BTreeMap<VariableID, f64>,
+    },
+    Infeasible(InfeasibleDetected),
+}
+
+#[derive(Debug)]
+enum PlannedReifiedOneHot {
+    Promoted {
+        one_hot_constraint_id: OneHotConstraintID,
+        insert: BatchSpecialInsert<OneHotConstraint>,
+        derived_fixings: BTreeMap<VariableID, f64>,
+    },
+    Infeasible(InfeasibleDetected),
+    Rejected(crate::Error),
+}
+
+/// Checked reified OneHot promotion plan bound to its source [`Instance`].
+///
+/// Construct with [`Instance::plan_reify_and_promote_one_hot`]. Inspect
+/// [`Self::infeasible`] and [`Self::rejections`] without mutating the instance,
+/// then call [`Self::apply`] to commit promotions and unit-propagate derived
+/// fixings in place without cloning the [`Instance`], or drop the plan to
+/// change nothing.
+///
+/// # Invariants
+///
+/// - `instance` is exclusively borrowed and unchanged since planning;
+/// - `plans` has the exact keys of the [`ReifiedOneHotPromotionRequest`];
+/// - every `Promoted` entry's source row is active in `instance`, its target
+///   [`OneHotConstraintID`] is distinct and unused across all constraint
+///   collections, and its active or inactive [`OneHotConstraint`] is non-empty
+///   over registered Binary variables; and
+/// - `atol` is the exact tolerance used during candidate reification.
+#[must_use = "inspect the plan and either apply it or deliberately drop it"]
+#[derive(Debug)]
+pub struct ReifiedOneHotPromotionPlan<'a> {
+    instance: &'a mut Instance,
+    plans: BTreeMap<ConstraintID, PlannedReifiedOneHot>,
+    first_id: Option<u64>,
+    promotion_count: usize,
+    atol: ATol,
+}
+
+impl<'a> ReifiedOneHotPromotionPlan<'a> {
+    fn new(
+        instance: &'a mut Instance,
+        request: &ReifiedOneHotPromotionRequest,
+        atol: ATol,
+    ) -> Self {
+        let checked: BTreeMap<_, _> = request
+            .iter()
+            .map(|(&source_id, members)| {
+                (
+                    source_id,
+                    instance.reify_one_hot_candidate(source_id, members, atol),
+                )
+            })
+            .collect();
+
+        let promotion_count = checked
+            .values()
+            .filter(|res| {
+                matches!(
+                    res,
+                    Ok(OneHotReificationDecision::Active { .. }
+                        | OneHotReificationDecision::Consumed { .. })
+                )
+            })
+            .count();
+
+        if let Err(error) = instance.ensure_constraint_id_capacity(promotion_count) {
+            let message = error.to_string();
+            let plans = checked
+                .into_iter()
+                .map(|(source_constraint_id, result)| {
+                    let entry = match result {
+                        Ok(
+                            OneHotReificationDecision::Active { .. }
+                            | OneHotReificationDecision::Consumed { .. },
+                        ) => PlannedReifiedOneHot::Rejected(crate::error!(
+                            { ?source_constraint_id, promotion_count },
+                            "Cannot allocate OneHot constraint IDs for the compatible promotion batch: {message}"
+                        )),
+                        Ok(OneHotReificationDecision::Infeasible(infeasible)) => {
+                            PlannedReifiedOneHot::Infeasible(infeasible)
+                        }
+                        Err(error) => PlannedReifiedOneHot::Rejected(error),
+                    };
+                    (source_constraint_id, entry)
+                })
+                .collect();
+            return Self {
+                instance,
+                plans,
+                first_id: None,
+                promotion_count: 0,
+                atol,
+            };
+        }
+
+        let first_id = (promotion_count > 0).then(|| {
+            instance
+                .next_constraint_number()
+                .expect("batch ID capacity was validated")
+        });
+        let mut offset = 0_u64;
+        let plans = checked
+            .into_iter()
+            .map(|(source_constraint_id, result)| {
+                let entry = match result {
+                    Ok(OneHotReificationDecision::Active { one_hot_constraint }) => {
+                        let one_hot_constraint_id = OneHotConstraintID::from(
+                            first_id
+                                .expect("non-empty batch has a first OneHot ID")
+                                .checked_add(offset)
+                                .expect("batch ID capacity was validated"),
+                        );
+                        offset += 1;
+                        let context = instance
+                            .constraint_collection
+                            .context()
+                            .collect_for(source_constraint_id);
+                        PlannedReifiedOneHot::Promoted {
+                            one_hot_constraint_id,
+                            insert: BatchSpecialInsert::Active {
+                                constraint: one_hot_constraint,
+                                context,
+                            },
+                            derived_fixings: BTreeMap::new(),
+                        }
+                    }
+                    Ok(OneHotReificationDecision::Consumed {
+                        inactive_one_hot_constraint,
+                        derived_fixings,
+                    }) => {
+                        let one_hot_constraint_id = OneHotConstraintID::from(
+                            first_id
+                                .expect("non-empty batch has a first OneHot ID")
+                                .checked_add(offset)
+                                .expect("batch ID capacity was validated"),
+                        );
+                        offset += 1;
+                        let context = instance
+                            .constraint_collection
+                            .context()
+                            .collect_for(source_constraint_id);
+                        PlannedReifiedOneHot::Promoted {
+                            one_hot_constraint_id,
+                            insert: BatchSpecialInsert::Consumed {
+                                inactive_constraint: inactive_one_hot_constraint,
+                                context,
+                            },
+                            derived_fixings,
+                        }
+                    }
+                    Ok(OneHotReificationDecision::Infeasible(infeasible)) => {
+                        PlannedReifiedOneHot::Infeasible(infeasible)
+                    }
+                    Err(error) => PlannedReifiedOneHot::Rejected(error),
+                };
+                (source_constraint_id, entry)
+            })
+            .collect();
+
+        Self {
+            instance,
+            plans,
+            first_id,
+            promotion_count,
+            atol,
+        }
+    }
+
+    /// Whether every requested source will be promoted (`Promoted`).
+    pub fn is_fully_promotable(&self) -> bool {
+        self.plans
+            .values()
+            .all(|entry| matches!(entry, PlannedReifiedOneHot::Promoted { .. }))
+    }
+
+    /// Whether at least one requested source was proven infeasible.
+    pub fn has_infeasible(&self) -> bool {
+        self.plans
+            .values()
+            .any(|entry| matches!(entry, PlannedReifiedOneHot::Infeasible(_)))
+    }
+
+    /// Source IDs proven infeasible during reification, in ID order.
+    pub fn infeasible(&self) -> impl Iterator<Item = (ConstraintID, &InfeasibleDetected)> + '_ {
+        self.plans.iter().filter_map(|(&id, entry)| match entry {
+            PlannedReifiedOneHot::Infeasible(infeasible) => Some((id, infeasible)),
+            PlannedReifiedOneHot::Promoted { .. } | PlannedReifiedOneHot::Rejected(_) => None,
+        })
+    }
+
+    /// Rejected source IDs and their validation errors, in ID order.
+    pub fn rejections(&self) -> impl Iterator<Item = (ConstraintID, &crate::Error)> + '_ {
+        self.plans.iter().filter_map(|(&id, entry)| match entry {
+            PlannedReifiedOneHot::Rejected(error) => Some((id, error)),
+            PlannedReifiedOneHot::Promoted { .. } | PlannedReifiedOneHot::Infeasible(_) => None,
+        })
+    }
+
+    /// Commit independent promotable entries and unit-propagate derived fixings.
+    ///
+    /// Locally `Infeasible` and `Rejected` entries leave their regular rows
+    /// untouched in the instance and are returned under their keys. Cross-constraint
+    /// propagation conflicts are detected by a read-only planning pass before
+    /// any mutation, leaving the borrowed [`Instance`] unchanged and returning
+    /// [`InfeasibleDetected`] in the outer [`crate::Error`] without cloning the
+    /// instance.
+    pub fn apply(self) -> crate::Result<ReifiedOneHotPromotion> {
+        crate::one_hot_constraint::validate_atol(self.atol)?;
+        let Self {
+            instance,
+            plans,
+            first_id,
+            promotion_count,
+            atol,
+        } = self;
+
+        let mut regular_deactivations = BTreeMap::new();
+        let mut batch_one_hots = BTreeMap::new();
+        let mut derived_member_fixings = Vec::new();
+        let mut outcomes = BTreeMap::new();
+
+        for (source_id, entry) in plans {
+            match entry {
+                PlannedReifiedOneHot::Promoted {
+                    one_hot_constraint_id,
+                    insert,
+                    derived_fixings,
+                } => {
+                    regular_deactivations.insert(
+                        source_id,
+                        InactiveConstraintMetadata {
+                            skip_feasibility_check: false,
+                            reason: PROMOTION_REASON.to_string(),
+                            parameters: [(
+                                TARGET_ID_PARAMETER.to_string(),
+                                one_hot_constraint_id.into_inner().to_string(),
+                            )]
+                            .into_iter()
+                            .collect(),
+                        },
+                    );
+                    batch_one_hots.insert(one_hot_constraint_id, insert);
+                    derived_member_fixings.extend(derived_fixings);
+                    outcomes.insert(
+                        source_id,
+                        ReifiedPromotionOutcome::Promoted(one_hot_constraint_id),
+                    );
+                }
+                PlannedReifiedOneHot::Infeasible(infeasible) => {
+                    outcomes.insert(source_id, ReifiedPromotionOutcome::Infeasible(infeasible));
+                }
+                PlannedReifiedOneHot::Rejected(error) => {
+                    outcomes.insert(source_id, ReifiedPromotionOutcome::Rejected(error));
+                }
+            }
+        }
+
+        let commit = PreparedReifiedCommit::prepare(
+            instance,
+            BatchPromotionEffects {
+                first_allocated_id: first_id,
+                allocated_count: promotion_count,
+                tightened_bounds: Default::default(),
+                regular_deactivations,
+                batch_one_hots,
+                batch_sos1s: BTreeMap::new(),
+                batch_fresh_selectors: BTreeMap::new(),
+                isolated_fixed_selectors: BTreeMap::new(),
+                derived_member_fixings,
+            },
+            atol,
+        )?;
+        commit.commit(instance, atol);
+
+        Ok(outcomes)
+    }
+}
+
+fn canonical_one_hot_equality(
+    members: &VariableIDSet,
+    coefficient: Coefficient,
+) -> crate::Result<Constraint> {
+    let linear = members.iter().copied().try_fold(
+        Linear::single_term(LinearMonomial::Constant, -coefficient),
+        |sum, id| sum + Linear::single_term(LinearMonomial::Variable(id), coefficient),
+    )?;
+    Ok(Constraint::equal_to_zero(Function::from(linear)))
+}
+
+fn same_linear_equality(actual: &Constraint, expected: &Constraint) -> bool {
+    if actual.equality != Equality::EqualToZero || expected.equality != Equality::EqualToZero {
+        return false;
+    }
+    let Some(actual) = actual.function().as_linear() else {
+        return false;
+    };
+    let Some(expected) = expected.function().as_linear() else {
+        return false;
+    };
+    actual.as_ref() == expected.as_ref()
 }
 
 /// Fully planned OneHot insertion for one validated source row.
@@ -512,6 +844,255 @@ impl Instance {
 
         Ok((one_hot_constraint, context))
     }
+
+    /// Plan reification and promotion of OneHot equalities that may touch fixed
+    /// decision variables, without mutating this instance.
+    pub fn plan_reify_and_promote_one_hot(
+        &mut self,
+        request: &ReifiedOneHotPromotionRequest,
+        atol: ATol,
+    ) -> ReifiedOneHotPromotionPlan<'_> {
+        ReifiedOneHotPromotionPlan::new(self, request, atol)
+    }
+
+    /// Reify OneHot requests against [`Self::fixed_decision_variable_values`],
+    /// promote valid candidates, and unit-propagate derived fixings across this
+    /// instance without cloning it.
+    ///
+    /// Each entry in `request` maps an active regular source constraint ID to
+    /// the binary member set claimed in the unsubstituted model:
+    ///
+    /// - When a request touches no fixed variable, this produces the exact same
+    ///   instance transformation as [`Self::promote_one_hot`].
+    /// - Fixed-zero members are dropped; if a single unfixed member remains, it
+    ///   is unit-propagated to `1.0` and the constraint is retained in
+    ///   [`Self::inactive_one_hot_constraints`].
+    /// - When one member is fixed to `1.0`, remaining unfixed members are
+    ///   unit-propagated to `0.0` and the constraint is retained in
+    ///   [`Self::inactive_one_hot_constraints`].
+    /// - When the verified row has no feasible binary assignment under the
+    ///   fixed values (all members fixed to `0.0`, two or more fixed to `1.0`,
+    ///   or an unfixed member's domain excludes the forced value), the entry
+    ///   returns [`ReifiedPromotionOutcome::Infeasible`] with
+    ///   [`InfeasibleDetected::OneHotFixedValues`] and leaves the source row
+    ///   active.
+    /// - Invalid claims return [`ReifiedPromotionOutcome::Rejected`] without
+    ///   mutating their rows.
+    ///
+    /// Cross-constraint propagation failures during batch commit leave `self`
+    /// unchanged and return [`InfeasibleDetected::PromotionPropagation`] in the
+    /// outer [`crate::Result`].
+    pub fn reify_and_promote_one_hot(
+        &mut self,
+        request: &ReifiedOneHotPromotionRequest,
+        atol: ATol,
+    ) -> crate::Result<ReifiedOneHotPromotion> {
+        self.plan_reify_and_promote_one_hot(request, atol).apply()
+    }
+
+    /// Pure per-request OneHot reification against `self`'s rows, bounds, and
+    /// fixed decision-variable values. Performs no mutation.
+    fn reify_one_hot_candidate(
+        &self,
+        source_constraint_id: ConstraintID,
+        claimed_members: &VariableIDSet,
+        atol: ATol,
+    ) -> crate::Result<OneHotReificationDecision> {
+        let source = self
+            .constraint_collection
+            .active()
+            .get(&source_constraint_id)
+            .ok_or_else(|| {
+                crate::error!(
+                    { ?source_constraint_id },
+                    "Active regular constraint {:?} was not found",
+                    source_constraint_id
+                )
+            })?;
+        if source.equality != Equality::EqualToZero {
+            crate::bail!(
+                { ?source_constraint_id },
+                "Regular constraint {:?} is not an equality-to-zero constraint",
+                source_constraint_id
+            );
+        }
+        let actual_linear = source.function().as_linear().ok_or_else(|| {
+            crate::error!(
+                { ?source_constraint_id },
+                "Regular constraint {:?} is not exactly linear",
+                source_constraint_id
+            )
+        })?;
+        if claimed_members.is_empty() {
+            crate::bail!(
+                { ?source_constraint_id },
+                "Regular constraint {source_constraint_id:?} has no one-hot members"
+            );
+        }
+
+        let mut unfixed = VariableIDSet::new();
+        let mut fixed_state = crate::v1::State::default();
+        let mut fixed_one_count = 0_usize;
+
+        for &variable_id in claimed_members {
+            let variable = self.decision_variables.get(&variable_id).ok_or_else(|| {
+                crate::error!(
+                    { ?variable_id },
+                    "One-hot promotion member {variable_id:?} is not a decision variable"
+                )
+            })?;
+            if variable.kind() != Kind::Binary {
+                crate::bail!(
+                    { ?variable_id, kind = ?variable.kind() },
+                    "One-hot promotion member {variable_id:?} must be binary"
+                );
+            }
+            if self
+                .decision_variable_dependency
+                .get(&variable_id)
+                .is_some()
+            {
+                crate::bail!(
+                    { ?variable_id },
+                    "One-hot promotion member {variable_id:?} is a dependency target"
+                );
+            }
+
+            match self
+                .fixed_decision_variable_values()
+                .get(&variable_id)
+                .copied()
+            {
+                None => {
+                    unfixed.insert(variable_id);
+                }
+                Some(0.0) => {
+                    fixed_state.entries.insert(variable_id.into_inner(), 0.0);
+                }
+                Some(1.0) => {
+                    fixed_state.entries.insert(variable_id.into_inner(), 1.0);
+                    fixed_one_count += 1;
+                }
+                Some(value) => {
+                    crate::bail!(
+                        { ?variable_id, value },
+                        "Fixed one-hot promotion member {variable_id:?} must have binary value 0 or 1, got {value}"
+                    );
+                }
+            }
+        }
+
+        // Verify `source` by building the canonical unsubstituted one-hot
+        // equality `c * (sum(claimed_members) - 1) = 0`, substituting the
+        // fixed members, and comparing exact linear rows.
+        let candidate_scales: Vec<Coefficient> = if let Some(&first_unfixed) = unfixed.iter().next()
+        {
+            let Some(c) = actual_linear.get(&LinearMonomial::Variable(first_unfixed)) else {
+                crate::bail!(
+                    { ?source_constraint_id, ?first_unfixed },
+                    "Regular constraint {source_constraint_id:?} is missing unfixed one-hot member {first_unfixed:?}"
+                );
+            };
+            vec![c]
+        } else {
+            if actual_linear.linear_terms().next().is_some() {
+                crate::bail!(
+                    { ?source_constraint_id },
+                    "Regular constraint {source_constraint_id:?} contains variables outside the claimed one-hot members"
+                );
+            }
+            if fixed_one_count == 1 {
+                vec![crate::coeff!(1.0)]
+            } else {
+                let Some(d) = actual_linear.get(&LinearMonomial::Constant) else {
+                    crate::bail!(
+                        { ?source_constraint_id, fixed_one_count },
+                        "Regular constraint {source_constraint_id:?} has zero constant, inconsistent with {fixed_one_count} fixed-to-1 one-hot members"
+                    );
+                };
+                if fixed_one_count == 0 {
+                    vec![-d]
+                } else {
+                    let base = d.into_inner() / (fixed_one_count as f64 - 1.0);
+                    [base, base.next_down(), base.next_up()]
+                        .into_iter()
+                        .filter_map(|v| Coefficient::try_from(v).ok())
+                        .collect()
+                }
+            }
+        };
+
+        let mut matched_canonical = false;
+        for scale in candidate_scales {
+            let Ok(mut expected) = canonical_one_hot_equality(claimed_members, scale) else {
+                continue;
+            };
+            if !fixed_state.entries.is_empty()
+                && expected.partial_evaluate(&fixed_state, atol).is_err()
+            {
+                continue;
+            }
+            if same_linear_equality(source, &expected) {
+                matched_canonical = true;
+                break;
+            }
+        }
+        if !matched_canonical {
+            crate::bail!(
+                { ?source_constraint_id },
+                "Regular constraint {source_constraint_id:?} does not match a substituted one-hot equality over the claimed members"
+            );
+        }
+
+        let touched_fixed = !fixed_state.entries.is_empty();
+        if fixed_one_count >= 2 || (fixed_one_count == 0 && unfixed.is_empty()) {
+            return Ok(OneHotReificationDecision::Infeasible(
+                InfeasibleDetected::one_hot_fixed_values(source_constraint_id),
+            ));
+        }
+
+        if fixed_one_count == 1 {
+            for &u in &unfixed {
+                if self.decision_variables()[&u]
+                    .check_value_consistency(u, 0.0, atol)
+                    .is_err()
+                {
+                    return Ok(OneHotReificationDecision::Infeasible(
+                        InfeasibleDetected::one_hot_fixed_values(source_constraint_id),
+                    ));
+                }
+            }
+            let derived_fixings = unfixed.into_iter().map(|u| (u, 0.0)).collect();
+            let inactive_one_hot_constraint = OneHotConstraint::new(claimed_members.clone())
+                .expect("claimed_members was validated as non-empty");
+            return Ok(OneHotReificationDecision::Consumed {
+                inactive_one_hot_constraint,
+                derived_fixings,
+            });
+        }
+
+        if touched_fixed && unfixed.len() == 1 {
+            let u = *unfixed.iter().next().expect("checked singleton unfixed");
+            if self.decision_variables()[&u]
+                .check_value_consistency(u, 1.0, atol)
+                .is_err()
+            {
+                return Ok(OneHotReificationDecision::Infeasible(
+                    InfeasibleDetected::one_hot_fixed_values(source_constraint_id),
+                ));
+            }
+            let inactive_one_hot_constraint = OneHotConstraint::new(claimed_members.clone())
+                .expect("claimed_members was validated as non-empty");
+            return Ok(OneHotReificationDecision::Consumed {
+                inactive_one_hot_constraint,
+                derived_fixings: BTreeMap::from([(u, 1.0)]),
+            });
+        }
+
+        let one_hot_constraint =
+            OneHotConstraint::new(unfixed).expect("unfixed support is non-empty");
+        Ok(OneHotReificationDecision::Active { one_hot_constraint })
+    }
 }
 
 #[cfg(test)]
@@ -883,5 +1464,473 @@ mod tests {
             ConstraintID::from(10),
             "not exactly linear",
         );
+    }
+
+    #[test]
+    fn reify_and_promote_one_hot_handles_fixed_zero_and_fixed_one_members() {
+        let claim = BTreeMap::from([(ConstraintID::from(10), variables([1, 2, 3]))]);
+
+        // x1 = 0 -> promotes to active OneHot({2, 3}).
+        {
+            let mut instance = instance_with_source(Constraint::equal_to_zero(
+                exact_scaled_one_hot(&[1, 2, 3], 2.5),
+            ));
+            instance
+                .partial_evaluate(&crate::v1::State::from_iter([(1, 0.0)]), ATol::default())
+                .unwrap();
+            let outcomes = instance
+                .reify_and_promote_one_hot(&claim, ATol::default())
+                .unwrap();
+            let id = outcomes[&ConstraintID::from(10)].promoted_id().unwrap();
+            assert_eq!(
+                instance.active_one_hot_constraints()[&id].variables,
+                variables([2, 3])
+            );
+            assert!(instance.inactive_one_hot_constraints().is_empty());
+        }
+
+        // x1 = 0, x3 = 0 -> singleton remainder {2} unit-propagates x2 = 1.0 and consumes OneHot.
+        {
+            let mut instance = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::from(linear!(2)))
+                .decision_variables(BTreeMap::from([
+                    (VariableID::from(1), DecisionVariable::binary()),
+                    (VariableID::from(2), DecisionVariable::binary()),
+                    (VariableID::from(3), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([(
+                    ConstraintID::from(10),
+                    Constraint::equal_to_zero(exact_scaled_one_hot(&[1, 2, 3], -3.0)),
+                )]))
+                .build()
+                .unwrap();
+            instance
+                .partial_evaluate(
+                    &crate::v1::State::from_iter([(1, 0.0), (3, 0.0)]),
+                    ATol::default(),
+                )
+                .unwrap();
+            let outcomes = instance
+                .reify_and_promote_one_hot(&claim, ATol::default())
+                .unwrap();
+            let id = outcomes[&ConstraintID::from(10)].promoted_id().unwrap();
+            assert!(instance.active_one_hot_constraints().is_empty());
+            assert_eq!(
+                instance.inactive_one_hot_constraints()[&id].0.variables,
+                variables([1, 2, 3])
+            );
+            assert_eq!(
+                instance.inactive_one_hot_constraints()[&id].1.reason,
+                "ommx.Instance.partial_evaluate"
+            );
+            assert_eq!(
+                instance.fixed_decision_variable_value(VariableID::from(2)),
+                Some(1.0)
+            );
+            assert_eq!(instance.objective(), &Function::from(coeff!(1.0)));
+        }
+
+        // x1 = 1 -> unit-propagates x2 = 0.0, x3 = 0.0, substitutes into objective & other rows.
+        {
+            let mut instance = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::from((linear!(2) + linear!(3)).unwrap()))
+                .decision_variables(BTreeMap::from([
+                    (VariableID::from(1), DecisionVariable::binary()),
+                    (VariableID::from(2), DecisionVariable::binary()),
+                    (VariableID::from(3), DecisionVariable::binary()),
+                    (VariableID::from(4), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([
+                    (
+                        ConstraintID::from(10),
+                        Constraint::equal_to_zero(exact_scaled_one_hot(&[1, 2, 3], 1.0)),
+                    ),
+                    (
+                        ConstraintID::from(20),
+                        Constraint::less_than_or_equal_to_zero(Function::from(
+                            ((linear!(2) + linear!(4)).unwrap() + coeff!(-1.0)).unwrap(),
+                        )),
+                    ),
+                ]))
+                .build()
+                .unwrap();
+
+            let mut reference = instance.clone();
+            reference
+                .promote_one_hot(&BTreeSet::from([ConstraintID::from(10)]))
+                .into_values()
+                .next()
+                .unwrap()
+                .unwrap();
+            reference
+                .partial_evaluate(&crate::v1::State::from_iter([(1, 1.0)]), ATol::default())
+                .unwrap();
+
+            instance
+                .partial_evaluate(&crate::v1::State::from_iter([(1, 1.0)]), ATol::default())
+                .unwrap();
+            let outcomes = instance
+                .reify_and_promote_one_hot(&claim, ATol::default())
+                .unwrap();
+            let id = outcomes[&ConstraintID::from(10)].promoted_id().unwrap();
+            assert_eq!(id, OneHotConstraintID::from(21));
+            assert_eq!(
+                instance.fixed_decision_variables(),
+                reference.fixed_decision_variables()
+            );
+            assert_eq!(
+                instance.active_constraints(),
+                reference.active_constraints()
+            );
+            assert_eq!(
+                instance.active_one_hot_constraints(),
+                reference.active_one_hot_constraints()
+            );
+            assert_eq!(
+                instance.inactive_one_hot_constraints(),
+                reference.inactive_one_hot_constraints()
+            );
+            assert_eq!(instance.objective(), reference.objective());
+            let sol = instance
+                .evaluate(&crate::v1::State::from_iter([(4, 1.0)]), ATol::default())
+                .unwrap();
+            assert!(sol.feasible());
+        }
+
+        // All fixed validly (x1 = 1, x2 = 0, x3 = 0 -> 0 == 0) -> Consumed.
+        {
+            let mut instance = instance_with_source(Constraint::equal_to_zero(
+                exact_scaled_one_hot(&[1, 2, 3], 0.5),
+            ));
+            instance
+                .partial_evaluate(
+                    &crate::v1::State::from_iter([(1, 1.0), (2, 0.0), (3, 0.0)]),
+                    ATol::default(),
+                )
+                .unwrap();
+            let outcomes = instance
+                .reify_and_promote_one_hot(&claim, ATol::default())
+                .unwrap();
+            let id = outcomes[&ConstraintID::from(10)].promoted_id().unwrap();
+            assert_eq!(
+                instance.inactive_one_hot_constraints()[&id].0.variables,
+                variables([1, 2, 3])
+            );
+        }
+    }
+
+    #[test]
+    fn reify_and_promote_one_hot_distinguishes_infeasible_and_invalid_requests() {
+        let claim = BTreeMap::from([(ConstraintID::from(10), variables([1, 2, 3]))]);
+
+        // All fixed to 0 -> Infeasible(OneHotFixedValues), row kept active.
+        {
+            let mut instance = instance_with_source(Constraint::equal_to_zero(
+                exact_scaled_one_hot(&[1, 2, 3], 0.1),
+            ));
+            instance
+                .partial_evaluate(
+                    &crate::v1::State::from_iter([(1, 0.0), (2, 0.0), (3, 0.0)]),
+                    ATol::default(),
+                )
+                .unwrap();
+            let before = instance.clone();
+            let outcomes = instance
+                .reify_and_promote_one_hot(&claim, ATol::default())
+                .unwrap();
+            assert_eq!(
+                outcomes[&ConstraintID::from(10)].infeasible(),
+                Some(&InfeasibleDetected::OneHotFixedValues {
+                    constraint_id: ConstraintID::from(10),
+                })
+            );
+            assert_eq!(instance, before);
+        }
+
+        // Two fixed to 1 with unfixed x3, and all three fixed to 1 with non-dyadic scale 0.1.
+        for fixed in [vec![(1, 1.0), (2, 1.0)], vec![(1, 1.0), (2, 1.0), (3, 1.0)]] {
+            let mut instance = instance_with_source(Constraint::equal_to_zero(
+                exact_scaled_one_hot(&[1, 2, 3], 0.1),
+            ));
+            instance
+                .partial_evaluate(&crate::v1::State::from_iter(fixed), ATol::default())
+                .unwrap();
+            let before = instance.clone();
+            let outcomes = instance
+                .reify_and_promote_one_hot(&claim, ATol::default())
+                .unwrap();
+            assert!(outcomes[&ConstraintID::from(10)].is_infeasible());
+            assert_eq!(instance, before);
+        }
+
+        // User-written x2 + x3 == 0 (even when unrelated x1 = 1 is fixed!) claimed over {2, 3} -> Rejected.
+        {
+            let mut instance = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (VariableID::from(1), DecisionVariable::binary()),
+                    (VariableID::from(2), DecisionVariable::binary()),
+                    (VariableID::from(3), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([(
+                    ConstraintID::from(10),
+                    Constraint::equal_to_zero(Function::from((linear!(2) + linear!(3)).unwrap())),
+                )]))
+                .build()
+                .unwrap();
+            instance
+                .partial_evaluate(&crate::v1::State::from_iter([(1, 1.0)]), ATol::default())
+                .unwrap();
+            let outcomes = instance
+                .reify_and_promote_one_hot(
+                    &BTreeMap::from([(ConstraintID::from(10), variables([2, 3]))]),
+                    ATol::default(),
+                )
+                .unwrap();
+            assert!(outcomes[&ConstraintID::from(10)].is_rejected());
+        }
+
+        // User-written 2-hot x1 + x2 - 2 == 0 with (1, 1) -> 0 == 0 or (1, 0) -> -1 == 0 -> Rejected (never Infeasible!).
+        for (v1, v2) in [(1.0, 1.0), (1.0, 0.0)] {
+            let two_hot =
+                Function::from(((linear!(1) + linear!(2)).unwrap() + coeff!(-2.0)).unwrap());
+            let mut instance = instance_with_source(Constraint::equal_to_zero(two_hot));
+            instance
+                .partial_evaluate(
+                    &crate::v1::State::from_iter([(1, v1), (2, v2)]),
+                    ATol::default(),
+                )
+                .unwrap();
+            let outcomes = instance
+                .reify_and_promote_one_hot(
+                    &BTreeMap::from([(ConstraintID::from(10), variables([1, 2]))]),
+                    ATol::default(),
+                )
+                .unwrap();
+            assert!(
+                outcomes[&ConstraintID::from(10)].is_rejected(),
+                "expected Rejected for 2-hot at ({v1}, {v2}), got {:?}",
+                outcomes[&ConstraintID::from(10)]
+            );
+        }
+    }
+
+    #[test]
+    fn reify_and_promote_one_hot_cascades_and_reports_propagation_conflicts_without_cloning() {
+        // Valid cascade: {1, 2} with x1 = 1 fixes x2 = 0 -> {2, 3} fixes x3 = 1 -> indicator triggers.
+        {
+            let ind_id = crate::IndicatorConstraintID::from(30);
+            let mut instance = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (VariableID::from(1), DecisionVariable::binary()),
+                    (VariableID::from(2), DecisionVariable::binary()),
+                    (VariableID::from(3), DecisionVariable::binary()),
+                    (VariableID::from(4), DecisionVariable::continuous()),
+                ]))
+                .active_constraints(BTreeMap::from([
+                    (
+                        ConstraintID::from(10),
+                        Constraint::equal_to_zero(exact_scaled_one_hot(&[1, 2], 1.0)),
+                    ),
+                    (
+                        ConstraintID::from(20),
+                        Constraint::equal_to_zero(exact_scaled_one_hot(&[2, 3], 1.0)),
+                    ),
+                ]))
+                .active_indicator_constraints(BTreeMap::from([(
+                    ind_id,
+                    crate::IndicatorConstraint::new(
+                        VariableID::from(3),
+                        Equality::LessThanOrEqualToZero,
+                        Function::from((linear!(4) + coeff!(-5.0)).unwrap()),
+                        crate::IndicatorTriggerValue::One,
+                    ),
+                )]))
+                .build()
+                .unwrap();
+            instance
+                .partial_evaluate(&crate::v1::State::from_iter([(1, 1.0)]), ATol::default())
+                .unwrap();
+
+            let request = BTreeMap::from([
+                (ConstraintID::from(10), variables([1, 2])),
+                (ConstraintID::from(20), variables([2, 3])),
+            ]);
+            let outcomes = instance
+                .reify_and_promote_one_hot(&request, ATol::default())
+                .unwrap();
+            assert!(outcomes.values().all(|o| o.is_promoted()));
+            assert_eq!(
+                instance.fixed_decision_variables(),
+                BTreeMap::from([
+                    (VariableID::from(1), 1.0),
+                    (VariableID::from(2), 0.0),
+                    (VariableID::from(3), 1.0),
+                ])
+            );
+            assert!(instance.active_indicator_constraints().is_empty());
+            assert_eq!(instance.active_constraints().len(), 1);
+        }
+
+        // Conflicting cascade: {1, 2} with x1 = 1 forces x2 = 0; {2, 3} with x3 = 0 forces x2 = 1.
+        {
+            let mut instance = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (VariableID::from(1), DecisionVariable::binary()),
+                    (VariableID::from(2), DecisionVariable::binary()),
+                    (VariableID::from(3), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([
+                    (
+                        ConstraintID::from(10),
+                        Constraint::equal_to_zero(exact_scaled_one_hot(&[1, 2], 1.0)),
+                    ),
+                    (
+                        ConstraintID::from(20),
+                        Constraint::equal_to_zero(exact_scaled_one_hot(&[2, 3], 1.0)),
+                    ),
+                ]))
+                .build()
+                .unwrap();
+            instance
+                .partial_evaluate(
+                    &crate::v1::State::from_iter([(1, 1.0), (3, 0.0)]),
+                    ATol::default(),
+                )
+                .unwrap();
+            let before = instance.clone();
+            let request = BTreeMap::from([
+                (ConstraintID::from(10), variables([1, 2])),
+                (ConstraintID::from(20), variables([2, 3])),
+            ]);
+            let err = instance
+                .reify_and_promote_one_hot(&request, ATol::default())
+                .unwrap_err();
+            let signal = err.downcast_ref::<InfeasibleDetected>().unwrap();
+            let InfeasibleDetected::PromotionPropagation { reason, .. } = signal else {
+                panic!("expected PromotionPropagation, got {signal:?}");
+            };
+            assert!(reason.contains("VariableID(2)"), "reason={reason}");
+            assert_eq!(instance, before);
+        }
+    }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        #[derive(Debug, Clone)]
+        enum RowSpec {
+            ValidOneHot { members: Vec<u64>, scale: f64 },
+            WrongConstant { members: Vec<u64> },
+            Inequality { members: Vec<u64> },
+            IncludesInteger { members: Vec<u64> },
+        }
+
+        fn row_spec_strategy() -> impl Strategy<Value = RowSpec> {
+            let subset = proptest::collection::btree_set(1u64..=5, 1..=4)
+                .prop_map(|s| s.into_iter().collect::<Vec<_>>());
+            let scale = prop_oneof![Just(1.0), Just(-1.0), Just(2.5), Just(-0.25)];
+            prop_oneof![
+                (subset.clone(), scale)
+                    .prop_map(|(members, scale)| RowSpec::ValidOneHot { members, scale }),
+                subset
+                    .clone()
+                    .prop_map(|members| RowSpec::WrongConstant { members }),
+                subset
+                    .clone()
+                    .prop_map(|members| RowSpec::Inequality { members }),
+                subset.prop_map(|mut members| {
+                    members.push(6);
+                    RowSpec::IncludesInteger { members }
+                }),
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn no_fixed_values_coincides_with_promote_one_hot(
+                specs in proptest::collection::vec(row_spec_strategy(), 0..=6),
+                fix_unrelated in any::<bool>(),
+            ) {
+                let mut dvars = BTreeMap::new();
+                for id in 1u64..=5 {
+                    dvars.insert(VariableID::from(id), DecisionVariable::binary());
+                }
+                dvars.insert(VariableID::from(6), DecisionVariable::integer());
+                dvars.insert(VariableID::from(99), DecisionVariable::binary());
+
+                let mut active_constraints = BTreeMap::new();
+                let mut plain_req = OneHotPromotionRequest::new();
+                let mut reified_req = ReifiedOneHotPromotionRequest::new();
+
+                for (idx, spec) in specs.into_iter().enumerate() {
+                    let cid = ConstraintID::from(10 + idx as u64);
+                    let (constraint, claimed) = match spec {
+                        RowSpec::ValidOneHot { members, scale } => (
+                            Constraint::equal_to_zero(exact_scaled_one_hot(&members, scale)),
+                            variables(members),
+                        ),
+                        RowSpec::WrongConstant { members } => {
+                            let f = members.iter().copied().fold(
+                                Linear::single_term(LinearMonomial::Constant, coeff!(-2.0)),
+                                |acc, m| (acc + Linear::single_term(LinearMonomial::from(m), coeff!(1.0))).unwrap(),
+                            );
+                            (Constraint::equal_to_zero(Function::from(f)), variables(members))
+                        }
+                        RowSpec::Inequality { members } => (
+                            Constraint::less_than_or_equal_to_zero(exact_scaled_one_hot(&members, 1.0)),
+                            variables(members),
+                        ),
+                        RowSpec::IncludesInteger { members } => (
+                            Constraint::equal_to_zero(exact_scaled_one_hot(&members, 1.0)),
+                            variables(members),
+                        ),
+                    };
+                    active_constraints.insert(cid, constraint);
+                    plain_req.insert(cid);
+                    reified_req.insert(cid, claimed);
+                }
+
+                let mut fixed = BTreeMap::new();
+                if fix_unrelated {
+                    fixed.insert(VariableID::from(99), 1.0);
+                }
+
+                let base = Instance::builder()
+                    .sense(Sense::Minimize)
+                    .objective(Function::from(linear!(1)))
+                    .decision_variables(dvars)
+                    .fixed_decision_variable_values(fixed)
+                    .active_constraints(active_constraints)
+                    .build()
+                    .unwrap();
+
+                let mut plain_inst = base.clone();
+                let plain_out = plain_inst.promote_one_hot(&plain_req);
+
+                let mut reified_inst = base;
+                let reified_out = reified_inst
+                    .reify_and_promote_one_hot(&reified_req, ATol::default())
+                    .unwrap();
+
+                prop_assert_eq!(&reified_inst, &plain_inst);
+                prop_assert_eq!(reified_out.len(), plain_out.len());
+                for (cid, plain_res) in plain_out {
+                    let reified_res = &reified_out[&cid];
+                    match plain_res {
+                        Ok(id) => prop_assert_eq!(reified_res.promoted_id(), Some(id)),
+                        Err(_) => prop_assert!(reified_res.is_rejected()),
+                    }
+                }
+            }
+        }
     }
 }

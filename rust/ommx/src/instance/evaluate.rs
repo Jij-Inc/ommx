@@ -45,7 +45,7 @@ fn invalid_propagated_value(
     )
 }
 
-fn normalize_dependency_partial_evaluation_error(
+pub fn normalize_dependency_partial_evaluation_error(
     id: VariableID,
     error: crate::Error,
 ) -> crate::Error {
@@ -63,7 +63,7 @@ fn normalize_dependency_partial_evaluation_error(
     )
 }
 
-fn dependent_function_evaluation_error(id: VariableID, error: crate::Error) -> crate::Error {
+pub fn dependent_function_evaluation_error(id: VariableID, error: crate::Error) -> crate::Error {
     if error.is::<crate::FunctionEvaluationError>() {
         // A direct Function evaluation exposes FunctionEvaluationError so its
         // caller can change the state or expression. At this Instance-owned
@@ -87,7 +87,7 @@ fn ensure_instance_value_is_finite(var_id: VariableID, value: f64) -> Result<()>
     Ok(())
 }
 
-fn values_are_consistent(left: f64, right: f64, atol: ATol) -> bool {
+pub fn values_are_consistent(left: f64, right: f64, atol: ATol) -> bool {
     left.is_finite() && right.is_finite() && atol.approx_eq(left, right)
 }
 
@@ -98,7 +98,11 @@ fn values_are_consistent(left: f64, right: f64, atol: ATol) -> bool {
 /// return an infeasible [`Solution`](crate::Solution) instead of rejecting
 /// solver output. Bound feasibility remains a separate concern. Continuous and
 /// semi-continuous values are never rounded.
-fn canonicalize_state_value(decision_variable: &DecisionVariable, value: f64, atol: ATol) -> f64 {
+pub fn canonicalize_state_value(
+    decision_variable: &DecisionVariable,
+    value: f64,
+    atol: ATol,
+) -> f64 {
     decision_variable
         .kind()
         .canonical_discrete_value(value, atol)
@@ -201,7 +205,7 @@ struct PreparedStatePopulation<'a> {
     irrelevant_defaults: Vec<(VariableID, f64)>,
 }
 
-fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
+pub fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
     InactiveConstraintMetadata {
         skip_feasibility_check: false,
         reason: "ommx.Instance.partial_evaluate".to_string(),
@@ -209,7 +213,7 @@ fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
     }
 }
 
-fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstraintMetadata {
+pub fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstraintMetadata {
     let mut metadata = partial_evaluate_inactive_metadata();
     metadata
         .parameters

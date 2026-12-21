@@ -32,6 +32,7 @@ pub use penalty::{FixedPenaltyWeightIDMismatch, InvalidPenaltyWeight};
 mod preparation;
 mod qubo;
 mod reduce_binary_power;
+mod reified_promotion;
 mod serialize;
 mod setter;
 mod slack;
@@ -52,7 +53,8 @@ pub use arbitrary::{InstanceParameters, InstanceSpace};
 pub use builder::*;
 pub use one_hot_promotion::{
     OneHotPromotion, OneHotPromotionBatchRejected, OneHotPromotionPlan, OneHotPromotionRequest,
-    OneHotPromotionV1Hints,
+    OneHotPromotionV1Hints, ReifiedOneHotPromotion, ReifiedOneHotPromotionPlan,
+    ReifiedOneHotPromotionRequest,
 };
 pub use parametric_builder::*;
 pub use preparation::{
@@ -60,9 +62,11 @@ pub use preparation::{
     IntegerSlackPreparation, ObjectivePreparation, PreparationPolicy, PreparationTargetNotReached,
     SpecialConstraintPreparation,
 };
+pub use reified_promotion::ReifiedPromotionOutcome;
 pub use sos1_promotion::{
-    Sos1BigMPromotion, Sos1BigMPromotionBatchRejected, Sos1BigMPromotionPlan,
-    Sos1BigMPromotionRequest, Sos1BigMPromotionV1Hints, Sos1BigMSelectorClaim,
+    ReifiedSos1BigMPromotion, ReifiedSos1BigMPromotionPlan, Sos1BigMPromotion,
+    Sos1BigMPromotionBatchRejected, Sos1BigMPromotionPlan, Sos1BigMPromotionRequest,
+    Sos1BigMPromotionV1Hints, Sos1BigMSelectorClaim,
 };
 pub use stats::*;
 pub use v1_hint_promotion::{
