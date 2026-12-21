@@ -44,6 +44,11 @@ def test_operation_error_types_are_public_runtime_errors():
         assert issubclass(error_type, RuntimeError)
         assert error_type.__module__ == "ommx"
     assert AdapterInfeasibleDetected is InfeasibleDetected
+    assert (
+        AdapterInfeasibleDetected("Model was infeasible").explain()
+        == "Model was infeasible"
+    )
+    assert not hasattr(ommx, "InfeasibleAfterPropagation")
     assert AdapterInfeasibleOrUnboundedDetected is InfeasibleOrUnboundedDetected
     for other in (InfeasibleDetected, UnboundedDetected, NoSolutionReturned):
         assert not issubclass(InfeasibleOrUnboundedDetected, other)
@@ -453,6 +458,7 @@ def test_convert_inequality_to_equality_with_integer_slack_infeasible():
         instance.convert_inequality_to_equality_with_integer_slack(0, 32)
     assert type(e.value) is InfeasibleDetected
     assert not hasattr(e.value, "propagation_history")
+    assert e.value.explain() == str(e.value)
     assert (
         str(e.value)
         == "The bound of `f(x)` in inequality constraint(ConstraintID(0)) `f(x) <= 0` is positive: Bound[1, 10]"

@@ -9,7 +9,6 @@
 use pyo3::{
     exceptions::{PyBaseException, PyKeyError, PyRuntimeError, PyValueError},
     prelude::*,
-    types::PyTuple,
 };
 
 pyo3::create_exception!(
@@ -74,12 +73,12 @@ pyo3_stub_gen::create_exception!(
 /// Define a core-owned exception whose public runtime module is `ommx` while
 /// keeping its generated binding stub in the private extension module.
 macro_rules! create_core_exception {
-    ($name:ident, $base:ty, $doc:expr $(, $getter:expr)* $(,)?) => {
+    ($name:ident, $base:ty, $doc:expr) => {
         pyo3::create_exception!(ommx, $name, $base, $doc);
 
         impl pyo3_stub_gen::PyStubType for $name {
             fn type_output() -> pyo3_stub_gen::TypeInfo {
-                pyo3_stub_gen::TypeInfo::locally_defined(stringify!($name), "ommx._ommx_rust".into())
+                pyo3_stub_gen::TypeInfo::builtin(stringify!($name))
             }
         }
 
@@ -89,7 +88,7 @@ macro_rules! create_core_exception {
             pyo3_stub_gen::type_info::PyClassInfo {
                 pyclass_name: stringify!($name),
                 struct_id: std::any::TypeId::of::<$name>,
-                getters: &[$($getter),*],
+                getters: &[],
                 setters: &[],
                 module: Some("ommx._ommx_rust"),
                 doc: $doc,
@@ -174,36 +173,16 @@ create_core_exception!(
     PyRuntimeError,
     "Exact integer-slack conversion is unavailable for the requested inequality."
 );
-fn propagation_history_type() -> pyo3_stub_gen::TypeInfo {
-    use pyo3_stub_gen::PyStubType;
-    let mut entry = <(u64, f64, crate::constraint_id::AnyConstraintID)>::type_output();
-    entry.name = format!("builtins.tuple[{}, ...]", entry.name);
-    entry.source_module = None;
-    entry
-}
-
 create_core_exception!(
     InfeasibleDetected,
     PyRuntimeError,
-    "The model was detected to be infeasible. During partial evaluation this applies after supplied and propagated fixings."
-);
-create_core_exception!(
-    InfeasibleAfterPropagation,
-    InfeasibleDetected,
-    "Partial evaluation detected a contradiction after propagating additional fixings.",
-    pyo3_stub_gen::type_info::MemberInfo {
-        name: "propagation_history",
-        r#type: propagation_history_type,
-        doc: "Additional fixings in propagation order as ``(variable_id, value, source_constraint_id)`` triples. Supplied values are omitted.",
-        default: None,
-        deprecated: None,
-    },
+    "The model was detected to be infeasible. During partial evaluation this applies after supplied and propagated fixings. Call `explain()` for the full diagnostic."
 );
 pyo3_stub_gen::inventory::submit! {
     pyo3_stub_gen::derive::gen_methods_from_python! { r#"
-class InfeasibleAfterPropagation:
+class InfeasibleDetected:
     def explain(self) -> str:
-        """Return every propagation step, all member values and the final conflict."""
+        """Return the full diagnostic, including any omitted propagation steps and values. If nothing was omitted, return the exception message."""
         ...
 "# }
 }
@@ -532,42 +511,16 @@ fn infeasibility_derivation_to_pyerr(
     error: &ommx::InfeasibilityDerivation,
     mut message: String,
 ) -> PyErr {
-    use crate::constraint_id::AnyConstraintID;
-    use ommx::PropagationReason;
-
     let ommx::InfeasibilityDerivation::Propagation {
-        history,
-        full_explanation,
+        full_explanation: Some(full),
         ..
     } = error
     else {
         return InfeasibleDetected::new_err(message);
     };
-    if full_explanation.is_some() {
-        message.push_str(
-            "\nCall exception.explain() for all steps or inspect exception.propagation_history for all fixings.",
-        );
-    }
-    let pyerr = InfeasibleAfterPropagation::new_err(message);
-    with_diagnostic_attributes(pyerr, |value| {
-        if let Some(full) = full_explanation {
-            value.setattr("_full_explanation", full)?;
-        }
-        let mut entries = Vec::with_capacity(history.len());
-        for fixing in history {
-            let source = match fixing.reason {
-                PropagationReason::OneHot(id) => AnyConstraintID::from(id),
-                PropagationReason::Sos1(id) => AnyConstraintID::from(id),
-                PropagationReason::Indicator(id) => AnyConstraintID::from(id),
-                _ => {
-                    return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                        "Unsupported propagation reason",
-                    ))
-                }
-            };
-            entries.push((fixing.variable_id.into_inner(), fixing.value, source));
-        }
-        value.setattr("propagation_history", PyTuple::new(value.py(), entries)?)
+    message.push_str("\nCall exception.explain() for the full propagation trace.");
+    with_diagnostic_attributes(InfeasibleDetected::new_err(message), |value| {
+        value.setattr("_full_explanation", full)
     })
 }
 
@@ -619,7 +572,7 @@ define_ommx_error_mappings!(
     ommx::SampleSetError => sample_set_error_to_pyerr,
     ommx::LogEncodingUnavailable => log_encoding_unavailable_to_pyerr,
     ommx::ExactIntegerSlackUnavailable => exact_integer_slack_unavailable_to_pyerr,
-    // Prefer the more specific exception when the contradiction has a derivation.
+    // Check the derivation first so explain() can recover an abbreviated trace.
     ommx::InfeasibilityDerivation => infeasibility_derivation_to_pyerr,
     ommx::InfeasibleDetected => infeasible_detected_to_pyerr,
     ommx::InfeasibleOrUnboundedDetected => infeasible_or_unbounded_detected_to_pyerr,
@@ -698,15 +651,14 @@ pub fn register_exceptions(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyRe
         "ExactIntegerSlackError",
         py.get_type::<ExactIntegerSlackError>(),
     )?;
-    module.add("InfeasibleDetected", py.get_type::<InfeasibleDetected>())?;
     // On the Python 3.11 stable ABI we cannot extend a native exception
     // with #[pyclass]. Install a regular Python method on the exception type.
-    let propagation = py.get_type::<InfeasibleAfterPropagation>();
-    propagation.setattr(
+    let infeasible = py.get_type::<InfeasibleDetected>();
+    infeasible.setattr(
         "explain",
         py.import("ommx._infeasibility")?.getattr("explain")?,
     )?;
-    module.add("InfeasibleAfterPropagation", propagation)?;
+    module.add("InfeasibleDetected", infeasible)?;
     module.add(
         "InfeasibleOrUnboundedDetected",
         py.get_type::<InfeasibleOrUnboundedDetected>(),

@@ -305,7 +305,7 @@ def test_constant_contradiction_is_inclusive_at_atol(
     assert partial.evaluate({1: 0, 2: 0}, atol=atol).feasible
 
 
-def test_propagation_history_preserves_the_order_of_a_cascade() -> None:
+def test_infeasible_detected_explains_propagation_and_direct_substitution() -> None:
     xs = [ommx.DecisionVariable.binary(i) for i in range(3)]
     instance = ommx.Instance.from_components(
         decision_variables=xs,
@@ -315,8 +315,8 @@ def test_propagation_history_preserves_the_order_of_a_cascade() -> None:
         active_one_hot_constraints={8: ommx.OneHotConstraint(variables=xs[1:])},
         sense=ommx.Sense.Minimize,
     )
-    sos1 = (1, 0.0, ommx.Sos1ConstraintID(7))
-    one_hot = (2, 1.0, ommx.OneHotConstraintID(8))
+    sos1 = "Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0"
+    one_hot = "OneHotConstraintID(8)  x1 = 0  =>  x2 = 1"
     before = instance.to_v2_bytes()
     for fixed, expected in [
         ({0: 1}, (sos1, one_hot)),
@@ -336,19 +336,21 @@ def test_propagation_history_preserves_the_order_of_a_cascade() -> None:
                 )
             )
             assert rendered.endswith(
-                "ommx.InfeasibleAfterPropagation: Partial evaluation failed at ConstraintID(9): "
+                "ommx.InfeasibleDetected: Partial evaluation failed at ConstraintID(9): "
                 "Propagation: 2 additional fixings\n"
                 "  1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0\n"
                 "  2. OneHotConstraintID(8)  x1 = 0  =>  x2 = 1\n"
                 "  Conflict in ConstraintID(9)  Constraint(x2 == 0): "
                 "constant residual 1 violates f(x) == 0 (atol=0.000001)\n"
             )
-        if expected:
-            assert isinstance(error.value, ommx.InfeasibleAfterPropagation)
-            assert error.value.propagation_history == expected
-            assert error.value.explain() == str(error.value)
-        else:
-            assert type(error.value) is ommx.InfeasibleDetected
+        assert type(error.value) is ommx.InfeasibleDetected
+        assert not hasattr(error.value, "propagation_history")
+        full = error.value.explain()
+        assert full == str(error.value)
+        assert full.splitlines()[1:-1] == [
+            f"  {i}. {step}" for i, step in enumerate(expected, start=1)
+        ]
+        assert "constant residual 1" in full
         assert instance.to_v2_bytes() == before
 
 
@@ -365,7 +367,7 @@ def test_propagation_traceback_keeps_the_start_and_end_of_a_chain(steps: int) ->
         },
         sense=ommx.Sense.Minimize,
     )
-    with pytest.raises(ommx.InfeasibleAfterPropagation) as caught:
+    with pytest.raises(ommx.InfeasibleDetected) as caught:
         instance.partial_evaluate({0: 1}, atol=1e-6)
 
     exc = caught.value
@@ -376,9 +378,8 @@ def test_propagation_traceback_keeps_the_start_and_end_of_a_chain(steps: int) ->
         for i in range(steps)
     ]
     assert full.splitlines()[1:-1] == lines
-    assert exc.propagation_history == tuple(
-        (i + 1, float(i % 2), ommx.OneHotConstraintID(i)) for i in range(steps)
-    )
+    assert type(exc) is ommx.InfeasibleDetected
+    assert not hasattr(exc, "propagation_history")
     conflict = full.splitlines()[-1]
     assert "Conflict in ConstraintID(77)" in conflict
     assert "constant residual" in conflict and "atol=0.000001" in conflict
@@ -392,7 +393,7 @@ def test_propagation_traceback_keeps_the_start_and_end_of_a_chain(steps: int) ->
             f"  ... {steps - 8} steps omitted ...",
             *lines[-5:],
         ]
-        assert "explain()" in summary and "propagation_history" in summary
+        assert "explain()" in summary and "propagation_history" not in summary
         assert "omitted" not in full
     assert conflict in summary
 
@@ -418,18 +419,16 @@ def test_propagation_traceback_groups_and_limits_simultaneous_fixings(
     # The last supplied variable is the decisive one. The other half of
     # the row is fixed to zero simultaneously, including the conflicting bit.
     fixed = {i: int(i == width - 1) for i in range(width)}
-    with pytest.raises(ommx.InfeasibleAfterPropagation) as caught:
+    with pytest.raises(ommx.InfeasibleDetected) as caught:
         instance.partial_evaluate(fixed)
     exc = caught.value
     summary = str(exc)
     full = exc.explain()
     source = ommx.OneHotConstraintID(7) if one_hot else ommx.Sos1ConstraintID(7)
-    assert exc.propagation_history == tuple(
-        (i, 0.0, source) for i in range(width, 2 * width)
-    )
+    assert type(exc) is ommx.InfeasibleDetected
     inputs = ", ".join(f"x{i} = {value}" for i, value in fixed.items())
     outputs = ", ".join(f"x{i} = 0" for i in range(width, 2 * width))
-    assert f"{inputs}  =>  {outputs}" in full
+    assert full.splitlines()[1] == f"  1. {source!r}  {inputs}  =>  {outputs}"
     assert f"x{width - 1} = 1" in summary
     assert full.splitlines()[-1] in summary
     if width == 5:
@@ -441,7 +440,7 @@ def test_propagation_traceback_groups_and_limits_simultaneous_fixings(
         assert "explain()" in summary and "..." not in full
 
 
-def test_propagation_history_before_one_hot_failure() -> None:
+def test_propagation_traceback_before_one_hot_failure() -> None:
     xs = [ommx.DecisionVariable.binary(i) for i in range(4)]
     instance = ommx.Instance.from_components(
         decision_variables=xs,
@@ -453,17 +452,14 @@ def test_propagation_history_before_one_hot_failure() -> None:
     )
     # SOS1 fixes both remaining members, then OneHot fails in the next pass.
     with pytest.raises(
-        ommx.InfeasibleAfterPropagation, match=r"OneHotConstraintID\(8\)"
+        ommx.InfeasibleDetected, match=r"OneHotConstraintID\(8\)"
     ) as error:
         instance.partial_evaluate({0: 1, 2: 0})
     assert "1. Sos1ConstraintID(7)  x0 = 1, x2 = 0  =>  x1 = 0, x3 = 0" in str(
         error.value
     )
     assert "Conflict in OneHotConstraintID(8)" in str(error.value)
-    assert error.value.propagation_history == (
-        (1, 0.0, ommx.Sos1ConstraintID(7)),
-        (3, 0.0, ommx.Sos1ConstraintID(7)),
-    )
+    assert error.value.explain() == str(error.value)
 
 
 def test_sos1_propagated_zero_has_the_same_effect_as_an_explicit_zero() -> None:
@@ -534,13 +530,13 @@ def test_only_triggered_indicators_can_contradict_fixings(fallback: bool) -> Non
         # The promoted body uses the propagated zero and reports the original ID.
         assert instance.evaluate({0: 1, 1: atol / 2, 2: 1}, atol=atol).feasible
         with pytest.raises(
-            ommx.InfeasibleAfterPropagation, match=r"IndicatorConstraintID\(5\)"
+            ommx.InfeasibleDetected, match=r"IndicatorConstraintID\(5\)"
         ) as error:
             instance.partial_evaluate({0: 1, 2: 1}, atol=atol)
         assert "Conflict in IndicatorConstraintID(5)  IndicatorConstraint(" in str(
             error.value
         )
-        assert error.value.propagation_history == ((1, 0.0, ommx.Sos1ConstraintID(7)),)
+        assert "1. Sos1ConstraintID(7)  x2 = 1  =>  x1 = 0" in error.value.explain()
         instance.partial_evaluate({0: 0, 2: 1}, atol=atol)
 
 

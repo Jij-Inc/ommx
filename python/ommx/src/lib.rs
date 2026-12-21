@@ -333,7 +333,6 @@ pyo3_stub_gen::reexport_module_members!("ommx" from "ommx._ommx_rust";
     "BridgeError",
     // Domain operation signals
     "ExactIntegerSlackError",
-    "InfeasibleAfterPropagation",
     "InfeasibleDetected",
     "InfeasibleOrUnboundedDetected",
     "LogEncodingError",

@@ -15,7 +15,7 @@ on an individual named function still rewrites that function's expression.
 `state` accepts a {class}`~ommx.State` or an ID-to-value mapping. `atol` is the
 absolute tolerance. Passing `None` uses the default from {func}`~ommx.get_default_atol`.
 
-**Detecting infeasibility after propagation**
+**Detecting infeasibility**
 
 Catch {class}`~ommx.InfeasibleDetected` when supplied or propagated fixings
 make an active constraint infeasible. This happens when two SOS1 members
@@ -25,8 +25,7 @@ constant whose violation exceeds `atol`. The exception identifies the
 constraint. Invalid inputs and arithmetic errors are separate failures.
 
 If propagation fixed additional variables before the contradiction, the
-exception is {class}`~ommx.InfeasibleAfterPropagation`, a subclass of
-{class}`~ommx.InfeasibleDetected`. The traceback shows the fixings in order.
+traceback shows those fixings in order.
 Here SOS1 fixes `x1` to zero, so OneHot must select `x2`. This contradicts
 the equality `x2 == 0`.
 
@@ -44,7 +43,7 @@ the equality `x2 == 0`.
 >>> instance.partial_evaluate({0: 1}, atol=1e-6)
 Traceback (most recent call last):
     ...
-ommx.InfeasibleAfterPropagation: Partial evaluation failed at ConstraintID(9): Propagation: 2 additional fixings
+ommx.InfeasibleDetected: Partial evaluation failed at ConstraintID(9): Propagation: 2 additional fixings
   1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0
   2. OneHotConstraintID(8)  x1 = 0  =>  x2 = 1
   Conflict in ConstraintID(9)  Constraint(x2 == 0): constant residual 1 violates f(x) == 0 (atol=0.000001)
@@ -57,7 +56,7 @@ and the last 5, keeping their original numbers. Each side of `=>` shows
 at most 5 variables. Omission counts indicate what was hidden. The final
 conflict and residual always remain visible.
 
-Call {meth}`~ommx.InfeasibleAfterPropagation.explain` for the complete
+Call {meth}`~ommx.InfeasibleDetected.explain` for the complete
 explanation. Here the traceback summarizes six simultaneous fixings,
 while `explain()` shows all six.
 
@@ -72,7 +71,7 @@ while `explain()` shows all six.
 ... )
 >>> try:
 ...     wide.partial_evaluate({0: 1}, atol=1e-6)
-... except ommx.InfeasibleAfterPropagation as error:
+... except ommx.InfeasibleDetected as error:
 ...     print(str(error).splitlines()[1])
 ...     print(error.explain().splitlines()[1])
   1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0, x2 = 0, x3 = 0, x4 = 0, x5 = 0, ... (+1 more)
@@ -80,11 +79,8 @@ while `explain()` shows all six.
 
 ```
 
-The exception's `propagation_history` attribute always contains the full tuple of
-`(variable_id, value, source_constraint_id)` triples, one per fixing.
-For the two-step example above it is `((1, 0.0, Sos1ConstraintID(7)), (2, 1.0, OneHotConstraintID(8)))`.
-It omits supplied values and can include fixings unrelated to the final
-contradiction. Simultaneous fixings appear in variable ID order.
+The trace can include fixings unrelated to the final contradiction.
+Simultaneous fixings appear in variable ID order in the full explanation.
 
 For example, fixing `z=1` in `SOS1(z, w)` with `atol < 1` fixes an unfixed
 `w` to exactly zero, even if `w` is continuous. All other constraints use
