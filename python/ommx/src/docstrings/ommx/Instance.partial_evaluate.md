@@ -21,10 +21,15 @@ Catch {class}`~ommx.InfeasibleDetected` when supplied or propagated fixings
 make an active constraint infeasible. This happens when two SOS1 members
 have magnitude greater than `atol`, a OneHot row has multiple ones or all
 members fixed to zero, or an active equality or inequality reduces to a
-constant whose violation exceeds `atol`. A propagated fixing that violates
-a variable bound also raises {class}`~ommx.InfeasibleDetected`. The exception
-identifies the constraint or variable. Invalid inputs and arithmetic errors
-are separate failures.
+constant whose violation exceeds `atol`. When no variables remain in a row,
+the check evaluates expressions such as `signum(x)` and `x ** -1` at the
+supplied tolerance. Undefined expressions such as zero raised to a negative
+power remain evaluation errors.
+
+A propagated fixing outside a variable's domain also raises
+{class}`~ommx.InfeasibleDetected`. For example, zero is outside the finite
+set `{-1, 1}` even though it lies between the two values. The exception
+identifies the conflicting constraint or variable.
 
 If propagation fixed additional variables before the contradiction, the
 traceback shows those fixings in order.

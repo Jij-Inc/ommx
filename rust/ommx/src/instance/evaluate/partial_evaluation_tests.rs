@@ -523,6 +523,91 @@ fn contradictions_have_no_binary_completion() {
 }
 
 #[test]
+fn closed_expressions_use_atol_without_changing_the_stored_function() {
+    let atol = ATol::new(0.125).unwrap();
+    let x = crate::Function::from(linear!(0));
+    let source = Instance::new(
+        Sense::Minimize,
+        crate::Function::Zero,
+        BTreeMap::from([(0.into(), DecisionVariable::continuous())]),
+        BTreeMap::from([(9.into(), Constraint::equal_to_zero(x.signum()))]),
+    )
+    .unwrap();
+    let mut instance = source.clone();
+    // An unassigned variable must not be evaluated as zero.
+    instance.partial_evaluate(&State::default(), atol).unwrap();
+    let outside = State::from_iter([(0, (*atol).next_up())]);
+    for error in [
+        instance.partial_evaluate(&outside, atol).unwrap_err(),
+        source
+            .clone()
+            .into_partial_evaluated(&outside, atol)
+            .unwrap_err(),
+    ] {
+        assert!(matches!(
+            error.downcast_ref::<InfeasibleDetected>(),
+            Some(InfeasibleDetected::ConstantConstraint { value: 1.0, .. })
+        ));
+        assert!(error.to_string().contains("ConstraintID(9)"));
+    }
+    assert_eq!(instance, source);
+    let boundary = State::from_iter([(0, *atol)]);
+    instance.partial_evaluate(&boundary, atol).unwrap();
+    assert_eq!(
+        instance,
+        source.into_partial_evaluated(&boundary, atol).unwrap()
+    );
+    assert!(matches!(
+        instance.active_constraints()[&9.into()].function(),
+        crate::Function::Expression(_)
+    ));
+    assert!(instance
+        .evaluate(&State::default(), atol)
+        .unwrap()
+        .feasible());
+}
+
+#[test]
+fn a_closed_expression_evaluation_failure_is_not_a_contradiction() {
+    let atol = ATol::new(0.125).unwrap();
+    let x = crate::Function::from(linear!(0));
+    let source = Instance::new(
+        Sense::Minimize,
+        crate::Function::Zero,
+        BTreeMap::from([(0.into(), DecisionVariable::continuous())]),
+        BTreeMap::from([
+            (
+                1.into(),
+                Constraint::equal_to_zero((x.clone() - coeff!(1.0)).unwrap()),
+            ),
+            (2.into(), Constraint::less_than_or_equal_to_zero(x.powi(-1))),
+        ]),
+    )
+    .unwrap();
+    let mut instance = source.clone();
+    for value in [0.0, 1.0] {
+        let state = State::from_iter([(0, value)]);
+        for error in [
+            instance.partial_evaluate(&state, atol).unwrap_err(),
+            source
+                .clone()
+                .into_partial_evaluated(&state, atol)
+                .unwrap_err(),
+        ] {
+            if value == 0.0 {
+                // The first row is false, but the second residual is undefined.
+                assert!(error.is::<crate::FunctionEvaluationError>());
+                assert!(!error.is::<InfeasibleDetected>());
+            } else {
+                assert!(error.is::<InfeasibleDetected>());
+                assert!(error.to_string().contains("ConstraintID(2)"));
+            }
+        }
+        assert_eq!(instance, source);
+    }
+}
+
+#[test]
 fn constant_residuals_use_the_inclusive_boundary_on_both_paths() {
     let atol = ATol::new(0.125).unwrap();
     for equality in [false, true] {

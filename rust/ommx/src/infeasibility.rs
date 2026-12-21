@@ -4,11 +4,12 @@
 //! callers select further analysis without depending on a producer's status
 //! codes; they do not carry independently validated certificates.
 
+use itertools::Itertools;
 use thiserror::Error;
 
 use crate::{
-    ATol, Bound, ConstraintID, Equality, IndicatorConstraintID, OneHotConstraintID,
-    Sos1ConstraintID, VariableID,
+    ATol, Bound, ConstraintID, DecisionVariable, Equality, IndicatorConstraintID,
+    OneHotConstraintID, Sos1ConstraintID, VariableID,
 };
 
 /// The constraint whose propagation fixed a variable. New rules may be added.
@@ -118,13 +119,14 @@ pub enum InfeasibleDetected {
     )]
     InequalityConstraintBound { id: ConstraintID, bound: Bound },
 
-    /// A fixed value violates a decision variable's bound.
+    /// A fixed value is outside the variable's domain at this tolerance.
     #[non_exhaustive]
-    #[error("fixed value {value} is outside {bound} (atol={})", .atol.into_inner())]
-    VariableBound {
+    #[error("fixed value {value} is outside {} (atol={})", describe_domain(.variable), .atol.into_inner())]
+    VariableDomain {
         id: VariableID,
         value: f64,
-        bound: Bound,
+        /// The definition used for the check, including any enumerated values.
+        variable: DecisionVariable,
         atol: ATol,
     },
 
@@ -169,6 +171,14 @@ pub enum InfeasibleDetected {
         value: f64,
         atol: ATol,
     },
+}
+
+fn describe_domain(variable: &DecisionVariable) -> String {
+    if let Some(domain) = variable.finite_domain() {
+        format!("{{{}}}", domain.values().iter().join(", "))
+    } else {
+        variable.bound().to_string()
+    }
 }
 
 impl InfeasibleDetected {

@@ -32,9 +32,13 @@ returns the typed error directly):
   values differ from those zeros. A constant violation is always
   [`ConstantConstraint`](crate::InfeasibleDetected::ConstantConstraint),
   whether the caller supplied the values or propagation derived them.
-  A propagated fixing that violates a variable bound gives
-  [`VariableBound`](crate::InfeasibleDetected::VariableBound) with the
-  variable ID, value, bound, and tolerance. Supplying the same out-of-bounds
+  Expressions with no remaining variables, including `signum` and negative
+  integer powers, are evaluated at the supplied tolerance. An undefined
+  residual remains a [`FunctionEvaluationError`](crate::FunctionEvaluationError).
+  A propagated fixing outside a variable's domain gives
+  [`VariableDomain`](crate::InfeasibleDetected::VariableDomain) with the
+  variable ID, value, variable definition, and tolerance. This includes
+  zero propagated into the finite set `{-1, 1}`. Supplying the same invalid
   value directly fails input validation with [`DecisionVariableError`](crate::DecisionVariableError).
   If propagation fixed additional variables, downcast the same error to
   [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect

@@ -220,29 +220,20 @@ impl Propagation<'_> {
     }
 
     #[cold]
-    fn fixing_error(
+    fn domain_conflict(
         &self,
         id: VariableID,
         value: f64,
-        error: DecisionVariableError,
+        variable: &DecisionVariable,
+        atol: ATol,
     ) -> crate::Error {
-        // Only classify a bound conflict after the variable rejected the
-        // fixing. Semi-variables can admit zero outside their interval.
-        match error {
-            DecisionVariableError::SubstitutedValueInconsistent { bound, atol, .. }
-                if !bound.contains(value, atol)
-                    && self.journal.iter().any(|&(var, _)| var == id) =>
-            {
-                let conflict = crate::InfeasibleDetected::VariableBound {
-                    id,
-                    value,
-                    bound,
-                    atol,
-                };
-                infeasibility_context(conflict.into(), id, Some(self), None)
-            }
-            _ => invalid_propagated_value(id, value, error),
-        }
+        let conflict = crate::InfeasibleDetected::VariableDomain {
+            id,
+            value,
+            variable: variable.clone(),
+            atol,
+        };
+        infeasibility_context(conflict.into(), id, Some(self), None)
     }
 
     #[cold]
@@ -358,17 +349,16 @@ impl PartialEvaluatePlan {
             .partial_evaluate_replacement(&evaluation_state, atol)?;
 
         // Finish all substitutions so a later arithmetic error stays visible.
-        let mut constant_check = Ok(());
+        let mut conflict = None;
         let mut active_constraint_replacements = BTreeMap::new();
         for (&id, constraint) in instance.constraint_collection.active() {
             let replacement = constraint.partial_evaluate_replacement(&evaluation_state, atol)?;
-            constant_check = constant_check.and_then(|()| {
-                replacement
-                    .as_ref()
-                    .unwrap_or(constraint)
-                    .check_constant_feasibility(atol)
-                    .map_err(|e| infeasibility_context(e, id, None, Some(constraint.to_string())))
-            });
+            let row = replacement.as_ref().unwrap_or(constraint);
+            if let Some(reason) = row.constant_conflict(atol)? {
+                conflict.get_or_insert_with(|| {
+                    infeasibility_context(reason.into(), id, None, Some(constraint.to_string()))
+                });
+            }
             if let Some(replacement) = replacement {
                 active_constraint_replacements.insert(id, replacement);
             }
@@ -387,29 +377,29 @@ impl PartialEvaluatePlan {
                     indicator_deactivations.insert(id, partial_evaluate_inactive_metadata());
                 }
                 IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
+                    if let Some(reason) = constraint.constant_conflict(atol)? {
+                        conflict.get_or_insert_with(|| {
+                            infeasibility_context(
+                                reason.into(),
+                                id,
+                                None,
+                                Some(indicator.to_string()),
+                            )
+                        });
+                    }
                     pending_promotions.push((id, constraint));
                 }
             }
         }
 
         instance.ensure_constraint_id_capacity(pending_promotions.len())?;
-        constant_check?;
+        if let Some(error) = conflict {
+            return Err(error);
+        }
         let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
         if !pending_promotions.is_empty() {
             let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
             for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
-                constraint.check_constant_feasibility(atol).map_err(|e| {
-                    infeasibility_context(
-                        e,
-                        indicator_id,
-                        None,
-                        instance
-                            .indicator_constraint_collection
-                            .active()
-                            .get(&indicator_id)
-                            .map(ToString::to_string),
-                    )
-                })?;
                 let new_id = ConstraintID::from(first_new_id + offset as u64);
                 indicator_deactivations
                     .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
@@ -722,7 +712,7 @@ impl Instance {
     /// kind/bound validation and rejection contract.
     ///
     /// As in [`Self::partial_evaluate`], a detected contradiction of an active
-    /// row or a propagated fixing that violates a variable bound returns
+    /// row or a propagated fixing outside a variable's domain returns
     /// [`crate::InfeasibleDetected`] in the error chain. SOS1 propagates exact
     /// zeros even for continuous variables. Success does not prove feasibility.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
@@ -807,12 +797,12 @@ impl Instance {
         // special-constraint propagation so propagation errors only describe
         // failures in the derived state or the constraints themselves.
         PartialEvaluatePlan::validate_state(self, state, atol)?;
-        let mut state = state.clone();
-        self.canonicalize_supplied_state_values(&mut state, atol);
+        let mut expanded = state.clone();
+        self.canonicalize_supplied_state_values(&mut expanded, atol);
 
         let mut propagation = Propagation {
             source,
-            expanded: state,
+            expanded,
             promoted: BTreeMap::new(),
             journal: Vec::new(),
         };
@@ -823,6 +813,7 @@ impl Instance {
         // dependent keys are consistency assertions checked during dependency
         // normalization below; they are not direct writes to fixed values.
         let mut dependent_assertions = BTreeMap::new();
+        let mut rejected: Option<(VariableID, f64)> = None;
         for (id, value) in propagation.expanded.entries.iter() {
             let var_id = VariableID::from(*id);
             let Some(dv) = self.decision_variables.get(&var_id) else {
@@ -830,8 +821,21 @@ impl Instance {
                     "special-constraint propagation produced an unknown decision variable (ID={id})"
                 ));
             };
-            dv.check_value_consistency(var_id, *value, atol)
-                .map_err(|error| propagation.fixing_error(var_id, *value, error))?;
+            match dv.check_value_consistency(var_id, *value, atol) {
+                Ok(()) => {}
+                Err(DecisionVariableError::SubstitutedValueInconsistent { .. })
+                    if !state.entries.contains_key(id) =>
+                {
+                    // Only propagation added these entries. Trust the variable's
+                    // exact domain (including holes and semi-domain zeros).
+                    // Report the lowest conflicting ID regardless of hash order.
+                    if rejected.is_none_or(|(other, _)| var_id < other) {
+                        rejected = Some((var_id, *value));
+                    }
+                    continue;
+                }
+                Err(error) => return Err(invalid_propagated_value(var_id, *value, error)),
+            }
             if self.decision_variable_dependency.get(&var_id).is_some() {
                 dependent_assertions.insert(var_id, *value);
             } else {
@@ -845,6 +849,10 @@ impl Instance {
             }
         }
 
+        if let Some((id, value)) = rejected {
+            let variable = self.decision_variables.get(&id).expect("checked above");
+            return Err(propagation.domain_conflict(id, value, variable, atol));
+        }
         let normalized_state = self.normalize_constant_dependencies(dependent_assertions, atol)?;
 
         // Phase 3: Regular partial evaluation with normalized fixed values.
@@ -852,9 +860,14 @@ impl Instance {
         self.objective.partial_evaluate(&normalized_state, atol)?;
         self.constraint_collection
             .partial_evaluate(&normalized_state, atol)?;
+        let mut conflict = None;
         for (&id, row) in self.constraint_collection.active() {
-            row.check_constant_feasibility(atol)
-                .map_err(|error| propagation.constant_conflict(id, error))?;
+            if let Some(reason) = row.constant_conflict(atol)? {
+                conflict.get_or_insert((id, reason));
+            }
+        }
+        if let Some((id, reason)) = conflict {
+            return Err(propagation.constant_conflict(id, reason.into()));
         }
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
@@ -1070,8 +1083,9 @@ impl Evaluate for Instance {
     /// Returns [`crate::InfeasibleDetected`] when supplied or propagated fixings
     /// leave an active SOS1 row with two magnitudes above `atol`, an active
     /// OneHot row with multiple ones or all zeros, or an active regular row with
-    /// constant violation above `atol`. A propagated fixing outside a variable's
-    /// allowed bounds also returns [`crate::InfeasibleDetected::VariableBound`].
+    /// constant violation above `atol`. This includes expressions with no free
+    /// variables evaluated at the supplied tolerance. A propagated fixing outside
+    /// a variable's domain returns [`crate::InfeasibleDetected::VariableDomain`].
     /// The error context identifies the row or variable.
     /// Invalid inputs and arithmetic failures are separate errors. Any error
     /// leaves the instance unchanged. Success does not imply feasibility.
@@ -3279,15 +3293,12 @@ mod tests {
         assert!(instance.fixed_decision_variable_values().is_empty());
     }
 
-    fn sos1_with_bounded_member(kind: Kind, bound: Bound) -> Instance {
+    fn sos1_with_member(member: DecisionVariable) -> Instance {
         Instance::builder()
             .sense(Sense::Minimize)
             .objective(Function::Zero)
             .decision_variables(BTreeMap::from([
-                (
-                    1.into(),
-                    crate::DecisionVariable::new(kind, bound, ATol::default()).unwrap(),
-                ),
+                (1.into(), member),
                 (2.into(), crate::DecisionVariable::continuous()),
             ]))
             .active_constraints(BTreeMap::new())
@@ -3300,17 +3311,21 @@ mod tests {
     }
 
     #[test]
-    fn propagated_zero_outside_bound_reports_conflict_and_preserves_instance() {
+    fn propagated_zero_outside_domain_reports_conflict_and_preserves_instance() {
         use crate::{InfeasibilityDerivation, InfeasibleDetected, PropagationReason};
 
         let atol = ATol::new(0.125).unwrap();
         let outside = (*atol).next_up();
         let state = v1::State::from_iter([(2, 1.0)]);
-        for bound in [
-            Bound::new(outside, 2.0).unwrap(),
-            Bound::new(-2.0, -outside).unwrap(),
+        for member in [
+            DecisionVariable::new(Kind::Continuous, Bound::new(outside, 2.0).unwrap(), atol)
+                .unwrap(),
+            DecisionVariable::new(Kind::Continuous, Bound::new(-2.0, -outside).unwrap(), atol)
+                .unwrap(),
+            DecisionVariable::new_finite_domain(vec![-1.0, outside]).unwrap(),
+            DecisionVariable::new_finite_domain(vec![1.0, 2.0]).unwrap(),
         ] {
-            let mut instance = sos1_with_bounded_member(Kind::Continuous, bound);
+            let mut instance = sos1_with_member(member.clone());
             let before = instance.clone();
             let error = instance.partial_evaluate(&state, atol).unwrap_err();
             assert_eq!(instance, before);
@@ -3320,8 +3335,8 @@ mod tests {
                 assert!(
                     matches!(
                         error.downcast_ref::<InfeasibleDetected>(),
-                        Some(InfeasibleDetected::VariableBound { id, value, bound: actual, atol: tolerance })
-                            if *id == 1.into() && *value == 0.0 && *actual == bound && *tolerance == atol
+                        Some(InfeasibleDetected::VariableDomain { id, value, variable, atol: tolerance })
+                            if *id == 1.into() && *value == 0.0 && *variable == member && *tolerance == atol
                     ),
                     "{error:#}"
                 );
@@ -3341,13 +3356,18 @@ mod tests {
     #[test]
     fn propagated_zero_respects_tolerance_and_semi_domains() {
         let atol = ATol::new(0.125).unwrap();
-        for (kind, lower, upper) in [
+        let intervals = [
             (Kind::Continuous, *atol, 2.0),
             (Kind::Continuous, -2.0, -*atol),
             (Kind::SemiContinuous, 1.0, 2.0),
             (Kind::SemiInteger, 1.0, 2.0),
-        ] {
-            let mut instance = sos1_with_bounded_member(kind, Bound::new(lower, upper).unwrap());
+        ]
+        .map(|(kind, lower, upper)| {
+            DecisionVariable::new(kind, Bound::new(lower, upper).unwrap(), atol).unwrap()
+        });
+        let finite = DecisionVariable::new_finite_domain(vec![-1.0, *atol]).unwrap();
+        for member in intervals.into_iter().chain([finite]) {
+            let mut instance = sos1_with_member(member);
             instance
                 .partial_evaluate(&v1::State::from_iter([(2, 1.0)]), atol)
                 .unwrap();

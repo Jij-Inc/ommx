@@ -4,19 +4,23 @@ use crate::{Evaluate, VariableIDSet};
 impl Constraint<Created> {
     /// After substituting supplied and propagated fixings, no remaining
     /// variable can change a constant residual.
-    pub(crate) fn check_constant_feasibility(&self, atol: crate::ATol) -> crate::Result<()> {
-        if let Some(value) = crate::function::operation::as_constant(self.function()) {
+    /// Keep a violation separate from an error evaluating the expression so
+    /// the caller can finish checking other rows for arithmetic failures.
+    pub(crate) fn constant_conflict(
+        &self,
+        atol: crate::ATol,
+    ) -> crate::Result<Option<crate::InfeasibleDetected>> {
+        if let Some(value) = self.function().evaluate_if_constant(atol)? {
             crate::ensure!(value.is_finite(), "Non-finite constraint residual {value}");
             if !self.equality.is_satisfied(value, atol) {
-                return Err(crate::InfeasibleDetected::ConstantConstraint {
+                return Ok(Some(crate::InfeasibleDetected::ConstantConstraint {
                     equality: self.equality,
                     value,
                     atol,
-                }
-                .into());
+                }));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Prepare an intrinsic row replacement for the `Instance`-owned atomic

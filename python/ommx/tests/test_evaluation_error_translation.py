@@ -556,6 +556,66 @@ def test_propagated_zero_contradicts_lower_bound_in_either_form(as_row: bool) ->
     assert instance.evaluate({1: 1, 2: 0}, atol=0.125).feasible
 
 
+@pytest.mark.parametrize("extra_conflict", [False, True])
+def test_sos1_zero_in_a_finite_domain_gap(extra_conflict: bool) -> None:
+    w = ommx.DecisionVariable.finite_domain(0, [-1, 1])
+    z = ommx.DecisionVariable.binary(1)
+    variables = [w, z]
+    if extra_conflict:
+        variables.append(ommx.DecisionVariable.continuous(2, lower=1, upper=2))
+    instance = ommx.Instance.from_components(
+        decision_variables=variables,
+        objective=0,
+        active_constraints={},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=variables)},
+        sense=ommx.Sense.Minimize,
+    )
+    with pytest.raises(ommx.InfeasibleDetected) as error:
+        instance.partial_evaluate({1: 1}, atol=0.125)
+    explanation = error.value.explain()
+    assert "Sos1ConstraintID(7)  x1 = 1  =>  x0 = 0" in explanation
+    assert (
+        "Conflict in VariableID(0): fixed value 0 is outside {-1, 1} (atol=0.125)"
+        in explanation
+    )
+    with pytest.raises(ValueError, match="Substituted value for ID=0"):
+        instance.partial_evaluate({0: 0, 1: 1}, atol=0.125)
+
+
+@pytest.mark.parametrize("propagate", [False, True])
+def test_closed_expression_uses_partial_evaluation_tolerance(propagate: bool) -> None:
+    x = ommx.DecisionVariable.continuous(0)
+    z = ommx.DecisionVariable.binary(1)
+    f = ommx.Function.from_linear(ommx.Linear({0: 1}))
+
+    def model(row: ommx.Constraint) -> ommx.Instance:
+        return ommx.Instance.from_components(
+            decision_variables=[x, z],
+            objective=0,
+            active_constraints={9: row},
+            active_sos1_constraints={7: ommx.Sos1Constraint(variables=[x, z])}
+            if propagate
+            else {},
+            sense=ommx.Sense.Minimize,
+        )
+
+    fixed = {1: 1} if propagate else {0: 0}
+    with pytest.raises(ommx.InfeasibleDetected) as error:
+        model(f.signum() == 1).partial_evaluate(fixed, atol=0.125)
+    assert "ConstraintID(9)" in str(error.value)
+    assert "constant residual -1" in str(error.value)
+    assert ("Sos1ConstraintID(7)" in error.value.explain()) == propagate
+    inverse = model(f**-1 <= 0)
+    with pytest.raises(ommx.InfeasibleDetected, match="constant residual 1"):
+        inverse.partial_evaluate({0: 1}, atol=0.125)
+    with pytest.raises(ValueError, match="negative integer exponent"):
+        inverse.partial_evaluate(fixed, atol=0.125)
+    sign = model(f.signum() == 0)
+    sign.partial_evaluate({0: 0.125}, atol=0.125)
+    with pytest.raises(ommx.InfeasibleDetected):
+        sign.partial_evaluate({0: math.nextafter(0.125, 1)}, atol=0.125)
+
+
 @pytest.mark.parametrize("state", [{1: 0.0}, {1: 0.0, 2: 1.0}])
 def test_supplied_zero_outside_bound_is_invalid_input(state: dict[int, float]) -> None:
     instance = _instance_with_sos1_lower_bound()
