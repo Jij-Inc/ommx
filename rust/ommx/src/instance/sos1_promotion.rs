@@ -352,15 +352,17 @@ fn canonical_sos1_big_m_cardinality(
 
 impl<'a> Sos1BigMPromotionPlan<'a> {
     fn new(instance: &'a mut Instance, request: &Sos1BigMPromotionRequest) -> Self {
+        let usage = instance.decision_variable_usage();
         let mut candidates = request
             .iter()
             .map(|(&cardinality, claims)| {
                 (
                     cardinality,
-                    instance.build_sos1_big_m_promotion_candidate(cardinality, claims),
+                    instance.build_sos1_big_m_promotion_candidate(cardinality, claims, &usage),
                 )
             })
             .collect::<BTreeMap<_, _>>();
+        drop(usage);
 
         // Only individually valid formulations participate in compatibility
         // checks. Invalid requests must not make a valid request look
@@ -1153,6 +1155,7 @@ impl Instance {
         &self,
         cardinality_constraint: ConstraintID,
         selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        usage: &super::analysis::DecisionVariableUsage<'_>,
     ) -> crate::Result<Sos1BigMPromotionCandidate> {
         if selector_claims.is_empty() {
             crate::bail!("SOS1 Big-M promotion request must contain at least one member");
@@ -1291,6 +1294,7 @@ impl Instance {
         )?;
 
         self.ensure_variables_isolated_for_sos1_promotion(
+            usage,
             &fresh_selector_ids,
             &relaxed_constraint_ids,
         )?;
@@ -1476,24 +1480,24 @@ impl Instance {
     /// Prove that fresh selectors occur in active solver input only in the
     /// regular formulation rows claimed by the request.
     ///
-    /// The active-formulation traversal and its family-typed `Except` visitor
-    /// are the source of truth. [`Instance::decision_variable_usage`] uses the
-    /// same visitor with an empty exception set. The output objective, inactive
-    /// rows, named functions, and dependency RHS expressions are intentionally
-    /// outside the traversal; they may retain references and observe the
-    /// canonical dependent-selector value during evaluation.
+    /// [`Instance::decision_variable_usage`] is built once per plan from the
+    /// active-formulation traversal. The output objective, inactive rows, named
+    /// functions, and dependency RHS expressions are intentionally outside the
+    /// traversal; they may retain references and observe the canonical
+    /// dependent-selector value during evaluation.
     fn ensure_variables_isolated_for_sos1_promotion(
         &self,
+        usage: &super::analysis::DecisionVariableUsage<'_>,
         private_ids: &VariableIDSet,
         excluded_regular_constraints: &BTreeSet<ConstraintID>,
     ) -> crate::Result<()> {
-        let except = super::analysis::SolverUseExcept {
-            regular_constraints: excluded_regular_constraints.clone(),
-            ..Default::default()
-        };
-        let active = super::analysis::active_decision_variable_ids_except(self, &except);
         for &id in private_ids {
-            if active.contains(&id) {
+            let used_outside = usage.get(id).is_some_and(|entry| {
+                super::analysis::used_outside_regular_constraints(entry, |constraint_id| {
+                    excluded_regular_constraints.contains(&constraint_id)
+                })
+            });
+            if used_outside {
                 crate::bail!(
                     { ?id },
                     "Fresh SOS1 selector {id:?} is used by active solver input outside the claimed formulation rows"
@@ -2263,6 +2267,7 @@ mod tests {
                 .build_sos1_big_m_promotion_candidate(
                     cardinality_row_id(),
                     &request[&cardinality_row_id()],
+                    &instance.decision_variable_usage(),
                 )
                 .unwrap()
         };

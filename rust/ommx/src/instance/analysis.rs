@@ -333,12 +333,12 @@ crate::constraint_type::families::with_constraint_families!(define_solver_use_vi
 
 /// Active-formulation roots omitted by an internal solver-use query.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SolverUseExcept {
-    pub objective: bool,
-    pub regular_constraints: BTreeSet<ConstraintID>,
-    pub indicator_constraints: BTreeSet<IndicatorConstraintID>,
-    pub one_hot_constraints: BTreeSet<OneHotConstraintID>,
-    pub sos1_constraints: BTreeSet<Sos1ConstraintID>,
+struct SolverUseExcept {
+    objective: bool,
+    regular_constraints: BTreeSet<ConstraintID>,
+    indicator_constraints: BTreeSet<IndicatorConstraintID>,
+    one_hot_constraints: BTreeSet<OneHotConstraintID>,
+    sos1_constraints: BTreeSet<Sos1ConstraintID>,
 }
 
 /// Visitor adapter that suppresses complete active-formulation roots.
@@ -390,13 +390,38 @@ fn collect_decision_variable_usage(
 
 /// Collect active decision variables, except for complete active roots
 /// explicitly named by the caller.
-pub fn active_decision_variable_ids_except(
+fn active_decision_variable_ids_except(
     instance: &Instance,
     except: &SolverUseExcept,
 ) -> VariableIDSet {
     let mut visitor = Except::new(except, ActiveDecisionVariableVisitor::default());
     traverse_active_solver_uses(instance, &mut visitor);
     visitor.into_inner().active
+}
+
+/// Return whether an active-variable usage entry participates in the objective,
+/// any non-regular active constraint family, or any active regular constraint
+/// rejected by `is_allowed_regular`.
+pub fn used_outside_regular_constraints(
+    entry: &DecisionVariableUsageEntry,
+    mut is_allowed_regular: impl FnMut(ConstraintID) -> bool,
+) -> bool {
+    // Exhaustive destructuring ensures new constraint families added to
+    // DecisionVariableUsageEntry cannot be silently overlooked here.
+    let DecisionVariableUsageEntry {
+        used_in_objective,
+        used_in_regular_constraints,
+        used_in_indicator_constraints,
+        used_in_one_hot_constraints,
+        used_in_sos1_constraints,
+    } = entry;
+    *used_in_objective
+        || used_in_regular_constraints
+            .iter()
+            .any(|&id| !is_allowed_regular(id))
+        || !used_in_indicator_constraints.is_empty()
+        || !used_in_one_hot_constraints.is_empty()
+        || !used_in_sos1_constraints.is_empty()
 }
 
 impl Instance {
