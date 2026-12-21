@@ -3,6 +3,9 @@
 version: "3"
 
 includes:
+  core:
+    taskfile: rust/ommx-core/Taskfile.yml
+    dir: rust/ommx-core
   lean:
     taskfile: lean/Taskfile.yml
     dir: lean
