@@ -1,0 +1,137 @@
+//! Typed numeric identifiers for decision variables and constraints.
+
+/// Lightweight key trait backed by a primitive `u64` identifier.
+///
+/// Using `raw_id()` for key ordering keeps [`crate::SortedVecMap`] and
+/// [`crate::SortedVecSet`] comparisons on primitive `u64` `<`/`==` instead of
+/// layered `PartialEq`/`Ord` trait dictionaries in Aeneas extraction.
+pub trait IdKey: Copy {
+    /// Underlying numeric identifier.
+    fn raw_id(self) -> u64;
+}
+
+/// Unique numeric identifier of a decision variable within an instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialOrd, Ord, Hash))]
+pub struct VariableID(u64);
+
+impl VariableID {
+    /// Construct a `VariableID` from a raw `u64`.
+    pub fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// Return the underlying raw `u64`.
+    pub fn into_inner(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<u64> for VariableID {
+    fn from(id: u64) -> Self {
+        Self(id)
+    }
+}
+
+impl From<VariableID> for u64 {
+    fn from(id: VariableID) -> Self {
+        id.0
+    }
+}
+
+impl IdKey for VariableID {
+    fn raw_id(self) -> u64 {
+        self.0
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl core::fmt::Display for VariableID {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "VariableID({})", self.0)
+    }
+}
+
+/// Unique numeric identifier of a regular constraint within an instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialOrd, Ord, Hash))]
+pub struct ConstraintID(u64);
+
+impl ConstraintID {
+    /// Construct a `ConstraintID` from a raw `u64`.
+    pub fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// Return the underlying raw `u64`.
+    pub fn into_inner(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<u64> for ConstraintID {
+    fn from(id: u64) -> Self {
+        Self(id)
+    }
+}
+
+impl From<ConstraintID> for u64 {
+    fn from(id: ConstraintID) -> Self {
+        id.0
+    }
+}
+
+impl IdKey for ConstraintID {
+    fn raw_id(self) -> u64 {
+        self.0
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl core::fmt::Display for ConstraintID {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "ConstraintID({})", self.0)
+    }
+}
+
+/// Unique numeric identifier of an indicator constraint within an instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialOrd, Ord, Hash))]
+pub struct IndicatorConstraintID(u64);
+
+impl IndicatorConstraintID {
+    /// Construct an `IndicatorConstraintID` from a raw `u64`.
+    pub fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// Return the underlying raw `u64`.
+    pub fn into_inner(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<u64> for IndicatorConstraintID {
+    fn from(id: u64) -> Self {
+        Self(id)
+    }
+}
+
+impl From<IndicatorConstraintID> for u64 {
+    fn from(id: IndicatorConstraintID) -> Self {
+        id.0
+    }
+}
+
+impl IdKey for IndicatorConstraintID {
+    fn raw_id(self) -> u64 {
+        self.0
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl core::fmt::Display for IndicatorConstraintID {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "IndicatorConstraintID({})", self.0)
+    }
+}

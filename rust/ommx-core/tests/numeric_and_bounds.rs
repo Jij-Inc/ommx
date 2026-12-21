@@ -1,0 +1,400 @@
+use num::BigRational;
+use ommx_core::{
+    Bound, BoundError, Coefficient, CoefficientError, ConstraintID, IdKey, IndicatorConstraintID,
+    Scalar, SortedVecMap, SortedVecSet, Tolerance, ToleranceError, VariableID,
+};
+use proptest::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+fn rat(n: i64, d: i64) -> BigRational {
+    BigRational::new(n.into(), d.into())
+}
+
+fn arb_rational() -> impl Strategy<Value = BigRational> {
+    (-1000i64..=1000i64, 1i64..=50i64).prop_map(|(n, d)| rat(n, d))
+}
+
+fn arb_rational_bound() -> impl Strategy<Value = Bound<BigRational>> {
+    (
+        prop::option::of(arb_rational()),
+        prop::option::of(arb_rational()),
+    )
+        .prop_map(|(a, b)| match (a, b) {
+            (Some(x), Some(y)) => {
+                if x <= y {
+                    Bound::new(Some(x), Some(y)).unwrap()
+                } else {
+                    Bound::new(Some(y), Some(x)).unwrap()
+                }
+            }
+            (l, u) => Bound::new(l, u).unwrap(),
+        })
+}
+
+fn sample_in_bound(b: &Bound<BigRational>) -> impl Strategy<Value = BigRational> {
+    match (b.lower().cloned(), b.upper().cloned()) {
+        (None, None) => arb_rational().boxed(),
+        (Some(l), None) => (0i64..=500i64, 1i64..=20i64)
+            .prop_map(move |(n, d)| &l + rat(n, d))
+            .boxed(),
+        (None, Some(u)) => (0i64..=500i64, 1i64..=20i64)
+            .prop_map(move |(n, d)| &u - rat(n, d))
+            .boxed(),
+        (Some(l), Some(u)) => (0i64..=100i64)
+            .prop_map(move |t| &l + (&u - &l) * rat(t, 100))
+            .boxed(),
+    }
+}
+
+#[test]
+fn scalar_basic_laws_f64_f32_and_rational() {
+    fn check_ring<N: Scalar>(a: N, b: N) {
+        assert!(N::zero().is_zero());
+        assert!(N::zero().is_finite());
+        assert!(!N::one().is_zero());
+        assert!(N::one().is_finite());
+        assert!(a.add_ref(&N::zero()).eq_ref(&a));
+        assert!(a.mul_ref(&N::one()).eq_ref(&a));
+        assert!(a.sub_ref(&a).is_zero());
+        assert!(a.add_ref(&a.neg_ref()).is_zero());
+        assert!(a.mul_ref(&b).eq_ref(&b.mul_ref(&a)));
+        assert!(N::zero().le_ref(&a.abs_ref()));
+    }
+
+    check_ring(3.5_f64, -2.25_f64);
+    check_ring(3.5_f32, -2.25_f32);
+    check_ring(rat(7, 3), rat(-5, 11));
+}
+
+#[test]
+fn tolerance_validation_and_f64_edge_cases() {
+    assert_eq!(Tolerance::<f64>::exact().eps(), &0.0_f64);
+    assert_eq!(Tolerance::new(0.0_f64).unwrap().eps(), &0.0_f64);
+    assert_eq!(Tolerance::new(-1e-9_f64), Err(ToleranceError::Negative));
+    assert_eq!(Tolerance::new(f64::NAN), Err(ToleranceError::NonFinite));
+    assert_eq!(
+        Tolerance::new(f64::INFINITY),
+        Err(ToleranceError::NonFinite)
+    );
+    assert_eq!(
+        Tolerance::new(f64::NEG_INFINITY),
+        Err(ToleranceError::NonFinite)
+    );
+
+    assert_eq!(
+        Tolerance::new_positive(0.0_f64),
+        Err(ToleranceError::NonPositive)
+    );
+    assert_eq!(
+        Tolerance::new_positive(-1.0_f64),
+        Err(ToleranceError::NonPositive)
+    );
+    assert_eq!(
+        Tolerance::new_positive(f64::NAN),
+        Err(ToleranceError::NonFinite)
+    );
+    assert_eq!(
+        Tolerance::new_positive(f64::INFINITY),
+        Err(ToleranceError::NonFinite)
+    );
+
+    let tol = Tolerance::new_positive(0.125_f64).unwrap();
+    // Inclusive boundary
+    assert!(tol.approx_eq(&1.0, &1.125));
+    assert!(tol.approx_eq(&1.125, &1.0));
+    assert!(!tol.approx_eq(&1.0, &1.1250000000000002));
+
+    assert!(tol.approx_is_zero(&0.125));
+    assert!(tol.approx_is_zero(&-0.125));
+    assert!(!tol.approx_is_zero(&0.12500000000000003));
+
+    assert!(tol.approx_le(&1.125, &1.0));
+    assert!(tol.approx_le(&0.5, &1.0));
+    assert!(!tol.approx_le(&1.1250000000000002, &1.0));
+
+    // Non-finite operands and overflowing difference always return false
+    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(!tol.approx_eq(&v, &v));
+        assert!(!tol.approx_eq(&v, &0.0));
+        assert!(!tol.approx_eq(&0.0, &v));
+        assert!(!tol.approx_is_zero(&v));
+        assert!(!tol.approx_le(&v, &v));
+        assert!(!tol.approx_le(&v, &0.0));
+        assert!(!tol.approx_le(&0.0, &v));
+    }
+    assert!(!tol.approx_eq(&f64::MAX, &-f64::MAX));
+    assert!(tol.approx_le(&-f64::MAX, &f64::MAX));
+    assert!(!tol.approx_le(&f64::MAX, &-f64::MAX));
+}
+
+#[test]
+fn tolerance_exact_rational() {
+    let exact = Tolerance::<BigRational>::exact();
+    assert_eq!(exact.eps(), &rat(0, 1));
+    assert!(exact.approx_is_zero(&rat(0, 1)));
+    assert!(!exact.approx_is_zero(&rat(1, 1_000_000_000)));
+    assert!(exact.approx_eq(&rat(2, 6), &rat(1, 3)));
+    assert!(!exact.approx_eq(&rat(1, 3), &rat(1, 4)));
+    assert!(exact.approx_le(&rat(1, 4), &rat(1, 3)));
+    assert!(exact.approx_le(&rat(1, 3), &rat(1, 3)));
+    assert!(!exact.approx_le(&rat(1, 3), &rat(1, 4)));
+}
+
+#[test]
+fn coefficient_f64_invariants_and_arithmetic() {
+    assert_eq!(Coefficient::try_new(0.0_f64), Err(CoefficientError::Zero));
+    assert_eq!(Coefficient::try_new(-0.0_f64), Err(CoefficientError::Zero));
+    assert_eq!(
+        Coefficient::try_new(f64::NAN),
+        Err(CoefficientError::NonFinite)
+    );
+    assert_eq!(
+        Coefficient::try_new(f64::INFINITY),
+        Err(CoefficientError::NonFinite)
+    );
+    assert_eq!(
+        Coefficient::try_new(f64::NEG_INFINITY),
+        Err(CoefficientError::NonFinite)
+    );
+
+    // Subnormal values are accepted as finite and non-zero
+    let tiny = Coefficient::try_new(f64::from_bits(1)).unwrap();
+    let min_pos = Coefficient::try_new(f64::MIN_POSITIVE).unwrap();
+    assert_eq!(tiny.value(), &f64::from_bits(1));
+    assert_eq!(min_pos.value(), &f64::MIN_POSITIVE);
+
+    // Underflow to zero returns Ok(None)
+    assert_eq!(tiny.mul_ref(&tiny), Ok(None));
+
+    // Exact cancellation returns Ok(None)
+    let one = Coefficient::<f64>::one();
+    let neg_one = one.neg_ref();
+    assert_eq!(one.add_ref(&neg_one), Ok(None));
+    assert_eq!(one.clone() + neg_one.clone(), Ok(None));
+    assert_eq!(one.clone() - one.clone(), Ok(None));
+    assert_eq!((-one).into_inner(), -1.0);
+
+    // Overflow returns Err(NonFinite)
+    let huge = Coefficient::try_new(f64::MAX).unwrap();
+    assert_eq!(huge.add_ref(&huge), Err(CoefficientError::NonFinite));
+    assert_eq!(huge.mul_ref(&huge), Err(CoefficientError::NonFinite));
+}
+
+#[test]
+fn coefficient_rational_invariants_and_arithmetic() {
+    assert_eq!(Coefficient::try_new(rat(0, 1)), Err(CoefficientError::Zero));
+    let a = Coefficient::try_new(rat(2, 3)).unwrap();
+    let b = Coefficient::try_new(rat(-2, 3)).unwrap();
+    assert_eq!(a.add_ref(&b), Ok(None));
+    assert_eq!(a.sub_ref(&a), Ok(None));
+    assert_eq!(b.abs_ref(), a);
+    assert_eq!(
+        (a.clone() * b.clone()).unwrap().unwrap().into_inner(),
+        rat(-4, 9)
+    );
+}
+
+#[test]
+fn bound_f64_validation_contains_and_overflow() {
+    assert_eq!(
+        Bound::new(Some(f64::NAN), None),
+        Err(BoundError::NonFiniteEndpoint)
+    );
+    assert_eq!(
+        Bound::new(None, Some(f64::INFINITY)),
+        Err(BoundError::NonFiniteEndpoint)
+    );
+    assert_eq!(
+        Bound::new(Some(f64::NEG_INFINITY), Some(1.0)),
+        Err(BoundError::NonFiniteEndpoint)
+    );
+    assert_eq!(
+        Bound::new(Some(2.0), Some(1.0)),
+        Err(BoundError::UpperSmallerThanLower)
+    );
+    assert_eq!(Bound::point(f64::NAN), Err(BoundError::NonFiniteEndpoint));
+
+    let b = Bound::new(Some(1.0_f64), Some(3.0_f64)).unwrap();
+    assert!(b.is_finite());
+    assert!(!Bound::<f64>::unbounded().is_finite());
+    assert_eq!(
+        Bound::<f64>::of_binary(),
+        Bound::new(Some(0.0), Some(1.0)).unwrap()
+    );
+
+    let tol = Tolerance::new_positive(0.125_f64).unwrap();
+    assert!(b.contains(&1.0, &tol));
+    assert!(b.contains(&0.875, &tol));
+    assert!(b.contains(&3.125, &tol));
+    assert!(!b.contains(&0.874, &tol));
+    assert!(!b.contains(&3.126, &tol));
+    assert!(!b.contains(&f64::NAN, &tol));
+    assert!(!b.contains(&f64::INFINITY, &tol));
+
+    // Residual overflow in contains rejects extreme values
+    let hi = Bound::new(Some(f64::MAX), None).unwrap();
+    assert!(!hi.contains(&-f64::MAX, &tol));
+
+    // Minkowski sum & scale overflow detection
+    let max_pt = Bound::point(f64::MAX).unwrap();
+    assert_eq!(max_pt.add_ref(&max_pt), Err(BoundError::NonFiniteEndpoint));
+    assert_eq!(max_pt.scale_ref(&2.0), Err(BoundError::NonFiniteEndpoint));
+    assert_eq!(b.scale_ref(&f64::NAN), Err(BoundError::NonFiniteEndpoint));
+    assert_eq!(
+        b.scale_ref(&f64::INFINITY),
+        Err(BoundError::NonFiniteEndpoint)
+    );
+
+    // Zero scale collapses unbounded interval to [0, 0]
+    assert_eq!(
+        Bound::<f64>::unbounded().scale_ref(&0.0).unwrap(),
+        Bound::zero()
+    );
+
+    // Negative scale flips endpoints and unboundedness
+    let lb = Bound::new(Some(2.0_f64), None).unwrap();
+    assert_eq!(
+        lb.scale_ref(&-3.0).unwrap(),
+        Bound::new(None, Some(-6.0)).unwrap()
+    );
+}
+
+#[test]
+fn id_keys_roundtrip() {
+    let v = VariableID::from(42);
+    assert_eq!(v.raw_id(), 42);
+    assert_eq!(u64::from(v), 42);
+    assert_eq!(v.into_inner(), 42);
+
+    let c = ConstraintID::new(7);
+    assert_eq!(c.raw_id(), 7);
+    assert_eq!(u64::from(c), 7);
+
+    let ic = IndicatorConstraintID::new(99);
+    assert_eq!(ic.raw_id(), 99);
+    assert_eq!(u64::from(ic), 99);
+}
+
+proptest! {
+    #[test]
+    fn rational_bound_add_is_sound(
+        (b1, x1) in arb_rational_bound().prop_flat_map(|b| (Just(b.clone()), sample_in_bound(&b))),
+        (b2, x2) in arb_rational_bound().prop_flat_map(|b| (Just(b.clone()), sample_in_bound(&b))),
+    ) {
+        let exact = Tolerance::<BigRational>::exact();
+        prop_assert!(b1.contains(&x1, &exact));
+        prop_assert!(b2.contains(&x2, &exact));
+        let sum_bound = b1.add_ref(&b2).unwrap();
+        prop_assert!(sum_bound.contains(&(&x1 + &x2), &exact));
+    }
+
+    #[test]
+    fn rational_bound_scale_is_sound(
+        (b, x) in arb_rational_bound().prop_flat_map(|b| (Just(b.clone()), sample_in_bound(&b))),
+        s in arb_rational(),
+    ) {
+        let exact = Tolerance::<BigRational>::exact();
+        prop_assert!(b.contains(&x, &exact));
+        let scaled = b.scale_ref(&s).unwrap();
+        prop_assert!(scaled.contains(&(&s * &x), &exact));
+    }
+
+    #[test]
+    fn rational_coefficient_arithmetic_matches_exact_rat(
+        a in arb_rational(),
+        b in arb_rational(),
+    ) {
+        if a.is_zero() {
+            prop_assert_eq!(Coefficient::try_new(a), Err(CoefficientError::Zero));
+        } else if !b.is_zero() {
+            let ca = Coefficient::try_new(a.clone()).unwrap();
+            let cb = Coefficient::try_new(b.clone()).unwrap();
+            let sum = &a + &b;
+            match ca.add_ref(&cb).unwrap() {
+                None => prop_assert!(sum.is_zero()),
+                Some(c) => prop_assert_eq!(c.value(), &sum),
+            }
+            let diff = &a - &b;
+            match ca.sub_ref(&cb).unwrap() {
+                None => prop_assert!(diff.is_zero()),
+                Some(c) => prop_assert_eq!(c.value(), &diff),
+            }
+            let prod = &a * &b;
+            let cprod = ca.mul_ref(&cb).unwrap().unwrap();
+            prop_assert_eq!(cprod.value(), &prod);
+        }
+    }
+
+    #[test]
+    fn sorted_vec_map_matches_btreemap(
+        ops in prop::collection::vec((0u64..20, prop::option::of(-100i32..=100)), 0..60)
+    ) {
+        let mut map: SortedVecMap<VariableID, i32> = SortedVecMap::new();
+        let mut oracle: BTreeMap<VariableID, i32> = BTreeMap::new();
+
+        for (raw, val_opt) in ops {
+            let key = VariableID::new(raw);
+            match val_opt {
+                Some(v) => {
+                    prop_assert_eq!(map.insert(key, v), oracle.insert(key, v));
+                }
+                None => {
+                    prop_assert_eq!(map.remove(key), oracle.remove(&key));
+                }
+            }
+
+            // Check strict ascending key invariant
+            let slice = map.as_slice();
+            for w in slice.windows(2) {
+                prop_assert!(w[0].0.raw_id() < w[1].0.raw_id());
+            }
+
+            prop_assert_eq!(map.len(), oracle.len());
+            prop_assert_eq!(map.is_empty(), oracle.is_empty());
+            prop_assert_eq!(map.last_key(), oracle.keys().next_back().copied());
+
+            let expected: Vec<(VariableID, i32)> = oracle.iter().map(|(&k, &v)| (k, v)).collect();
+            prop_assert_eq!(slice, expected.as_slice());
+
+            for probe in 0u64..20 {
+                let pk = VariableID::new(probe);
+                prop_assert_eq!(map.get(pk), oracle.get(&pk));
+                prop_assert_eq!(map.contains_key(pk), oracle.contains_key(&pk));
+            }
+        }
+    }
+
+    #[test]
+    fn sorted_vec_set_matches_btreeset(
+        ops in prop::collection::vec((0u64..20, any::<bool>()), 0..60)
+    ) {
+        let mut set: SortedVecSet<VariableID> = SortedVecSet::new();
+        let mut oracle: BTreeSet<VariableID> = BTreeSet::new();
+
+        for (raw, is_insert) in ops {
+            let key = VariableID::new(raw);
+            if is_insert {
+                prop_assert_eq!(set.insert(key), oracle.insert(key));
+            } else {
+                prop_assert_eq!(set.remove(key), oracle.remove(&key));
+            }
+
+            let slice = set.as_slice();
+            for w in slice.windows(2) {
+                prop_assert!(w[0].raw_id() < w[1].raw_id());
+            }
+
+            prop_assert_eq!(set.len(), oracle.len());
+            prop_assert_eq!(set.is_empty(), oracle.is_empty());
+            prop_assert_eq!(set.last(), oracle.iter().next_back().copied());
+
+            let expected: Vec<VariableID> = oracle.iter().copied().collect();
+            prop_assert_eq!(slice, expected.as_slice());
+
+            for probe in 0u64..20 {
+                let pk = VariableID::new(probe);
+                prop_assert_eq!(set.contains(pk), oracle.contains(&pk));
+            }
+        }
+    }
+}

@@ -2480,6 +2480,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ommx-core"
+version = "3.1.0"
+dependencies = [
+ "num",
+ "proptest",
+]
+
+[[package]]
 name = "ommx-derive"
 version = "3.1.0"
 dependencies = [
