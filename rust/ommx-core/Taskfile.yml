@@ -51,13 +51,26 @@ tasks:
     cmds:
       - export PATH="$HOME/.elan/bin:$PATH" && lake build --wfail
 
+  replay:
+    desc: Replay kernel checks sequentially on Extracted, Spec, and Proofs
+    dir: lean
+    cmds:
+      - |
+        set -euo pipefail
+        export PATH="$HOME/.elan/bin:$PATH"
+        # Pass each library explicitly (no root OmmxCoreProof module exists) and run single-threaded to bound memory while keeping `lean` parallel.
+        for lib in Extracted Spec Proofs; do
+          LEAN_NUM_THREADS=1 lake env leanchecker "$lib"
+        done
+
   check:
-    desc: Verify extraction has zero drift and Lean proofs + trust audit pass
+    desc: Verify extraction has zero drift, Lean proofs + trust audit pass, and leanchecker replays cleanly
     cmds:
       - task: extract
       - git diff --exit-code -- lean/Extracted
       - test -z "$(git status --porcelain -- lean/Extracted)"
       - task: lean
+      - task: replay
 
   default:
     cmds:

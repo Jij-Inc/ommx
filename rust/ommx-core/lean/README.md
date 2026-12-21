@@ -22,7 +22,8 @@ Run from the repository root:
 ```bash
 task core:extract   # Regenerate Extracted/*.lean from rust/ommx-core
 task core:lean      # lake build --wfail (includes Proofs/Trust.lean audit)
-task core:check     # extract + zero-drift check + lake build --wfail
+task core:replay    # LEAN_NUM_THREADS=1 lake env leanchecker on Extracted, Spec, Proofs
+task core:check     # extract + zero-drift check + lake build --wfail + replay
 ```
 
 On a fresh checkout, run `lake exe cache get` once inside `rust/ommx-core/lean/`

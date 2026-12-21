@@ -38,7 +38,8 @@ task core:install-aeneas
 
 # After editing rust/ommx-core/src/**
 task core:extract   # Regenerate rust/ommx-core/lean/Extracted/*.lean
-task core:check     # Verify zero extraction diff + lake build --wfail + trust audit
+task core:replay    # Replay Extracted, Spec, and Proofs with LEAN_NUM_THREADS=1 leanchecker
+task core:check     # Verify zero extraction diff + lake build --wfail + trust audit + leanchecker replay
 ```
 
 ## Aeneas Subset Rules
