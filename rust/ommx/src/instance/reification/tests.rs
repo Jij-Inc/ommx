@@ -157,6 +157,46 @@ fn one_hot_shrinks_or_propagates() {
 }
 
 #[test]
+fn impossible_counts_are_local_contradictions() {
+    let atol = ATol::default();
+    let model = binary(&[
+        (10, &[1, 2, 3], -3.),
+        (11, &[1, 2, 3], -1.5),
+        (12, &[1, 2, 3], -2.),
+    ]);
+    let request = (10..=12)
+        .map(|id| (id.into(), variables(&[1, 2, 3])))
+        .collect();
+    let model = fix(model, &[(1, 0.)], atol);
+    let (out, report) = model
+        .clone()
+        .reify_and_promote_one_hot(&request, atol)
+        .unwrap();
+    assert!(matches!(report[&10.into()], Infeasible(_)));
+    assert!(matches!(report[&11.into()], Infeasible(_)));
+    assert!(matches!(report[&12.into()], Rejected(_)));
+    assert_eq!(model, out);
+}
+
+#[test]
+fn rounded_product_can_miss_a_feasible_count() {
+    let atol = ATol::new(1e-6).unwrap();
+    let a = 1_000_000_000.7;
+    let c = -9_000_000_006.3;
+    assert!(!atol.approx_is_zero(9. * a + c));
+    let terms: Vec<_> = (1..=10).map(|id| (id, a)).collect();
+    let vars = (1..=10).map(|id| (id.into(), Dv::binary())).collect();
+    let rows = BTreeMap::from([(10.into(), Constraint::equal_to_zero(linear(&terms, c)))]);
+    let model = Instance::new(Sense::Minimize, Function::Zero, vars, rows).unwrap();
+    let model = fix(model, &[(10, 0.)], atol);
+    let state = State::from_iter((1..=9).map(|v| (v, 1.)));
+    assert!(model.evaluate(&state, atol).unwrap().feasible());
+    let request = BTreeMap::from([(10.into(), (1..=10).map(VariableID::from).collect())]);
+    let (_, report) = model.reify_and_promote_one_hot(&request, atol).unwrap();
+    assert!(matches!(report[&10.into()], Rejected(_)));
+}
+
+#[test]
 fn claims_alone_cannot_imply_a_fix_or_contradiction() {
     let atol = ATol::default();
     let original = fix(binary(&[(10, &[1, 2, 3], -2.)]), &[(1, 1.), (2, 1.)], atol);
