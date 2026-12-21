@@ -17,8 +17,8 @@ pub struct VariableID(u64);
 
 impl VariableID {
     /// Construct a `VariableID` from a raw `u64`.
-    pub fn new(id: u64) -> Self {
-        Self(id)
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
     }
 
     /// Return the underlying raw `u64`.
@@ -28,14 +28,14 @@ impl VariableID {
 }
 
 impl From<u64> for VariableID {
-    fn from(id: u64) -> Self {
-        Self(id)
+    fn from(raw: u64) -> Self {
+        Self(raw)
     }
 }
 
 impl From<VariableID> for u64 {
-    fn from(id: VariableID) -> Self {
-        id.0
+    fn from(value: VariableID) -> Self {
+        value.0
     }
 }
 
@@ -59,8 +59,8 @@ pub struct ConstraintID(u64);
 
 impl ConstraintID {
     /// Construct a `ConstraintID` from a raw `u64`.
-    pub fn new(id: u64) -> Self {
-        Self(id)
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
     }
 
     /// Return the underlying raw `u64`.
@@ -70,14 +70,14 @@ impl ConstraintID {
 }
 
 impl From<u64> for ConstraintID {
-    fn from(id: u64) -> Self {
-        Self(id)
+    fn from(raw: u64) -> Self {
+        Self(raw)
     }
 }
 
 impl From<ConstraintID> for u64 {
-    fn from(id: ConstraintID) -> Self {
-        id.0
+    fn from(value: ConstraintID) -> Self {
+        value.0
     }
 }
 
@@ -101,8 +101,8 @@ pub struct IndicatorConstraintID(u64);
 
 impl IndicatorConstraintID {
     /// Construct an `IndicatorConstraintID` from a raw `u64`.
-    pub fn new(id: u64) -> Self {
-        Self(id)
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
     }
 
     /// Return the underlying raw `u64`.
@@ -112,14 +112,14 @@ impl IndicatorConstraintID {
 }
 
 impl From<u64> for IndicatorConstraintID {
-    fn from(id: u64) -> Self {
-        Self(id)
+    fn from(raw: u64) -> Self {
+        Self(raw)
     }
 }
 
 impl From<IndicatorConstraintID> for u64 {
-    fn from(id: IndicatorConstraintID) -> Self {
-        id.0
+    fn from(value: IndicatorConstraintID) -> Self {
+        value.0
     }
 }
 

@@ -31,15 +31,15 @@ impl Kind {
     /// - For all other kinds, returns `Some(bound)`.
     pub fn consistent_bound<N: Scalar>(
         self,
-        bound: Bound<N>,
+        interval: Bound<N>,
         tol: &Tolerance<N>,
     ) -> Option<Bound<N>> {
         match self {
             Kind::Binary => {
                 let zero = N::zero();
                 let one = N::one();
-                let has_zero = bound.contains(&zero, tol);
-                let has_one = bound.contains(&one, tol);
+                let has_zero = interval.contains(&zero, tol);
+                let has_one = interval.contains(&one, tol);
                 match (has_zero, has_one) {
                     (false, false) => None,
                     (true, false) => Some(Bound::zero()),
@@ -48,7 +48,7 @@ impl Kind {
                 }
             }
             Kind::Continuous | Kind::Integer | Kind::SemiContinuous | Kind::SemiInteger => {
-                Some(bound)
+                Some(interval)
             }
         }
     }
@@ -96,13 +96,13 @@ pub struct DecisionVariable<N> {
 }
 
 impl<N: Scalar> DecisionVariable<N> {
-    /// Validate and construct a decision variable, normalizing `bound` against `kind`.
+    /// Validate and construct a decision variable, normalizing `interval` against `kind`.
     pub fn new(
         kind: Kind,
-        bound: Bound<N>,
+        interval: Bound<N>,
         tol: &Tolerance<N>,
     ) -> Result<Self, DecisionVariableError> {
-        let normalized = match kind.consistent_bound(bound, tol) {
+        let normalized = match kind.consistent_bound(interval, tol) {
             Some(b) => b,
             None => return Err(DecisionVariableError::BoundInconsistentWithKind),
         };

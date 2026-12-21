@@ -155,10 +155,10 @@ impl<N: Clone> Clone for Instance<N> {
 }
 
 fn check_linear_variables<N: Scalar>(
-    linear: &Linear<N>,
+    expr: &Linear<N>,
     variables: &SortedVecMap<VariableID, DecisionVariable<N>>,
 ) -> Result<(), InstanceError> {
-    let terms = linear.terms().as_slice();
+    let terms = expr.terms().as_slice();
     let mut i: usize = 0;
     while i < terms.len() {
         let (var_id, _) = &terms[i];
@@ -391,11 +391,11 @@ impl<N: Scalar> Instance<N> {
     /// lower side for equality indicators if `l < 0`).
     pub fn plan_indicator_conversion(
         &self,
-        id: IndicatorConstraintID,
+        indicator_id: IndicatorConstraintID,
     ) -> Result<Vec<Constraint<N>>, IndicatorConversionError> {
-        let ic = match self.indicator_constraints.get(id) {
+        let ic = match self.indicator_constraints.get(indicator_id) {
             Some(c) => c,
-            None => return Err(IndicatorConversionError::IndicatorNotFound(id)),
+            None => return Err(IndicatorConversionError::IndicatorNotFound(indicator_id)),
         };
 
         // Reject split-domain semi-continuous / semi-integer variables: interval
@@ -413,7 +413,7 @@ impl<N: Scalar> Instance<N> {
         // Upper side is always considered: require a finite upper bound, emit iff u > 0.
         let upper_val = match fbound.upper() {
             Some(u) => u,
-            None => return Err(IndicatorConversionError::NonFiniteUpperBound(id)),
+            None => return Err(IndicatorConversionError::NonFiniteUpperBound(indicator_id)),
         };
         let upper_big_m = if zero.lt_ref(upper_val) {
             match Coefficient::try_new(upper_val.clone()) {
@@ -430,7 +430,9 @@ impl<N: Scalar> Instance<N> {
             Equality::EqualToZero => {
                 let lower_val = match fbound.lower() {
                     Some(l) => l,
-                    None => return Err(IndicatorConversionError::NonFiniteLowerBound(id)),
+                    None => {
+                        return Err(IndicatorConversionError::NonFiniteLowerBound(indicator_id))
+                    }
                 };
                 if lower_val.lt_ref(&zero) {
                     match Coefficient::try_new(lower_val.clone()) {
@@ -514,9 +516,9 @@ impl<N: Scalar> Instance<N> {
     /// Commit a pre-validated conversion plan assuming ID capacity was already verified.
     fn apply_indicator_plan(
         &mut self,
-        id: IndicatorConstraintID,
+        indicator_id: IndicatorConstraintID,
         generated: Vec<Constraint<N>>,
-    ) -> Result<(IndicatorConstraint<N>, Vec<ConstraintID>), IndicatorConversionError> {
+    ) -> Result<LoweredIndicator<N>, IndicatorConversionError> {
         let mut new_ids: Vec<ConstraintID> = Vec::with_capacity(generated.len());
         let mut i: usize = 0;
         while i < generated.len() {
@@ -530,9 +532,9 @@ impl<N: Scalar> Instance<N> {
             new_ids.push(cid);
             i += 1;
         }
-        let removed = match self.indicator_constraints.remove(id) {
+        let removed = match self.indicator_constraints.remove(indicator_id) {
             Some(ic) => ic,
-            None => return Err(IndicatorConversionError::IndicatorNotFound(id)),
+            None => return Err(IndicatorConversionError::IndicatorNotFound(indicator_id)),
         };
         Ok((removed, new_ids))
     }
@@ -548,11 +550,11 @@ impl<N: Scalar> Instance<N> {
     /// `self` is left completely unchanged.
     pub fn convert_indicator_to_constraint(
         &mut self,
-        id: IndicatorConstraintID,
+        indicator_id: IndicatorConstraintID,
     ) -> Result<LoweredIndicator<N>, IndicatorConversionError> {
-        let generated = self.plan_indicator_conversion(id)?;
+        let generated = self.plan_indicator_conversion(indicator_id)?;
         let _ = advance_next_id(self.next_constraint_id, generated.len())?;
-        self.apply_indicator_plan(id, generated)
+        self.apply_indicator_plan(indicator_id, generated)
     }
 
     fn plan_all_indicators(&self) -> Result<Vec<PlannedIndicator<N>>, IndicatorConversionError> {
