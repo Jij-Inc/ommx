@@ -10,66 +10,52 @@ impl Propagate for OneHotConstraint<Created> {
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
         validate_atol(atol)?;
-        let mut fixed_to_one: Option<VariableID> = None;
-        let mut unfixed = BTreeSet::new();
-        let mut fixed_deviation = 0.0_f64;
-
+        let core_tol = ommx_core::Tolerance::new_positive(*atol)
+            .expect("validate_atol guarantees 0 < atol < 0.5");
+        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
+            self.variables.iter().map(|v| v.into_inner()).collect(),
+        );
+        let core_oh = ommx_core::OneHotConstraint::new(core_vars)
+            .expect("valid ommx::OneHotConstraint is non-empty");
+        // Project `state` onto only this constraint's members (`O(|self.variables|)`)
+        // so chains over large padded instances stay linear in constraint size.
+        let mut local_state = BTreeMap::new();
         for &var_id in &self.variables {
-            let Some(&value) = state.entries.get(&var_id.into_inner()) else {
-                unfixed.insert(var_id);
-                continue;
-            };
-
-            if value >= 0.5 && atol.approx_eq(value, 1.0) {
-                fixed_deviation = fixed_deviation.max((value - 1.0).abs());
-                // Variable is ~1
-                if let Some(first) = fixed_to_one {
-                    crate::bail!(crate::infeasibility::PropagationConflict(format!(
-                        "Multiple variables fixed to 1 in one-hot constraint: {first:?} and {var_id:?}"
-                    )));
-                }
-                fixed_to_one = Some(var_id);
-            } else if value < 0.5 && atol.approx_is_zero(value) {
-                fixed_deviation = fixed_deviation.max(value.abs());
-            } else {
-                crate::bail!(
-                    "Variable {:?} in one-hot constraint fixed to invalid value {} (must be 0 or 1)",
-                    var_id,
-                    value
-                );
+            let raw = var_id.into_inner();
+            if let Some(&value) = state.entries.get(&raw) {
+                local_state.insert(raw, value);
             }
         }
-
-        crate::ensure!(
-            crate::constraint_type::violation_is_feasible(fixed_deviation, atol),
-            "Fixed one-hot values exceed the constraint tolerance: violation={fixed_deviation}"
-        );
-
-        if fixed_to_one.is_some() {
-            // One variable is 1 → constraint satisfied, fix remaining unfixed to 0
-            let mut additional = crate::v1::State::default();
-            for var_id in &unfixed {
-                additional.entries.insert(var_id.into_inner(), 0.0);
+        let core_state = ommx_core::OrderedMap::from_raw_btreemap(local_state);
+        match core_oh.propagate(&core_state, &core_tol) {
+            Ok((outcome, additional)) => {
+                let extra = crate::v1::State::from_iter(
+                    additional
+                        .as_raw_btreemap()
+                        .iter()
+                        .map(|(&raw, &val)| (raw, val)),
+                );
+                match outcome {
+                    ommx_core::OneHotPropagateOutcome::Active(rem) => {
+                        self.variables = rem
+                            .variables()
+                            .as_raw_btreeset()
+                            .iter()
+                            .map(|&raw| VariableID::from(raw))
+                            .collect();
+                        Ok((PropagateOutcome::Active(self), extra))
+                    }
+                    ommx_core::OneHotPropagateOutcome::Consumed(_) => {
+                        Ok((PropagateOutcome::Consumed(self), extra))
+                    }
+                }
             }
-            Ok((PropagateOutcome::Consumed(self), additional))
-        } else if unfixed.is_empty() {
-            // All variables fixed to 0 → infeasible
-            crate::bail!(crate::infeasibility::PropagationConflict(
-                "All variables in one-hot constraint are fixed to 0, constraint cannot be satisfied".into()
-            ));
-        } else if unfixed.len() == 1 {
-            // Unit propagation: exactly one unfixed variable → must be 1
-            let var_id = *unfixed.iter().next().unwrap();
-            let mut additional = crate::v1::State::default();
-            additional.entries.insert(var_id.into_inner(), 1.0);
-            Ok((PropagateOutcome::Consumed(self), additional))
-        } else {
-            // Multiple unfixed variables remain — modify and stay active
-            // Keep approximate zeros: their contributions still belong to this
-            // constraint's violation. Only exact zeros can be eliminated.
-            self.variables
-                .retain(|id| state.entries.get(&id.into_inner()) != Some(&0.0));
-            Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
+            Err(err) => {
+                if err.is_conflict() {
+                    crate::bail!(crate::infeasibility::PropagationConflict(err.to_string()));
+                }
+                crate::bail!("{err}");
+            }
         }
     }
 }

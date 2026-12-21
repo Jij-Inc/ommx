@@ -1,6 +1,10 @@
 //! Reconcile claims made before substitution with the active regular rows.
 
 use super::{
+    promotion_view::{
+        format_batch_infeasibility, format_one_hot_reify_error, to_core_tolerance_for_reify,
+        to_core_var_set, OmmxPromotionView,
+    },
     sos1_promotion::{linked_selector, selector_id},
     Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
@@ -42,21 +46,76 @@ impl Instance {
     /// coefficient with `|a| <= atol`. Dropping source rows or their metadata
     /// removes this safeguard.
     pub fn reify_and_promote_one_hot(
-        self,
+        mut self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
         atol: ATol,
     ) -> Result<(Self, ReificationReport<OneHotConstraintID>)> {
-        self.reify_batch(
-            request,
-            atol,
-            Self::reify_one_hot,
-            |model, rows| model.promote_one_hot(&rows.into_keys().collect()),
-            |model, members| {
-                members
-                    .iter()
-                    .all(|v| model.fixed_decision_variable_values().contains_key(v))
-            },
+        let core_request = ommx_core::OrderedMap::from_raw_btreemap(
+            request
+                .iter()
+                .map(|(cid, members)| (cid.into_inner(), to_core_var_set(members)))
+                .collect(),
+        );
+        let core_tol = to_core_tolerance_for_reify(atol);
+        let plan = ommx_core::plan_reify_and_promote_one_hot(
+            &OmmxPromotionView::new(&self),
+            &core_request,
+            &core_tol,
         )
+        .map_err(format_batch_infeasibility)?;
+
+        self.commit_core_one_hot_promotions(&plan.promotions);
+
+        if !plan.derived_fixes.is_empty() {
+            let fixes = State::from_iter(
+                plan.derived_fixes
+                    .as_raw_btreemap()
+                    .iter()
+                    .map(|(&raw_vid, &val)| (raw_vid, val)),
+            );
+            self = self.apply_derived_fixes(&fixes, atol)?;
+        }
+
+        let view = OmmxPromotionView::new(&self);
+        let report = plan
+            .outcomes
+            .into_raw_btreemap()
+            .into_iter()
+            .map(|(raw_id, outcome)| {
+                let cid = ConstraintID::from(raw_id);
+                let mapped = match outcome {
+                    ommx_core::ReifiedPromotion::Promoted(target) => {
+                        ReifiedPromotion::Promoted(OneHotConstraintID::from(target.into_inner()))
+                    }
+                    ommx_core::ReifiedPromotion::Determined => ReifiedPromotion::Determined,
+                    ommx_core::ReifiedPromotion::LeftRegular => {
+                        if let Some(members) =
+                            core_request.get(ommx_core::ConstraintID::new(raw_id))
+                        {
+                            if ommx_core::is_one_hot_determined(&view, members) {
+                                ReifiedPromotion::Determined
+                            } else {
+                                ReifiedPromotion::LeftRegular
+                            }
+                        } else {
+                            ReifiedPromotion::LeftRegular
+                        }
+                    }
+                    ommx_core::ReifiedPromotion::Infeasible(conflict_id) => {
+                        ReifiedPromotion::Infeasible(InfeasibleDetected::fixed_values(format!(
+                            "Fixed values contradict the formulation at {:?}",
+                            ConstraintID::from(conflict_id.into_inner())
+                        )))
+                    }
+                    ommx_core::ReifiedPromotion::Rejected(err) => {
+                        ReifiedPromotion::Rejected(format_one_hot_reify_error(err))
+                    }
+                };
+                (cid, mapped)
+            })
+            .collect();
+
+        Ok((self, report))
     }
 
     /// Promote SOS1 formulations using the claims made before substitution.
@@ -169,48 +228,6 @@ impl Instance {
             }
         }
         Ok(())
-    }
-
-    fn reify_one_hot(
-        &self,
-        id: ConstraintID,
-        members: &VariableIDSet,
-        atol: ATol,
-        fixes: &mut State,
-    ) -> Result<Option<()>> {
-        let fixed = self.fixed_decision_variable_values();
-        if !members.iter().any(|v| fixed.contains_key(v)) {
-            return Ok(Some(()));
-        }
-        let row = self.linear_row(id, Equality::EqualToZero)?;
-        let (live, ones) = self.check_cardinality(id, &row, members, atol)?;
-        let c = row.constant_term();
-        let Some((_, scale)) = row.linear_terms().next() else {
-            if !atol.approx_is_zero(c) {
-                return Err(contradiction(id));
-            }
-            return Ok(None);
-        };
-        let a = scale.into_inner();
-        crate::ensure!(
-            row.linear_terms().all(|(_, b)| b == scale),
-            "Unequal OneHot coefficients in {id:?}"
-        );
-        if c == -a {
-            if live.len() > 1 || atol.approx_is_zero(a) {
-                return Ok(Some(()));
-            }
-            self.fix(fixes, *live.first().unwrap(), 1.0, atol)?;
-        } else if ones == 1 && c == 0.0 && !atol.approx_is_zero(a) {
-            for v in live {
-                self.fix(fixes, v, 0.0, atol)?;
-            }
-        } else if may_satisfy_binary_sum(a, c, live.len(), atol) {
-            crate::bail!("Unexpected OneHot constant in {id:?}");
-        } else {
-            return Err(contradiction(id));
-        }
-        Ok(None)
     }
 
     fn check_cardinality(
@@ -373,26 +390,6 @@ impl Instance {
         }
         positive && negative
     }
-}
-
-// Bound every evaluation order for each possible number of ones. The constant
-// either comes last or was already included before the last addition of a.
-// Rounded addition is monotone, so updating just the two endpoints suffices.
-fn may_satisfy_binary_sum(a: f64, c: f64, n: usize, atol: ATol) -> bool {
-    if atol.approx_is_zero(c) {
-        return true;
-    }
-    let mut sum = 0.0;
-    let (mut lo, mut hi) = (c, c);
-    for _ in 0..n {
-        sum += a;
-        lo = (lo + a).min(sum + c);
-        hi = (hi + a).max(sum + c);
-        if lo <= *atol && hi >= -*atol {
-            return true;
-        }
-    }
-    false
 }
 
 fn coefficient(row: &Linear, v: VariableID) -> f64 {

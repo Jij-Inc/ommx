@@ -150,3 +150,49 @@ impl core::fmt::Display for IndicatorConstraintID {
         write!(f, "IndicatorConstraintID({})", self.0)
     }
 }
+
+/// Unique numeric identifier of a one-hot constraint within an instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialOrd, Ord, Hash))]
+pub struct OneHotConstraintID(u64);
+
+impl OneHotConstraintID {
+    /// Construct a `OneHotConstraintID` from a raw `u64`.
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// Return the underlying raw `u64`.
+    pub fn into_inner(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<u64> for OneHotConstraintID {
+    fn from(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+impl From<OneHotConstraintID> for u64 {
+    fn from(value: OneHotConstraintID) -> Self {
+        value.0
+    }
+}
+
+impl IdKey for OneHotConstraintID {
+    fn raw_id(self) -> u64 {
+        self.0
+    }
+
+    fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl core::fmt::Display for OneHotConstraintID {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "OneHotConstraintID({})", self.0)
+    }
+}

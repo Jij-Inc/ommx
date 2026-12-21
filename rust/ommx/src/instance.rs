@@ -30,6 +30,7 @@ mod pass;
 mod penalty;
 pub use penalty::{FixedPenaltyWeightIDMismatch, InvalidPenaltyWeight};
 mod preparation;
+mod promotion_view;
 mod qubo;
 mod reduce_binary_power;
 mod reification;

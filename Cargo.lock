@@ -2453,6 +2453,7 @@ dependencies = [
  "num",
  "oci-client",
  "oci-spec",
+ "ommx-core",
  "ommx-derive",
  "ordered-float",
  "petgraph 0.8.3",

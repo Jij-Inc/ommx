@@ -17,6 +17,8 @@ pub enum Kind {
     SemiContinuous,
     /// Semi-integer variable in `{0} ∪ ([lower, upper] ∩ ℤ)`.
     SemiInteger,
+    /// Explicitly enumerated finite domain (unsupported by interval Big-M and promotion).
+    FiniteDomain,
 }
 
 impl Kind {
@@ -50,6 +52,7 @@ impl Kind {
             Kind::Continuous | Kind::Integer | Kind::SemiContinuous | Kind::SemiInteger => {
                 Some(interval)
             }
+            Kind::FiniteDomain => None,
         }
     }
 }
@@ -145,10 +148,48 @@ impl<N: Scalar> DecisionVariable<N> {
     }
 
     /// Construct a semi-integer variable with the given bound.
-    pub fn semi_integer(bound: Bound<N>) -> Self {
+    pub fn semi_integer(interval: Bound<N>) -> Self {
         Self {
             kind: Kind::SemiInteger,
-            bound,
+            bound: interval,
+        }
+    }
+
+    /// Construct a finite-domain variable descriptor carrying its convex-hull bound.
+    pub fn finite_domain(interval: Bound<N>) -> Self {
+        Self {
+            kind: Kind::FiniteDomain,
+            bound: interval,
+        }
+    }
+
+    /// Check whether `value` is consistent with this variable's domain for
+    /// binary/bound fixings under `tol`.
+    ///
+    /// - Requires `value.is_finite()`.
+    /// - For [`Kind::Binary`], requires `self.bound.contains(value, tol)` and
+    ///   `tol.approx_is_zero(value) || tol.approx_eq(value, &N::one())`.
+    /// - For [`Kind::Continuous`] and [`Kind::Integer`], checks `self.bound.contains(value, tol)`.
+    /// - For [`Kind::SemiContinuous`] and [`Kind::SemiInteger`], accepts `0` or `bound`.
+    /// - For [`Kind::FiniteDomain`], returns `false` (finite-domain membership
+    ///   is owned by the outer host).
+    pub fn check_value_consistency(&self, value: &N, tol: &Tolerance<N>) -> bool {
+        if !value.is_finite() {
+            return false;
+        }
+        match self.kind {
+            Kind::Binary => {
+                if !self.bound.contains(value, tol) {
+                    return false;
+                }
+                let one = N::one();
+                tol.approx_is_zero(value) || tol.approx_eq(value, &one)
+            }
+            Kind::Continuous | Kind::Integer => self.bound.contains(value, tol),
+            Kind::SemiContinuous | Kind::SemiInteger => {
+                tol.approx_is_zero(value) || self.bound.contains(value, tol)
+            }
+            Kind::FiniteDomain => false,
         }
     }
 

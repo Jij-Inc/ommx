@@ -17,6 +17,8 @@ pub mod id;
 pub mod indicator;
 pub mod instance;
 pub mod linear;
+pub mod one_hot;
+pub mod promotion;
 pub mod scalar;
 pub mod tolerance;
 
@@ -30,9 +32,22 @@ pub use coefficient::{Coefficient, CoefficientError};
 pub use collections::{MapIter, OrderedMap, OrderedSet, SetIter};
 pub use constraint::{Constraint, Equality, Sense};
 pub use decision_variable::{DecisionVariable, DecisionVariableError, Kind};
-pub use id::{ConstraintID, IdKey, IndicatorConstraintID, VariableID};
-pub use indicator::{IndicatorConstraint, IndicatorTriggerValue};
-pub use instance::{IndicatorConversionError, Instance, InstanceError, LoweredIndicator};
+pub use id::{ConstraintID, IdKey, IndicatorConstraintID, OneHotConstraintID, VariableID};
+pub use indicator::{
+    IndicatorConstraint, IndicatorPropagateError, IndicatorPropagateOutcome, IndicatorTriggerValue,
+};
+pub use instance::{
+    IndicatorConversionError, Instance, InstanceError, LoweredIndicator, OneHotReificationReport,
+};
 pub use linear::{Linear, LinearError};
+pub use one_hot::{
+    OneHotConstraint, OneHotConstraintError, OneHotPropagateError, OneHotPropagateOutcome,
+};
+pub use promotion::{
+    build_one_hot_promotion_candidate, is_one_hot_determined, may_satisfy_binary_sum,
+    plan_promote_one_hot, plan_reify_and_promote_one_hot, BatchInfeasibility,
+    BatchOperationalError, OneHotPromotionError, OneHotReificationPlan, OneHotReifyError,
+    PlannedOneHot, PromotionView, RegularRowLookup, ReifiedPromotion, ReifyBatchError,
+};
 pub use scalar::Scalar;
 pub use tolerance::{Tolerance, ToleranceError};

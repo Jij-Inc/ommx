@@ -261,6 +261,16 @@ impl<N: Scalar> Linear<N> {
         Ok(total)
     }
 
+    /// Substitute fixed variable values from `fixed` into this affine function.
+    ///
+    /// Variables present in `fixed` are folded into the constant term; remaining
+    /// variables keep their coefficients unchanged. Returns
+    /// [`LinearError::NonFinite`] if any substituted value, product, or updated
+    /// constant is non-finite.
+    pub fn partial_evaluate(&self, fixed: &OrderedMap<VariableID, N>) -> Result<Self, LinearError> {
+        partial_evaluate_terms(&self.terms, fixed, self.constant.clone())
+    }
+
     /// Compute a sound interval bound on this affine function over `variables`.
     ///
     /// Starts from `[constant, constant]` and accumulates `coeff * bound(var)`
@@ -277,6 +287,40 @@ impl<N: Scalar> Linear<N> {
         };
         evaluate_bound_terms(&self.terms, variables, init)
     }
+}
+
+fn partial_evaluate_terms<N: Scalar>(
+    terms: &OrderedMap<VariableID, Coefficient<N>>,
+    fixed: &OrderedMap<VariableID, N>,
+    mut constant: N,
+) -> Result<Linear<N>, LinearError> {
+    let mut it = terms.iter();
+    let mut remaining = OrderedMap::new();
+    while let Some((var_id, coeff)) = it.next() {
+        match fixed.get(var_id) {
+            Some(val) => {
+                if !val.is_finite() {
+                    return Err(LinearError::NonFinite);
+                }
+                let prod = coeff.value().mul_ref(val);
+                if !prod.is_finite() {
+                    return Err(LinearError::NonFinite);
+                }
+                let next_c = constant.add_ref(&prod);
+                if !next_c.is_finite() {
+                    return Err(LinearError::NonFinite);
+                }
+                constant = next_c;
+            }
+            None => {
+                remaining.insert(var_id, coeff.clone());
+            }
+        }
+    }
+    Ok(Linear {
+        terms: remaining,
+        constant,
+    })
 }
 
 fn scale_term_bound<N: Scalar>(
