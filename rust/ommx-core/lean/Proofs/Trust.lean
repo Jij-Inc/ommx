@@ -83,7 +83,11 @@ private def expectedSpecTheorems : List Name :=
     `OmmxCore.Spec.plan_reify_sos1_view_sound,
     `OmmxCore.Spec.reify_promote_sos1_observable_sound,
     `OmmxCore.Spec.reify_promote_sos1_transform_sound,
-    `OmmxCore.Spec.reify_promote_sos1_infeasible_honest ]
+    `OmmxCore.Spec.reify_promote_sos1_infeasible_honest,
+    `OmmxCore.Spec.one_hot_propagate_sound,
+    `OmmxCore.Spec.sos1_propagate_sound,
+    `OmmxCore.Spec.production_reify_one_hot_sound,
+    `OmmxCore.Spec.production_reify_sos1_sound ]
 
 private def auditSpecTheoremAxioms (env : Environment) : CommandElabM Unit := do
   let some thmsIdx := env.getModuleIdx? `Spec.Theorems

@@ -344,7 +344,7 @@ private theorem scan_one_hot_members_loop_spec (oh : one_hot.OneHotConstraint)
           have hr := ok_eq_ok_iff.mp hok; subst hr
           intro hconf; simp [one_hot.OneHotPropagateError.is_conflict] at hconf
 
-private def OneHotPropagateSpec (oh : one_hot.OneHotConstraint)
+def OneHotPropagateSpec (oh : one_hot.OneHotConstraint)
     (state : collections.OrderedMap id.VariableID ℚ)
     (res : core.result.Result (one_hot.OneHotPropagateOutcome × collections.OrderedMap id.VariableID ℚ)
       (one_hot.OneHotPropagateError ℚ)) : Prop :=
@@ -1340,7 +1340,7 @@ private theorem scan_sos1_members_loop_spec (sos : sos1.Sos1Constraint)
           have hxc : x cur ≠ 0 := by rw [hx (cur, val) hcur_state]; exact hv0
           exact hne (hsos first hfirst_mem cur hcur_mem hxf hxc)
 
-private def Sos1PropagateSpec (sos : sos1.Sos1Constraint)
+def Sos1PropagateSpec (sos : sos1.Sos1Constraint)
     (state : collections.OrderedMap id.VariableID ℚ)
     (res : core.result.Result (sos1.Sos1PropagateOutcome × collections.OrderedMap id.VariableID ℚ)
       (sos1.Sos1PropagateError ℚ)) : Prop :=
@@ -1356,7 +1356,7 @@ private def Sos1PropagateSpec (sos : sos1.Sos1Constraint)
       | .Active rem => Sos1Holds rem x ↔ Sos1Holds sos x
       | .Consumed _ => Sos1Holds sos x)
 
-private theorem sos1_propagate_spec (sos : sos1.Sos1Constraint)
+theorem sos1_propagate_spec (sos : sos1.Sos1Constraint)
     (state : collections.OrderedMap id.VariableID ℚ)
     {res : core.result.Result (sos1.Sos1PropagateOutcome × collections.OrderedMap id.VariableID ℚ)
       (sos1.Sos1PropagateError ℚ)}
