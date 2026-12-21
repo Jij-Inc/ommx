@@ -1122,6 +1122,11 @@ fn normalize_constant_dependencies<N: Scalar>(
                 fixed_values.insert(sel_id, sel_val);
             }
             None => {
+                if fixed_values.contains_key(sel_id) {
+                    return Err(ReifyBatchError::Operational(
+                        BatchOperationalError::FixedVariableRemainsActive(sel_id),
+                    ));
+                }
                 remaining.insert(sel_id, *dep);
             }
         }

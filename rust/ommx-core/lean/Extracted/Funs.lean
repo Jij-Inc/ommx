@@ -5343,7 +5343,7 @@ def instance.fixed_value_conflicts
     ok (¬ b)
 
 /-- [ommx_core::instance::normalize_constant_dependencies]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1112:4-1130:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1112:4-1135:1 -/
 @[rust_loop]
 def instance.normalize_constant_dependencies_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5367,11 +5367,19 @@ def instance.normalize_constant_dependencies_loop
       instance.eval_fixed_dependency scalarScalarInst fixed_values dep tol
     match o1 with
     | none =>
-      let (_, remaining1) ←
-        collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
-          remaining sel_id dep
-      instance.normalize_constant_dependencies_loop scalarScalarInst it1
-        «variables» fixed_values tol remaining1
+      let b ←
+        collections.OrderedMap.contains_key
+          id.VariableID.Insts.Ommx_coreIdIdKey fixed_values sel_id
+      if b
+      then
+        ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
+          (promotion.BatchOperationalError.FixedVariableRemainsActive sel_id)))
+      else
+        let (_, remaining1) ←
+          collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+            remaining sel_id dep
+        instance.normalize_constant_dependencies_loop scalarScalarInst it1
+          «variables» fixed_values tol remaining1
     | some sel_val =>
       let b ←
         instance.is_variable_value_consistent scalarScalarInst «variables»
@@ -5399,7 +5407,7 @@ def instance.normalize_constant_dependencies_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::normalize_constant_dependencies]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1104:0-1130:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1104:0-1135:1 -/
 def instance.normalize_constant_dependencies
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -5421,7 +5429,7 @@ def instance.normalize_constant_dependencies
     «variables» fixed_values tol remaining
 
 /-- [ommx_core::instance::commit_expanded_fixed_values]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1140:4-1181:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1145:4-1186:1 -/
 @[rust_loop]
 def instance.commit_expanded_fixed_values_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5534,7 +5542,7 @@ def instance.commit_expanded_fixed_values_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::commit_expanded_fixed_values]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1132:0-1181:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1137:0-1186:1 -/
 def instance.commit_expanded_fixed_values
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -5551,7 +5559,7 @@ def instance.commit_expanded_fixed_values
     fixed_values tol guarded
 
 /-- [ommx_core::instance::partial_evaluate_constraints]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1189:4-1194:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1194:4-1199:1 -/
 @[rust_loop]
 def instance.partial_evaluate_constraints_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5587,7 +5595,7 @@ def instance.partial_evaluate_constraints_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::partial_evaluate_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1183:0-1194:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1188:0-1199:1 -/
 def instance.partial_evaluate_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -5751,7 +5759,7 @@ def promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
     ok (promotion.ReifiedPromotion.Rejected t)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1383:4-1385:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1388:4-1390:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -5761,7 +5769,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id
   ok self.next_constraint_id
 
 /-- [ommx_core::instance::selector_in_sos1s]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1319:4-1325:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1324:4-1330:1 -/
 @[rust_loop]
 def instance.selector_in_sos1s_loop
   (it : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
@@ -5784,7 +5792,7 @@ def instance.selector_in_sos1s_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::selector_in_sos1s]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1314:0-1325:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1319:0-1330:1 -/
 def instance.selector_in_sos1s
   (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
   (selector : id.VariableID) :
@@ -5796,7 +5804,7 @@ def instance.selector_in_sos1s
   instance.selector_in_sos1s_loop it selector
 
 /-- [ommx_core::instance::selector_in_one_hots]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1306:4-1312:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1311:4-1317:1 -/
 @[rust_loop]
 def instance.selector_in_one_hots_loop
   (it : collections.MapIter id.OneHotConstraintID one_hot.OneHotConstraint)
@@ -5819,7 +5827,7 @@ def instance.selector_in_one_hots_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::selector_in_one_hots]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1301:0-1312:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1306:0-1317:1 -/
 def instance.selector_in_one_hots
   (one_hots : collections.OrderedMap id.OneHotConstraintID
   one_hot.OneHotConstraint) (selector : id.VariableID) :
@@ -5831,7 +5839,7 @@ def instance.selector_in_one_hots
   instance.selector_in_one_hots_loop it selector
 
 /-- [ommx_core::instance::selector_in_indicators]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1293:4-1299:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1298:4-1304:1 -/
 @[rust_loop]
 def instance.selector_in_indicators_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5861,7 +5869,7 @@ def instance.selector_in_indicators_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::selector_in_indicators]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1288:0-1299:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1293:0-1304:1 -/
 def instance.selector_in_indicators
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (indicators : collections.OrderedMap id.IndicatorConstraintID
@@ -5874,7 +5882,7 @@ def instance.selector_in_indicators
   instance.selector_in_indicators_loop scalarScalarInst it selector
 
 /-- [ommx_core::instance::is_allowed_row]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1248:0-1268:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1253:0-1273:1 -/
 def instance.is_allowed_row
   (cid : id.ConstraintID) (cardinality : id.ConstraintID)
   (upper_link : Option id.ConstraintID) (lower_link : Option id.ConstraintID) :
@@ -5909,7 +5917,7 @@ def instance.is_allowed_row
           else ok false
 
 /-- [ommx_core::instance::selector_in_other_constraints]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1278:4-1286:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1283:4-1291:1 -/
 @[rust_loop]
 def instance.selector_in_other_constraints_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5943,7 +5951,7 @@ def instance.selector_in_other_constraints_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::selector_in_other_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1270:0-1286:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1275:0-1291:1 -/
 def instance.selector_in_other_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -5958,7 +5966,7 @@ def instance.selector_in_other_constraints
     cardinality upper_link lower_link
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::selector_used_outside]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1355:4-1381:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1360:4-1386:5
     Visibility: public -/
 def
   instance.Instance.Insts.Ommx_corePromotionPromotionView.selector_used_outside
@@ -5993,7 +6001,7 @@ def
         else instance.selector_in_sos1s self.sos1_constraints selector
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::regular_row]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1348:4-1353:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1353:4-1358:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6012,7 +6020,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
     ok (promotion.RegularRowLookup.Linear c1)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::is_dependent]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1344:4-1346:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1349:4-1351:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6023,7 +6031,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
     self.dependencies var_id
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::fixed_value]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1337:4-1342:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1342:4-1347:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6039,7 +6047,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
               ok (some t)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::decision_variable]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1329:4-1334:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1334:4-1339:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6058,7 +6066,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
     ok (some dv1)
 
 /-- Trait implementation: [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 1327:0-1386:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1332:0-1391:1 -/
 @[reducible]
 def instance.Instance.Insts.Ommx_corePromotionPromotionView {N : Type}
   (scalarScalarInst : scalar.Scalar N) : promotion.PromotionView
@@ -6084,7 +6092,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView {N : Type}
 }
 
 /-- [ommx_core::instance::upgrade_determined_outcomes]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1203:4-1218:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1208:4-1223:5 -/
 @[rust_loop]
 def instance.upgrade_determined_outcomes_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -6165,7 +6173,7 @@ def instance.upgrade_determined_outcomes_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::upgrade_determined_outcomes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1196:0-1220:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1201:0-1225:1 -/
 def instance.upgrade_determined_outcomes
   {N : Type} (scalarScalarInst : scalar.Scalar N) (inst : instance.Instance N)
   (request : collections.OrderedMap id.ConstraintID (collections.OrderedSet
@@ -6501,7 +6509,7 @@ def sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::instance::upgrade_determined_sos1_outcomes]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1229:4-1244:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1234:4-1249:5 -/
 @[rust_loop]
 def instance.upgrade_determined_sos1_outcomes_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -6582,7 +6590,7 @@ def instance.upgrade_determined_sos1_outcomes_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::upgrade_determined_sos1_outcomes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1222:0-1246:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1227:0-1251:1 -/
 def instance.upgrade_determined_sos1_outcomes
   {N : Type} (scalarScalarInst : scalar.Scalar N) (inst : instance.Instance N)
   (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
@@ -6602,7 +6610,7 @@ def instance.upgrade_determined_sos1_outcomes
     request final_report
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_full_parts]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1462:4-1554:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1467:4-1559:5
     Visibility: public -/
 def instance.Instance.from_full_parts
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6834,7 +6842,7 @@ def instance.Instance.from_full_parts
       residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_parts]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1434:4-1456:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1439:4-1461:5
     Visibility: public -/
 def instance.Instance.from_parts
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6861,7 +6869,7 @@ def instance.Instance.from_parts
     one_hot_constraints om1 reserved_max_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::with_reserved_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1411:4-1429:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1416:4-1434:5
     Visibility: public -/
 def instance.Instance.with_reserved_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6882,7 +6890,7 @@ def instance.Instance.with_reserved_constraint_id
     decision_variables om constraints indicator_constraints om1 reserved_max_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::new]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1391:4-1406:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1396:4-1411:5
     Visibility: public -/
 def instance.Instance.new
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6899,7 +6907,7 @@ def instance.Instance.new
     objective decision_variables constraints indicator_constraints none
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sense]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1557:4-1559:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1562:4-1564:5
     Visibility: public -/
 def instance.Instance.impl.sense
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6909,7 +6917,7 @@ def instance.Instance.impl.sense
   ok self.sense
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::objective]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1562:4-1564:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1567:4-1569:5
     Visibility: public -/
 def instance.Instance.impl.objective
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6919,7 +6927,7 @@ def instance.Instance.impl.objective
   ok self.objective
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::decision_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1567:4-1569:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1572:4-1574:5
     Visibility: public -/
 def instance.Instance.impl.decision_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6930,7 +6938,7 @@ def instance.Instance.impl.decision_variables
   ok self.decision_variables
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::fixed_values]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1572:4-1574:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1577:4-1579:5
     Visibility: public -/
 def instance.Instance.impl.fixed_values
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6940,7 +6948,7 @@ def instance.Instance.impl.fixed_values
   ok self.fixed_values
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::dependencies]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1577:4-1579:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1582:4-1584:5
     Visibility: public -/
 def instance.Instance.impl.dependencies
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6950,7 +6958,7 @@ def instance.Instance.impl.dependencies
   ok self.dependencies
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1582:4-1584:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1587:4-1589:5
     Visibility: public -/
 def instance.Instance.impl.constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6960,7 +6968,7 @@ def instance.Instance.impl.constraints
   ok self.constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::indicator_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1587:4-1591:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1592:4-1596:5
     Visibility: public -/
 def instance.Instance.impl.indicator_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6971,7 +6979,7 @@ def instance.Instance.impl.indicator_constraints
   ok self.indicator_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::one_hot_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1594:4-1596:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1599:4-1601:5
     Visibility: public -/
 def instance.Instance.impl.one_hot_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6982,7 +6990,7 @@ def instance.Instance.impl.one_hot_constraints
   ok self.one_hot_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sos1_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1599:4-1601:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1604:4-1606:5
     Visibility: public -/
 def instance.Instance.impl.sos1_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6992,7 +7000,7 @@ def instance.Instance.impl.sos1_constraints
   ok self.sos1_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1605:4-1607:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1610:4-1612:5
     Visibility: public -/
 def instance.Instance.impl.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -7002,7 +7010,7 @@ def instance.Instance.impl.next_constraint_id
   ok self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_derived_fixes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1612:4-1701:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1617:4-1706:5
     Visibility: public -/
 def instance.Instance.apply_derived_fixes
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -8394,7 +8402,7 @@ def promotion.plan_reify_and_promote_one_hot
       (promotion.BatchInfeasibility N)) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::reify_and_promote_one_hot]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1710:4-1738:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1715:4-1743:5
     Visibility: public -/
 def instance.Instance.reify_and_promote_one_hot
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -11927,7 +11935,7 @@ def sos1_promotion.plan_reify_and_promote_sos1_big_m
       (promotion.BatchInfeasibility N)) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::reify_and_promote_sos1_big_m]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1748:4-1781:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1753:4-1786:5
     Visibility: public -/
 def instance.Instance.reify_and_promote_sos1_big_m
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12274,7 +12282,7 @@ def linear.Linear.impl.constant
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_indicator_conversion]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1788:4-1909:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1793:4-1914:5
     Visibility: public -/
 def instance.Instance.plan_indicator_conversion
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12678,7 +12686,7 @@ def instance.Instance.plan_indicator_conversion
         instance.IndicatorConversionError) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1919:8-1935:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1924:8-1940:5 -/
 @[rust_loop]
 def instance.Instance.apply_indicator_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12744,7 +12752,7 @@ def instance.Instance.apply_indicator_plan_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1912:4-1935:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1917:4-1940:5 -/
 def instance.Instance.apply_indicator_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (indicator_id : id.IndicatorConstraintID)
@@ -12773,7 +12781,7 @@ def instance.Instance.apply_indicator_plan
     })
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_indicator_to_constraint]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1946:4-1953:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1951:4-1958:5
     Visibility: public -/
 def instance.Instance.convert_indicator_to_constraint
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12810,7 +12818,7 @@ def instance.Instance.convert_indicator_to_constraint
     ok (r1, self)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1960:8-1966:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1965:8-1971:5 -/
 @[rust_loop]
 def instance.Instance.plan_all_indicators_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -12877,7 +12885,7 @@ def instance.Instance.plan_all_indicators_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1955:4-1966:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1960:4-1971:5 -/
 def instance.Instance.plan_all_indicators
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
@@ -12900,7 +12908,7 @@ def instance.Instance.plan_all_indicators
     self.sos1_constraints self.next_constraint_id plans self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1975:8-1983:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1980:8-1988:5 -/
 @[rust_loop]
 def instance.Instance.apply_all_indicator_plans_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12947,7 +12955,7 @@ def instance.Instance.apply_all_indicator_plans_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1968:4-1983:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1973:4-1988:5 -/
 def instance.Instance.apply_all_indicator_plans
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
@@ -12964,7 +12972,7 @@ def instance.Instance.apply_all_indicator_plans
     results 0#usize
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_all_indicators_to_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1990:4-1996:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1995:4-2001:5
     Visibility: public -/
 def instance.Instance.convert_all_indicators_to_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)

@@ -8,6 +8,7 @@ import Proofs.Sos1Plan
 import Proofs.Sos1Reification
 import Proofs.Transform
 import Proofs.Production
+import Proofs.WellFormed
 
 /-!
 # Human-Reviewed Specification Theorems for `ommx-core`
@@ -456,5 +457,48 @@ theorem production_reify_sos1_sound {V : Type}
           HostFeasible' (HostPopulate x) ∧ HostObjective' (HostPopulate x) = HostObjective x)) :=
   OmmxCore.Proofs.production_reify_sos1_sound
     pvInst view inst HostFeasible hrelax hvc hwf request hplan
+
+/-! ## `WellFormed` preservation across sequential transformations -/
+
+/-- `Instance::convert_indicator_to_constraint` preserves `WellFormed`. -/
+theorem convert_indicator_preserves_wellFormed
+    {inst inst_after : OmmxCore.instance.Instance ℚ}
+    (hwf : WellFormed inst)
+    {indicator_id : OmmxCore.id.IndicatorConstraintID}
+    {removed : OmmxCore.indicator.IndicatorConstraint ℚ}
+    {new_ids : alloc.vec.Vec OmmxCore.id.ConstraintID}
+    (hconv : OmmxCore.instance.Instance.convert_indicator_to_constraint ratScalar inst indicator_id =
+      ok (.Ok (removed, new_ids), inst_after)) :
+    WellFormed inst_after :=
+  OmmxCore.Proofs.convert_indicator_preserves_wellFormed hwf hconv
+
+/-- `Instance::reify_and_promote_one_hot` preserves `WellFormed`. -/
+theorem reify_promote_one_hot_preserves_wellFormed
+    {inst inst_after : OmmxCore.instance.Instance ℚ}
+    (hwf : WellFormed inst)
+    (request : collections.OrderedMap OmmxCore.id.ConstraintID
+      (collections.OrderedSet OmmxCore.id.VariableID))
+    {report : collections.OrderedMap OmmxCore.id.ConstraintID
+      (OmmxCore.promotion.ReifiedPromotion OmmxCore.id.OneHotConstraintID
+        (OmmxCore.promotion.OneHotReifyError ℚ))}
+    (hok : OmmxCore.instance.Instance.reify_and_promote_one_hot
+      ratScalar inst request exactTol = ok (.Ok (inst_after, report))) :
+    WellFormed inst_after :=
+  OmmxCore.Proofs.reify_promote_one_hot_preserves_wellFormed hwf request hok
+
+/-- `Instance::reify_and_promote_sos1_big_m` preserves `WellFormed`. -/
+theorem reify_promote_sos1_preserves_wellFormed
+    {inst inst_after : OmmxCore.instance.Instance ℚ}
+    (hwf : WellFormed inst)
+    (request : collections.OrderedMap OmmxCore.id.ConstraintID
+      (collections.OrderedMap OmmxCore.id.VariableID
+        OmmxCore.sos1_promotion.Sos1BigMSelectorClaim))
+    {report : collections.OrderedMap OmmxCore.id.ConstraintID
+      (OmmxCore.promotion.ReifiedPromotion OmmxCore.id.Sos1ConstraintID
+        (OmmxCore.sos1_promotion.Sos1ReifyError ℚ))}
+    (hok : OmmxCore.instance.Instance.reify_and_promote_sos1_big_m
+      ratScalar inst request exactTol = ok (.Ok (inst_after, report))) :
+    WellFormed inst_after :=
+  OmmxCore.Proofs.reify_promote_sos1_preserves_wellFormed hwf request hok
 
 end OmmxCore.Spec

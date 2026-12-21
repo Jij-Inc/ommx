@@ -1669,50 +1669,58 @@ private theorem normalize_constant_dependencies_loop_spec (inst : instance.Insta
       cases hlu : mapLookup m fv.entries with
       | none =>
         rw [hlu] at hok
-        unfold collections.OrderedMap.insert at hok
-        simp only [variableID_raw_id, bind_ok, uncurry_apply_pair] at hok
-        set rem1 : collections.OrderedMap id.VariableID sos1.DependencyExpr :=
-          ⟨(mapInsertList sel_id (.NonzeroIndicator m) rem.entries).2, _⟩
-        have hrem1_disj : ∀ p ∈ rem1.entries, ∀ q ∈ tl, p.1 ≠ q.1 := by
-          intro p hp q hq
-          rcases (mapInsertList_mem_iff rem.sorted sel_id (.NonzeroIndicator m) p).mp hp with
-            rfl | ⟨hp_old, _⟩
-          · intro heq; have := hhd q hq; rw [heq] at this; exact Nat.lt_irrefl _ this
-          · exact hrem_disj p hp_old q (List.mem_cons_of_mem _ hq)
-        have hrec := ih htl htl_feas fv hfv rem1 hrem1_disj hok
-        cases res with
-        | Err err => cases err <;> exact hrec
-        | Ok pair =>
-          rcases pair with ⟨rem', fv'⟩
-          rcases hrec with ⟨hfv_sub, hfv'_s, hrem'_sub, hrem1_sub, htl_cov, hiff⟩
-          refine ⟨hfv_sub, hfv'_s, ?_, ?_, ?_, fun x hx => ?_⟩
-          · intro p hp
-            rcases hrem'_sub p hp with hp1 | hpt
-            · rcases (mapInsertList_mem_iff rem.sorted sel_id (.NonzeroIndicator m) p).mp hp1 with rfl | ⟨hpo, _⟩
-              · exact Or.inr List.mem_cons_self
-              · exact Or.inl hpo
-            · exact Or.inr (List.mem_cons_of_mem _ hpt)
-          · intro p hp
-            exact hrem1_sub p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
-              (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩))
-          · intro p hp
-            rcases List.mem_cons.mp hp with rfl | hp'
-            · exact Or.inl (hrem1_sub _ ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl)))
-            · exact htl_cov p hp'
-          · rw [hiff x hx]
-            constructor
-            · rintro ⟨hrem1, htl_h⟩
-              refine ⟨fun p hp => hrem1 p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
-                (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩)), fun p hp => ?_⟩
+        rcases bind_eq_ok hok with ⟨b_ck, _, hok⟩
+        cases b_ck with
+        | true =>
+          rw [if_pos rfl] at hok
+          have hr := ok_eq_ok_iff.mp hok; subst hr
+          trivial
+        | false =>
+          rw [if_neg (by decide)] at hok
+          unfold collections.OrderedMap.insert at hok
+          simp only [variableID_raw_id, bind_ok, uncurry_apply_pair] at hok
+          set rem1 : collections.OrderedMap id.VariableID sos1.DependencyExpr :=
+            ⟨(mapInsertList sel_id (.NonzeroIndicator m) rem.entries).2, _⟩
+          have hrem1_disj : ∀ p ∈ rem1.entries, ∀ q ∈ tl, p.1 ≠ q.1 := by
+            intro p hp q hq
+            rcases (mapInsertList_mem_iff rem.sorted sel_id (.NonzeroIndicator m) p).mp hp with
+              rfl | ⟨hp_old, _⟩
+            · intro heq; have := hhd q hq; rw [heq] at this; exact Nat.lt_irrefl _ this
+            · exact hrem_disj p hp_old q (List.mem_cons_of_mem _ hq)
+          have hrec := ih htl htl_feas fv hfv rem1 hrem1_disj hok
+          cases res with
+          | Err err => cases err <;> exact hrec
+          | Ok pair =>
+            rcases pair with ⟨rem', fv'⟩
+            rcases hrec with ⟨hfv_sub, hfv'_s, hrem'_sub, hrem1_sub, htl_cov, hiff⟩
+            refine ⟨hfv_sub, hfv'_s, ?_, ?_, ?_, fun x hx => ?_⟩
+            · intro p hp
+              rcases hrem'_sub p hp with hp1 | hpt
+              · rcases (mapInsertList_mem_iff rem.sorted sel_id (.NonzeroIndicator m) p).mp hp1 with rfl | ⟨hpo, _⟩
+                · exact Or.inr List.mem_cons_self
+                · exact Or.inl hpo
+              · exact Or.inr (List.mem_cons_of_mem _ hpt)
+            · intro p hp
+              exact hrem1_sub p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
+                (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩))
+            · intro p hp
               rcases List.mem_cons.mp hp with rfl | hp'
-              · exact hrem1 (sel_id, .NonzeroIndicator m)
-                  ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl))
-              · exact htl_h p hp'
-            · rintro ⟨hrem0, hall⟩
-              refine ⟨fun p hp => ?_, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
-              rcases (mapInsertList_mem_iff rem.sorted sel_id _ p).mp hp with rfl | ⟨hp_old, _⟩
-              · exact hall (sel_id, .NonzeroIndicator m) List.mem_cons_self
-              · exact hrem0 p hp_old
+              · exact Or.inl (hrem1_sub _ ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl)))
+              · exact htl_cov p hp'
+            · rw [hiff x hx]
+              constructor
+              · rintro ⟨hrem1, htl_h⟩
+                refine ⟨fun p hp => hrem1 p ((mapInsertList_mem_iff rem.sorted sel_id _ p).mpr
+                  (Or.inr ⟨hp, hrem_disj p hp (sel_id, _) List.mem_cons_self⟩)), fun p hp => ?_⟩
+                rcases List.mem_cons.mp hp with rfl | hp'
+                · exact hrem1 (sel_id, .NonzeroIndicator m)
+                    ((mapInsertList_mem_iff rem.sorted sel_id _ _).mpr (Or.inl rfl))
+                · exact htl_h p hp'
+              · rintro ⟨hrem0, hall⟩
+                refine ⟨fun p hp => ?_, fun p hp => hall p (List.mem_cons_of_mem _ hp)⟩
+                rcases (mapInsertList_mem_iff rem.sorted sel_id _ p).mp hp with rfl | ⟨hp_old, _⟩
+                · exact hall (sel_id, .NonzeroIndicator m) List.mem_cons_self
+                · exact hrem0 p hp_old
       | some mval =>
         rw [hlu] at hok
         have hm_mem : (m, mval) ∈ fv.entries := (mapLookup_eq_some_iff fv.sorted m mval).mp hlu
