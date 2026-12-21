@@ -321,6 +321,11 @@ macro_rules! define_solver_use_visitors {
             })*
         }
 
+        pub fn used_outside(entry: &DecisionVariableUsageEntry, except: &SolverUseExcept) -> bool {
+            (entry.used_in_objective && !except.objective)
+                $(|| !entry.$usage.is_subset(&except.$except))*
+        }
+
         impl DecisionVariableUsageEntry {
             pub fn is_active(&self) -> bool {
                 self.used_in_objective $(|| !self.$usage.is_empty())*

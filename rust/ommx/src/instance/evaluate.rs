@@ -36,13 +36,15 @@ fn ensure_internal_state_value_is_finite(var_id: u64, value: f64) -> Result<()> 
 
 fn invalid_propagated_value(
     id: VariableID,
-    value: f64,
+    kind: Kind,
     error: impl std::fmt::Display,
 ) -> crate::Error {
-    crate::error!(
-        { id = ?id, value, cause = %error },
-        "special-constraint propagation produced an invalid value for decision variable {id:?}: {error}",
-    )
+    let message = format!("special-constraint propagation produced an invalid value for decision variable {id:?}: {error}");
+    // SOS1 propagation rounds even a continuous off member to exactly zero.
+    match kind {
+        Kind::Binary | Kind::Integer => crate::infeasibility::PropagationConflict(message).into(),
+        _ => crate::error!("{message}"),
+    }
 }
 
 fn normalize_dependency_partial_evaluation_error(
@@ -176,10 +178,9 @@ fn merge_state(
         if let Some(&existing) = expanded.entries.get(&var_id) {
             ensure_internal_state_value_is_finite(var_id, existing)?;
             if !values_are_consistent(existing, value, atol) {
-                return Err(crate::error!(
-                    "Conflicting variable fixings for ID={var_id}: \
-                     existing={existing}, new={value}"
-                ));
+                crate::bail!(crate::infeasibility::PropagationConflict(format!(
+                    "Conflicting variable fixings for ID={var_id}: existing={existing}, new={value}"
+                )));
             }
             // Same value: nothing to do.
         } else {
@@ -598,6 +599,26 @@ impl Instance {
         Ok(self)
     }
 
+    pub(super) fn apply_derived_fixes(mut self, fixes: &v1::State, atol: ATol) -> Result<Self> {
+        if let Err(error) = self.partial_evaluate_in_place(fixes, atol) {
+            let conflict = error.downcast::<crate::infeasibility::PropagationConflict>()?;
+            // Propagation leaves inactive regular rows intact even on failure.
+            let uncertain = self.inactive_constraints().values().any(|(row, metadata)| {
+                matches!(
+                    metadata.reason.as_str(),
+                    one_hot_promotion::PROMOTION_REASON | sos1_promotion::PROMOTION_REASON
+                ) && row.function().linear_terms().is_some_and(|mut terms| {
+                    terms.any(|(_, a)| atol.approx_is_zero(a.into_inner()))
+                })
+            });
+            if uncertain {
+                return Err(conflict.into());
+            }
+            return Err(crate::InfeasibleDetected::fixed_values(conflict.0).into());
+        }
+        Ok(self)
+    }
+
     fn partial_evaluate_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
         if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(self, state, atol)? {
             self.commit_partial_evaluate_plan(plan, atol);
@@ -687,8 +708,9 @@ impl Instance {
                     "special-constraint propagation produced an unknown decision variable (ID={id})"
                 ));
             };
+            let kind = dv.kind();
             dv.check_value_consistency(var_id, *value, atol)
-                .map_err(|error| invalid_propagated_value(var_id, *value, error))?;
+                .map_err(|error| invalid_propagated_value(var_id, kind, error))?;
             if self.decision_variable_dependency.get(&var_id).is_some() {
                 dependent_assertions.insert(var_id, *value);
             } else {
@@ -698,7 +720,7 @@ impl Instance {
                     .unwrap_or_else(|| canonicalize_state_value(dv, *value, atol));
                 self.decision_variables
                     .ensure_fixed_value(var_id, value, atol)
-                    .map_err(|error| invalid_propagated_value(var_id, value, error))?;
+                    .map_err(|error| invalid_propagated_value(var_id, kind, error))?;
             }
         }
 

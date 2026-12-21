@@ -22,7 +22,7 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-const PROMOTION_REASON: &str = "promoted validated one-hot equality";
+pub(super) const PROMOTION_REASON: &str = "promoted validated one-hot equality";
 const TARGET_ID_PARAMETER: &str = "one_hot_constraint_id";
 
 /// Stable regular-constraint IDs requested for one best-effort promotion batch.

@@ -29,7 +29,10 @@
 //! plan-invariant violation, not request rejection. No path clones the instance
 //! or mutates first and rolls back later.
 
-use super::Instance;
+use super::{
+    analysis::{used_outside, SolverUseExcept},
+    DecisionVariableUsage, Instance,
+};
 use crate::{
     Bound, Bounds, Constraint, ConstraintContext, ConstraintID, Equality, Evaluate, Function,
     InactiveConstraintMetadata, Kind, Linear, LinearMonomial, Sos1Constraint, Sos1ConstraintID,
@@ -37,6 +40,8 @@ use crate::{
 };
 use num::ToPrimitive;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) const PROMOTION_REASON: &str = "promoted validated SOS1 Big-M formulation";
 
 /// Claimed selector role for one member of an SOS1 Big-M formulation.
 ///
@@ -59,6 +64,37 @@ pub enum Sos1BigMSelectorClaim {
         /// `-member - M * selector <= 0`, when required.
         lower_link: Option<ConstraintID>,
     },
+    /// Treat the selector as private if its only active uses are the cardinality
+    /// and its links, and it is neither fixed nor dependent. Otherwise use
+    /// the selector itself as a binary member and leave its links active.
+    FreshIfIsolated {
+        selector: VariableID,
+        upper_link: Option<ConstraintID>,
+        lower_link: Option<ConstraintID>,
+    },
+}
+
+pub(super) fn linked_selector(
+    claim: Sos1BigMSelectorClaim,
+) -> Option<(VariableID, [Option<ConstraintID>; 2])> {
+    use Sos1BigMSelectorClaim::*;
+    match claim {
+        Reused => None,
+        Fresh {
+            selector,
+            upper_link,
+            lower_link,
+        }
+        | FreshIfIsolated {
+            selector,
+            upper_link,
+            lower_link,
+        } => Some((selector, [upper_link, lower_link])),
+    }
+}
+
+pub(super) fn selector_id(member: VariableID, claim: Sos1BigMSelectorClaim) -> VariableID {
+    linked_selector(claim).map_or(member, |(selector, _)| selector)
 }
 
 /// Untrusted stable-ID request for a batch of SOS1 Big-M promotions.
@@ -352,12 +388,13 @@ fn canonical_sos1_big_m_cardinality(
 
 impl<'a> Sos1BigMPromotionPlan<'a> {
     fn new(instance: &'a mut Instance, request: &Sos1BigMPromotionRequest) -> Self {
+        let usage = instance.decision_variable_usage();
         let mut candidates = request
             .iter()
             .map(|(&cardinality, claims)| {
                 (
                     cardinality,
-                    instance.build_sos1_big_m_promotion_candidate(cardinality, claims),
+                    instance.build_sos1_big_m_promotion_candidate(cardinality, claims, &usage),
                 )
             })
             .collect::<BTreeMap<_, _>>();
@@ -640,7 +677,7 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
                             id,
                             InactiveConstraintMetadata {
                                 skip_feasibility_check: false,
-                                reason: "promoted validated SOS1 Big-M formulation".to_string(),
+                                reason: PROMOTION_REASON.to_string(),
                                 parameters: [(
                                     "sos1_constraint_id".to_string(),
                                     planned.sos1_constraint_id.to_string(),
@@ -1072,12 +1109,7 @@ impl Instance {
         let mut link_bounds = Bounds::new();
         let mut selectors = VariableIDSet::new();
         for (&member, &claim) in claims {
-            let Sos1BigMSelectorClaim::Fresh {
-                selector,
-                upper_link,
-                lower_link,
-            } = claim
-            else {
+            let Some((selector, [upper_link, lower_link])) = linked_selector(claim) else {
                 continue;
             };
             if claims.contains_key(&selector) {
@@ -1152,8 +1184,29 @@ impl Instance {
     fn build_sos1_big_m_promotion_candidate(
         &self,
         cardinality_constraint: ConstraintID,
-        selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        usage: &DecisionVariableUsage<'_>,
     ) -> crate::Result<Sos1BigMPromotionCandidate> {
+        let obstacle = |claim| {
+            let (selector, links) = linked_selector(claim)?;
+            self.selector_obstacle(usage, selector, cardinality_constraint, links)
+        };
+        let mut resolved = BTreeMap::new();
+        for (&member, &claim) in claims {
+            let (key, role) = match claim {
+                Sos1BigMSelectorClaim::FreshIfIsolated { selector, .. }
+                    if obstacle(claim).is_some() =>
+                {
+                    (selector, Sos1BigMSelectorClaim::Reused)
+                }
+                _ => (member, claim),
+            };
+            crate::ensure!(
+                resolved.insert(key, role).is_none(),
+                "Duplicate resolved SOS1 member {key:?}"
+            );
+        }
+        let selector_claims = &resolved;
         if selector_claims.is_empty() {
             crate::bail!("SOS1 Big-M promotion request must contain at least one member");
         }
@@ -1161,7 +1214,6 @@ impl Instance {
         let tightened_bounds = self.prepare_sos1_link_bounds(selector_claims)?;
         let members = selector_claims.keys().copied().collect::<VariableIDSet>();
         let mut fresh_selectors = BTreeMap::new();
-        let mut fresh_selector_ids = VariableIDSet::new();
         let mut relaxed_constraint_ids = BTreeSet::new();
 
         for (&member, &claim) in selector_claims {
@@ -1201,8 +1253,8 @@ impl Instance {
             }
 
             let is_binary = variable.kind() == Kind::Binary;
-            match claim {
-                Sos1BigMSelectorClaim::Reused => {
+            match linked_selector(claim) {
+                None => {
                     if !is_binary {
                         crate::bail!(
                             { ?member, kind = ?variable.kind(), ?bound },
@@ -1210,18 +1262,13 @@ impl Instance {
                         );
                     }
                 }
-                Sos1BigMSelectorClaim::Fresh {
-                    selector,
-                    upper_link,
-                    lower_link,
-                } => {
+                Some((selector, [upper_link, lower_link])) => {
                     if variable.kind() == Kind::Binary {
                         crate::bail!(
                             { ?member, ?bound },
                             "Binary SOS1 member {member:?} must be reused"
                         );
                     }
-                    fresh_selector_ids.insert(selector);
                     let selector_variable =
                         self.decision_variables().get(&selector).ok_or_else(|| {
                             crate::error!(
@@ -1279,10 +1326,9 @@ impl Instance {
                 "SOS1 cardinality constraint is also claimed as a member link"
             );
         }
-        let selector_ids = selector_claims.iter().map(|(&member, claim)| match claim {
-            Sos1BigMSelectorClaim::Reused => member,
-            Sos1BigMSelectorClaim::Fresh { selector, .. } => *selector,
-        });
+        let selector_ids = selector_claims
+            .iter()
+            .map(|(&member, &claim)| selector_id(member, claim));
         let expected_cardinality = canonical_sos1_big_m_cardinality(selector_ids)?;
         self.ensure_exact_sos1_formulation_row(
             cardinality_constraint,
@@ -1290,11 +1336,13 @@ impl Instance {
             "cardinality",
         )?;
 
-        self.ensure_variables_isolated_for_sos1_promotion(
-            &fresh_selector_ids,
-            &relaxed_constraint_ids,
-        )?;
-
+        for &claim in selector_claims.values() {
+            if let Sos1BigMSelectorClaim::Fresh { selector, .. } = claim {
+                if let Some(cause) = obstacle(claim) {
+                    crate::bail!({ ?selector }, "Fresh SOS1 selector {selector:?} is {cause}");
+                }
+            }
+        }
         let sos1_constraint = Sos1Constraint::new(members)?;
 
         Ok(Sos1BigMPromotionCandidate {
@@ -1473,44 +1521,30 @@ impl Instance {
         Ok(())
     }
 
-    /// Prove that fresh selectors occur in active solver input only in the
-    /// regular formulation rows claimed by the request.
-    ///
-    /// The active-formulation traversal and its family-typed `Except` visitor
-    /// are the source of truth. [`Instance::decision_variable_usage`] uses the
-    /// same visitor with an empty exception set. The output objective, inactive
-    /// rows, named functions, and dependency RHS expressions are intentionally
-    /// outside the traversal; they may retain references and observe the
-    /// canonical dependent-selector value during evaluation.
-    fn ensure_variables_isolated_for_sos1_promotion(
+    fn selector_obstacle(
         &self,
-        private_ids: &VariableIDSet,
-        excluded_regular_constraints: &BTreeSet<ConstraintID>,
-    ) -> crate::Result<()> {
-        let except = super::analysis::SolverUseExcept {
-            regular_constraints: excluded_regular_constraints.clone(),
-            ..Default::default()
-        };
-        let active = super::analysis::active_decision_variable_ids_except(self, &except);
-        for &id in private_ids {
-            if active.contains(&id) {
-                crate::bail!(
-                    { ?id },
-                    "Fresh SOS1 selector {id:?} is used by active solver input outside the claimed formulation rows"
-                );
-            }
-
-            if self.decision_variable_dependency.get(&id).is_some() {
-                crate::bail!(
-                    { ?id },
-                    "Fresh SOS1 selector {id:?} is a dependency target"
-                );
-            }
-            if self.fixed_decision_variable_values().contains_key(&id) {
-                crate::bail!({ ?id }, "Fresh SOS1 selector {id:?} is fixed");
-            }
+        usage: &DecisionVariableUsage<'_>,
+        selector: VariableID,
+        cardinality: ConstraintID,
+        [upper, lower]: [Option<ConstraintID>; 2],
+    ) -> Option<&'static str> {
+        if self.fixed_decision_variable_value(selector).is_some() {
+            return Some("fixed");
         }
-        Ok(())
+        if self.decision_variable_dependency.get(&selector).is_some() {
+            return Some("a dependency target");
+        }
+        used_outside(
+            usage.get(selector)?,
+            &SolverUseExcept {
+                regular_constraints: [Some(cardinality), upper, lower]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                ..Default::default()
+            },
+        )
+        .then_some("used by active solver input outside the claimed formulation rows")
     }
 }
 
@@ -2263,6 +2297,7 @@ mod tests {
                 .build_sos1_big_m_promotion_candidate(
                     cardinality_row_id(),
                     &request[&cardinality_row_id()],
+                    &instance.decision_variable_usage(),
                 )
                 .unwrap()
         };
