@@ -8,6 +8,12 @@ use thiserror::Error;
 
 use crate::{Bound, ConstraintID};
 
+// A trial assignment can fail on a feasible model. Only the caller knows
+// whether the supplied values were forced.
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct PropagationConflict(pub String);
+
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///
 /// Downcast to this type to handle infeasibility regardless of its reason.
@@ -57,6 +63,10 @@ use crate::{Bound, ConstraintID};
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum InfeasibleDetected {
+    /// The specified or implied fixed values cannot simultaneously satisfy the model.
+    #[non_exhaustive]
+    #[error("{reason}")]
+    FixedValues { reason: String },
     /// A constraint's function bound establishes that its inequality is infeasible.
     #[non_exhaustive]
     #[error(
@@ -66,6 +76,13 @@ pub enum InfeasibleDetected {
 }
 
 impl InfeasibleDetected {
+    /// Report a contradiction under the supplied or implied fixings.
+    pub fn fixed_values(reason: impl Into<String>) -> Self {
+        Self::FixedValues {
+            reason: reason.into(),
+        }
+    }
+
     /// Report an inequality detected to be infeasible from its function bound.
     ///
     /// The producer owns the bound calculation and numerical policy establishing

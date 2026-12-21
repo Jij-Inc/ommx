@@ -34,15 +34,10 @@ fn ensure_internal_state_value_is_finite(var_id: u64, value: f64) -> Result<()> 
     Ok(())
 }
 
-fn invalid_propagated_value(
-    id: VariableID,
-    value: f64,
-    error: impl std::fmt::Display,
-) -> crate::Error {
-    crate::error!(
-        { id = ?id, value, cause = %error },
-        "special-constraint propagation produced an invalid value for decision variable {id:?}: {error}",
-    )
+fn invalid_propagated_value(id: VariableID, error: impl std::fmt::Display) -> crate::Error {
+    crate::infeasibility::PropagationConflict(format!(
+        "special-constraint propagation produced an invalid value for decision variable {id:?}: {error}"
+    )).into()
 }
 
 fn normalize_dependency_partial_evaluation_error(
@@ -176,10 +171,9 @@ fn merge_state(
         if let Some(&existing) = expanded.entries.get(&var_id) {
             ensure_internal_state_value_is_finite(var_id, existing)?;
             if !values_are_consistent(existing, value, atol) {
-                return Err(crate::error!(
-                    "Conflicting variable fixings for ID={var_id}: \
-                     existing={existing}, new={value}"
-                ));
+                crate::bail!(crate::infeasibility::PropagationConflict(format!(
+                    "Conflicting variable fixings for ID={var_id}: existing={existing}, new={value}"
+                )));
             }
             // Same value: nothing to do.
         } else {
@@ -688,7 +682,7 @@ impl Instance {
                 ));
             };
             dv.check_value_consistency(var_id, *value, atol)
-                .map_err(|error| invalid_propagated_value(var_id, *value, error))?;
+                .map_err(|error| invalid_propagated_value(var_id, error))?;
             if self.decision_variable_dependency.get(&var_id).is_some() {
                 dependent_assertions.insert(var_id, *value);
             } else {
@@ -698,7 +692,7 @@ impl Instance {
                     .unwrap_or_else(|| canonicalize_state_value(dv, *value, atol));
                 self.decision_variables
                     .ensure_fixed_value(var_id, value, atol)
-                    .map_err(|error| invalid_propagated_value(var_id, value, error))?;
+                    .map_err(|error| invalid_propagated_value(var_id, error))?;
             }
         }
 

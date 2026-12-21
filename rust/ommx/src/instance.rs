@@ -32,6 +32,8 @@ pub use penalty::{FixedPenaltyWeightIDMismatch, InvalidPenaltyWeight};
 mod preparation;
 mod qubo;
 mod reduce_binary_power;
+mod reification;
+pub use reification::ReifiedPromotion;
 mod serialize;
 mod setter;
 mod slack;
