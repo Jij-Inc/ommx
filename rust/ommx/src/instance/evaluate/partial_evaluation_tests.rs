@@ -1,0 +1,238 @@
+use crate::{
+    linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
+    DecisionVariable, Evaluate, Instance, OneHotConstraint, Sense, Sos1Constraint,
+};
+use proptest::prelude::*;
+use std::collections::BTreeMap;
+
+fn polynomial_instance() -> Instance {
+    Instance::builder()
+        .sense(Sense::Minimize)
+        .objective((quadratic!(0, 1) + quadratic!(2)).unwrap().into())
+        .decision_variables(
+            (0..3)
+                .map(|i| (i.into(), DecisionVariable::continuous()))
+                .collect(),
+        )
+        .active_constraints(BTreeMap::from([
+            (
+                0.into(),
+                Constraint::equal_to_zero((linear!(0) + linear!(2)).unwrap().into()),
+            ),
+            (
+                1.into(),
+                Constraint::less_than_or_equal_to_zero(
+                    (quadratic!(1, 2) + quadratic!(0)).unwrap().into(),
+                ),
+            ),
+        ]))
+        .build()
+        .unwrap()
+}
+
+// Small multiples of 1/4 keep every product and sum exact in either evaluation order.
+fn exact_state_split() -> impl Strategy<Value = (State, (State, State))> {
+    prop::array::uniform3(-16_i32..=16).prop_flat_map(|values| {
+        let state = State::from_iter((0..).zip(values.map(|x| f64::from(x) / 4.0)));
+        let split = arbitrary_split_state(&state);
+        (Just(state), split)
+    })
+}
+
+proptest! {
+    #[test]
+    fn partial_evaluation_preserves_exact_polynomial_values(
+        (state, (u, v)) in exact_state_split(),
+    ) {
+        let instance = polynomial_instance();
+        let atol = ATol::new(1e-6).unwrap();
+        let direct = instance.evaluate(&state, atol).unwrap();
+        let partial = instance.clone().into_partial_evaluated(&u, atol).unwrap();
+        let split = partial.evaluate(&v, atol).unwrap();
+
+        prop_assert_eq!(split.state(), direct.state());
+        prop_assert_eq!(split.objective(), direct.objective());
+        for &id in instance.active_constraints().keys() {
+            prop_assert_eq!(
+                split.get_constraint_value(id).unwrap(),
+                direct.get_constraint_value(id).unwrap(),
+            );
+        }
+        prop_assert_eq!(split.feasible(), direct.feasible());
+        prop_assert_eq!(split.feasible_relaxed(), direct.feasible_relaxed());
+    }
+}
+
+#[derive(Debug)]
+struct Sos1Case {
+    instance: Instance,
+    atol: ATol,
+    state: State,
+    split: (State, State),
+    expected_fixed: State,
+    expected_feasible: bool,
+}
+
+// Derive both inputs from the same complete assignment, including propagated
+// coordinates in v so an inconsistent fixing cannot go unnoticed.
+fn split_at(state: &State, first_remaining_id: u64) -> (State, State) {
+    let mut v = state.clone();
+    let u =
+        State::from_iter((0..first_remaining_id).map(|id| (id, v.entries.remove(&id).unwrap())));
+    (u, v)
+}
+
+fn sos1_without_additional_fixings() -> impl Strategy<Value = Sos1Case> {
+    (1e-12_f64..1.0).prop_flat_map(|tol| {
+        let small = prop_oneof![
+            Just(0.0),
+            Just(tol),
+            Just(-tol),
+            Just(tol.next_down()),
+            Just(-tol.next_down()),
+            -tol..tol,
+        ];
+        let candidate = prop_oneof![
+            3 => small.clone(),
+            1 => Just(tol.next_up()),
+            1 => Just(-tol.next_up()),
+            1 => -10.0..10.0,
+        ];
+        (
+            prop::collection::vec(small, 1..=6),
+            prop::collection::vec(candidate, 0..=8),
+        )
+            .prop_map(move |(fixed, remaining)| {
+                let split = fixed.len() as u64;
+                let state = State::from_iter((0..).zip(fixed.into_iter().chain(remaining)));
+                let size = state.entries.len() as u64;
+                let instance = Instance::builder()
+                    .sense(Sense::Minimize)
+                    .objective(crate::Function::Zero)
+                    .decision_variables(
+                        (0..size)
+                            .map(|i| (i.into(), DecisionVariable::continuous()))
+                            .collect(),
+                    )
+                    .active_constraints(BTreeMap::new())
+                    .active_sos1_constraints(BTreeMap::from([(
+                        0.into(),
+                        Sos1Constraint::new((0..size).map(Into::into).collect()).unwrap(),
+                    )]))
+                    .build()
+                    .unwrap();
+                let split = split_at(&state, split);
+                let expected_feasible =
+                    state.entries.values().filter(|x| x.abs() > tol).count() <= 1;
+                Sos1Case {
+                    instance,
+                    atol: ATol::new(tol).unwrap(),
+                    state,
+                    expected_fixed: split.0.clone(),
+                    split,
+                    expected_feasible,
+                }
+            })
+    })
+}
+
+fn sos1_with_additional_fixings() -> impl Strategy<Value = Sos1Case> {
+    // SOS1(x0, x1) forces x1 = 0. In the cascade, OneHot(x1, x2)
+    // then forces x2 = 1 and SOS1(x2, x3) forces x3 = 0.
+    // The independent x4 controls whether the regular inequality holds.
+    (1e-12_f64..0.5, any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+        |(tol, negative, cascade, feasible)| {
+            let trigger = if negative {
+                -tol.next_up()
+            } else {
+                tol.next_up()
+            };
+            let mut state = State::from_iter([
+                (0, trigger),
+                (1, 0.0),
+                (4, if feasible { -1.0 } else { 1.0 }),
+            ]);
+            let mut variables = BTreeMap::from([
+                (0.into(), DecisionVariable::continuous()),
+                (1.into(), DecisionVariable::binary()),
+                (4.into(), DecisionVariable::continuous()),
+            ]);
+            let mut sos1 = BTreeMap::from([(
+                0.into(),
+                Sos1Constraint::new([0.into(), 1.into()].into()).unwrap(),
+            )]);
+            let mut one_hot = BTreeMap::new();
+            let last = if cascade {
+                variables.insert(2.into(), DecisionVariable::binary());
+                variables.insert(3.into(), DecisionVariable::continuous());
+                one_hot.insert(
+                    1.into(),
+                    OneHotConstraint::new([1.into(), 2.into()].into()).unwrap(),
+                );
+                sos1.insert(
+                    2.into(),
+                    Sos1Constraint::new([2.into(), 3.into()].into()).unwrap(),
+                );
+                state.entries.extend([(2, 1.0), (3, 0.0)]);
+                3
+            } else {
+                1
+            };
+            let instance = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(linear!(0).into())
+                .decision_variables(variables)
+                .active_constraints(BTreeMap::from([(
+                    3.into(),
+                    Constraint::less_than_or_equal_to_zero(
+                        (linear!(last) + linear!(4)).unwrap().into(),
+                    ),
+                )]))
+                .active_sos1_constraints(sos1)
+                .active_one_hot_constraints(one_hot)
+                .build()
+                .unwrap();
+            let split = split_at(&state, 1);
+            let mut expected_fixed = state.clone();
+            expected_fixed.entries.remove(&4);
+            Sos1Case {
+                instance,
+                atol: ATol::new(tol).unwrap(),
+                state,
+                split,
+                expected_fixed,
+                expected_feasible: feasible,
+            }
+        },
+    )
+}
+
+proptest! {
+    #[test]
+    fn partial_evaluation_preserves_feasibility_for_sos1_consistent_splits(
+        case in prop_oneof![sos1_without_additional_fixings(), sos1_with_additional_fixings()],
+    ) {
+        let Sos1Case { instance, atol, state, split: (u, v), expected_fixed, expected_feasible } = case;
+        let direct = instance.evaluate(&state, atol).unwrap();
+        let partial = instance.clone().into_partial_evaluated(&u, atol).unwrap();
+        let split = partial.evaluate(&v, atol).unwrap();
+
+        prop_assert_eq!(split.state(), direct.state());
+        prop_assert_eq!(split.objective(), direct.objective());
+        prop_assert_eq!(split.feasible(), direct.feasible());
+        prop_assert_eq!(split.feasible_relaxed(), direct.feasible_relaxed());
+
+        // Guard against both paths agreeing on an incorrect result, or a
+        // missing propagation being masked by the values supplied in v.
+        prop_assert_eq!(direct.state(), state);
+        prop_assert_eq!(direct.feasible(), expected_feasible);
+        prop_assert_eq!(direct.feasible_relaxed(), expected_feasible);
+        prop_assert_eq!(partial.fixed_decision_variable_values().len(), expected_fixed.entries.len());
+        for (id, value) in expected_fixed.entries {
+            prop_assert_eq!(partial.fixed_decision_variable_value(id.into()), Some(value));
+        }
+        let mut borrowed = instance;
+        borrowed.partial_evaluate(&u, atol).unwrap();
+        prop_assert_eq!(borrowed, partial);
+    }
+}

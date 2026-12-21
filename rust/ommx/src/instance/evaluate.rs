@@ -1,4 +1,6 @@
 mod collections;
+#[cfg(test)]
+mod partial_evaluation_tests;
 
 use super::*;
 use crate::Result;
