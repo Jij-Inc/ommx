@@ -71,11 +71,10 @@ impl Propagate for Sos1Constraint<Created> {
                 crate::v1::State::default(),
             ))
         } else {
-            // Multiple unfixed variables remain — modify and stay active
-            // Keep approximate zeros: their contributions still belong to this
-            // constraint's violation. Only exact zeros can be eliminated.
-            self.variables
-                .retain(|id| state.entries.get(&id.into_inner()) != Some(&0.0));
+            // SOS1 feasibility counts members with |value| > atol. Removing the
+            // fixed members here preserves that count, even for a singleton
+            // remainder, though the second-largest magnitude can change.
+            self.variables = unfixed;
             Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
@@ -150,6 +149,7 @@ mod tests {
     use super::*;
     use crate::{Evaluate, Propagate, PropagateOutcome};
     use crate::{EvaluatedConstraintBehavior, SampledConstraintBehavior};
+    use proptest::prelude::*;
     use std::collections::HashMap;
 
     #[test]
@@ -186,7 +186,10 @@ mod tests {
             .clone()
             .propagate(&crate::v1::State::from(HashMap::from([(1, *atol)])), atol)
             .unwrap();
-        assert!(matches!(boundary_outcome, PropagateOutcome::Active(_)));
+        let PropagateOutcome::Active(remaining) = boundary_outcome else {
+            panic!("Expected the unfixed member to remain active");
+        };
+        assert_eq!(remaining.variables, BTreeSet::from([VariableID::from(2)]));
 
         assert!(!constraint
             .evaluate(&outside_state, atol)
@@ -314,6 +317,70 @@ mod tests {
     }
 
     // === Propagate tests ===
+
+    fn member_fixings() -> impl Strategy<Value = (ATol, Vec<Option<f64>>)> {
+        (1e-12_f64..1.0).prop_flat_map(|tol| {
+            let magnitude = prop_oneof![
+                Just(0.0),
+                Just(tol.next_down()),
+                Just(tol),
+                Just(tol.next_up()),
+                0.0..10.0,
+            ];
+            let signed = (magnitude, any::<bool>()).prop_map(|(x, neg)| if neg { -x } else { x });
+            (
+                Just(ATol::new(tol).unwrap()),
+                prop::collection::vec(prop::option::of(signed), 1..=12),
+            )
+        })
+    }
+
+    // Write N(x) = #{i : |x_i| > atol}. For fixed members u and remaining
+    // members v, SOS1 feasibility is exactly N(u) + N(v) <= 1.
+    // If N(u) = 0, the same SOS1 condition remains on v (vacuous if empty).
+    // If N(u) = 1, every |v_i| must be <= atol. Propagation fixes each v_i
+    // to exact zero, which is stronger than the tolerance-based condition.
+    // If N(u) >= 2, no completion can satisfy the row.
+    proptest! {
+        #[test]
+        fn sos1_propagation_follows_the_number_of_nonzero_fixings(
+            (atol, members) in member_fixings(),
+        ) {
+            let ids: Vec<_> = (0..members.len() as u64).collect();
+            let row = make_sos1(0, &ids);
+            let mut fixed = crate::v1::State::default();
+            let mut unfixed = BTreeSet::new();
+            for (id, value) in ids.into_iter().zip(members) {
+                if let Some(value) = value {
+                    fixed.entries.insert(id, value);
+                } else {
+                    unfixed.insert(VariableID::from(id));
+                }
+            }
+
+            let nonzero = fixed.entries.values().filter(|x| x.abs() > *atol).count();
+            let result = row.clone().propagate(&fixed, atol);
+            if nonzero > 1 {
+                prop_assert!(result.is_err());
+                return Ok(());
+            }
+            let (outcome, additional) = result.unwrap();
+            if nonzero == 0 && !unfixed.is_empty() {
+                let PropagateOutcome::Active(reduced) = outcome else {
+                    return Err(TestCaseError::fail("expected a reduced active SOS1"));
+                };
+                prop_assert_eq!(reduced.variables, unfixed);
+                prop_assert!(additional.entries.is_empty());
+            } else {
+                let PropagateOutcome::Consumed(original) = outcome else {
+                    return Err(TestCaseError::fail("expected a fully determined SOS1"));
+                };
+                prop_assert_eq!(original, row);
+                let zeros = crate::v1::State::from_iter(unfixed.iter().map(|id| (id.into_inner(), 0.0)));
+                prop_assert_eq!(additional, zeros);
+            }
+        }
+    }
 
     #[test]
     fn test_propagate_nonzero_fixes_rest() {

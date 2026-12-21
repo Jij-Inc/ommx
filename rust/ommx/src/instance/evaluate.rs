@@ -1,4 +1,6 @@
 mod collections;
+#[cfg(test)]
+mod partial_evaluation_tests;
 
 use super::*;
 use crate::Result;
@@ -710,10 +712,8 @@ impl Instance {
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
 
-        // Structural propagation can retain an approximately zero member to
-        // preserve feasibility under the sum of member errors. An active row cannot
-        // reference a fixed variable, and its current structural form has no
-        // constant-member representation. Reject instead of dropping that term.
+        // After propagation and substitution, no active expression or
+        // structural constraint may still reference a fixed variable.
         for id in self.active_decision_variable_ids() {
             if self.decision_variables.fixed_value(id).is_some() {
                 crate::bail!(
@@ -928,6 +928,11 @@ impl Evaluate for Instance {
     /// dependent assertions are checked before their derived targets are
     /// canonicalized. Values outside partial evaluation's existing kind/bound
     /// acceptance contract remain rejected.
+    ///
+    /// When an SOS1 constraint stays active, fixed members with absolute
+    /// value at most `atol` are removed. This preserves SOS1 feasibility at
+    /// that tolerance, but the violation can decrease. Evaluate the original
+    /// instance for the original violation or to check a tighter tolerance.
     ///
     /// ```
     /// use ommx::{

@@ -527,7 +527,7 @@ def test_sos1_feasibility_uses_maximum_member_error_across_evaluation_paths(
 
 
 @pytest.mark.parametrize("atol", [1e-4, 1e-8])
-def test_partial_evaluation_cannot_discard_small_sos1_member_contributions(atol):
+def test_partial_evaluation_removes_small_sos1_members_at_same_tolerance(atol):
     xs = [DecisionVariable.continuous(i) for i in range(3)]
     instance = Instance.from_components(
         decision_variables=xs,
@@ -539,8 +539,13 @@ def test_partial_evaluation_cannot_discard_small_sos1_member_contributions(atol)
     fixed = {1: 0.75 * atol, 2: 0.75 * atol}
     original = instance.evaluate({0: 1, **fixed}, atol=atol)
     assert original.feasible
-    with pytest.raises(RuntimeError, match="without changing constraint feasibility"):
-        instance.partial_evaluate(fixed, atol=atol)
+    assert original.total_violation() == 0.75 * atol
+    partial = instance.partial_evaluate(fixed, atol=atol)
+    assert partial.required_ids() == {0}
+    result = partial.evaluate({0: 1}, atol=atol)
+    assert result.feasible
+    assert result.state.entries == {0: 1, **fixed}
+    assert result.total_violation() == 0
     assert (
         instance.evaluate({0: 1, **fixed}, atol=atol).total_violation()
         == original.total_violation()
@@ -554,6 +559,26 @@ def test_partial_evaluation_cannot_discard_small_sos1_member_contributions(atol)
         result = problem.evaluate({0: 1, 1: 0.75 * atol}, atol=atol)
         assert result.total_violation() == original.total_violation()
         assert result.feasible
+
+
+@pytest.mark.parametrize("z", [0.0, 5e-7, 1e-6, 2e-6])
+def test_partial_evaluation_preserves_continuous_sos1_fixed_value(z):
+    x, w = [DecisionVariable.continuous(i, lower=0, upper=10) for i in range(2)]
+    instance = Instance.from_components(
+        decision_variables=[x, w],
+        objective=x,
+        active_constraints={},
+        active_sos1_constraints={0: Sos1Constraint(variables=[x, w])},
+        sense=Sense.Minimize,
+    )
+    atol = 1e-6
+    partial = instance.partial_evaluate({0: z}, atol=atol)
+    remaining = {1: 1.0} if z <= atol else {}
+    assert partial.required_ids() == set(remaining)
+    result = partial.evaluate(remaining, atol=atol)
+    assert result.state.entries == {0: z, 1: 1.0 if z <= atol else 0.0}
+    assert result.objective == z
+    assert result.feasible
 
 
 def test_constraint_thresholds_do_not_apply_to_total_violation():

@@ -166,25 +166,29 @@ fn restoration_rejects_invalid_member_values_and_inconsistent_feasibility() {
         .contains("feasible must equal"));
 }
 
-#[test]
-fn wire_consumers_can_read_feasibility_and_its_tolerance_without_sdk_evaluation() {
-    use prost::Message;
-
-    let instance = crate::Instance::builder()
+fn continuous_sos1_instance(size: u64) -> crate::Instance {
+    crate::Instance::builder()
         .sense(crate::Sense::Minimize)
         .objective(crate::Function::Zero)
         .decision_variables(
-            (0..3)
+            (0..size)
                 .map(|id| (id.into(), crate::DecisionVariable::continuous()))
                 .collect(),
         )
         .active_constraints(BTreeMap::new())
         .active_sos1_constraints(BTreeMap::from([(
             0.into(),
-            Sos1Constraint::new((0..3).map(Into::into).collect()).unwrap(),
+            Sos1Constraint::new((0..size).map(Into::into).collect()).unwrap(),
         )]))
         .build()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn wire_consumers_can_read_feasibility_and_its_tolerance_without_sdk_evaluation() {
+    use prost::Message;
+
+    let instance = continuous_sos1_instance(3);
     let state = State::from_iter([(0, 1.0), (1, 0.00006), (2, 0.00006)]);
     let samples = crate::Sampled::from((7.into(), state.clone()));
 
@@ -222,43 +226,50 @@ fn wire_consumers_can_read_feasibility_and_its_tolerance_without_sdk_evaluation(
 }
 
 #[test]
-fn partial_evaluation_preserves_instance_invariants_and_failure_is_atomic() {
+fn sos1_partial_evaluation_preserves_feasibility_at_the_same_tolerance() {
     let atol = ATol::new(0.125).unwrap();
-    let mut instance = crate::Instance::builder()
-        .sense(crate::Sense::Minimize)
-        .objective(crate::Function::Zero)
-        .decision_variables(
-            (0..3)
-                .map(|id| (id.into(), crate::DecisionVariable::continuous()))
-                .collect(),
-        )
-        .active_constraints(BTreeMap::new())
-        .active_sos1_constraints(BTreeMap::from([(
-            0.into(),
-            Sos1Constraint::new((0..3).map(Into::into).collect()).unwrap(),
-        )]))
-        .build()
-        .unwrap();
+    let mut instance = continuous_sos1_instance(3);
     let original = instance.clone();
-    let fixed = State::from_iter([(1, 0.09375), (2, 0.09375)]);
-    // Fixed near-zero members still contribute to the metric. They cannot be
-    // discarded even though this completion is feasible at the current tolerance.
-    assert!(original
-        .evaluate(
-            &State::from_iter([(0, 1.0), (1, 0.09375), (2, 0.09375)]),
-            atol
-        )
-        .unwrap()
-        .feasible());
-    let error = instance.partial_evaluate(&fixed, atol).unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("without changing constraint feasibility"));
+    let conflict = State::from_iter([(1, 1.0), (2, -1.0)]);
+    assert!(instance.partial_evaluate(&conflict, atol).is_err());
     assert_eq!(instance, original);
     assert!(original
         .clone()
-        .into_partial_evaluated(&fixed, atol)
+        .into_partial_evaluated(&conflict, atol)
         .is_err());
+
+    for (fixed, remaining) in [
+        (
+            State::from_iter([(2, -*atol)]),
+            State::from_iter([(0, 1.0), (1, *atol)]),
+        ),
+        (
+            State::from_iter([(2, -*atol)]),
+            State::from_iter([(0, 1.0), (1, 1.0)]),
+        ),
+        (
+            State::from_iter([(1, 0.09375), (2, 0.09375)]),
+            State::from_iter([(0, 1.0)]),
+        ),
+    ] {
+        let mut partial = original.clone();
+        partial.partial_evaluate(&fixed, atol).unwrap();
+        assert_eq!(
+            partial,
+            original
+                .clone()
+                .into_partial_evaluated(&fixed, atol)
+                .unwrap()
+        );
+        let restored = crate::Instance::from_v2_bytes(&partial.to_v2_bytes()).unwrap();
+        let mut full = remaining.clone();
+        full.entries.extend(&fixed.entries);
+        let direct = original.evaluate(&full, atol).unwrap();
+        let result = restored.evaluate(&remaining, atol).unwrap();
+        assert_eq!(result.state(), full);
+        assert_eq!(result.feasible(), direct.feasible());
+        assert_eq!(result.feasible_relaxed(), direct.feasible_relaxed());
+    }
 
     let zero = State::from_iter([(2, 0.0)]);
     instance.partial_evaluate(&zero, atol).unwrap();
