@@ -203,8 +203,9 @@ def ViewConsistent {V : Type} (pvInst : OmmxCore.promotion.PromotionView V ℚ)
     ok (OmmxCore.Spec.BTreeModel.mapLookup v inst.decision_variables.entries)) ∧
   (∀ v, pvInst.fixed_value view v =
     ok (OmmxCore.Spec.BTreeModel.mapLookup v inst.fixed_values.entries)) ∧
-  (∀ v, pvInst.is_dependent view v =
-    ok (OmmxCore.Spec.BTreeModel.mapLookup v inst.dependencies.entries).isSome) ∧
+  ((∀ v, ∃ b, pvInst.is_dependent view v = ok b) ∧
+   (∀ v, (OmmxCore.Spec.BTreeModel.mapLookup v inst.dependencies.entries).isSome = true →
+     pvInst.is_dependent view v = ok true)) ∧
   (∀ cid, match OmmxCore.Spec.BTreeModel.mapLookup cid inst.constraints.entries with
     | some c => pvInst.regular_row view cid = ok (.Linear c)
     | none =>

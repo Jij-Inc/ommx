@@ -223,6 +223,8 @@ theorem plan_reify_sos1_view_sound {V : Type}
       (∀ p ∈ plan.tightened_bounds.entries,
         ∀ x : Assignment, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
       (∀ pl ∈ plan.promotions.val,
+        (∀ q ∈ pl.fresh_selectors.entries,
+          pvInst.is_dependent view q.1 = ok false ∧ pvInst.is_dependent view q.2 = ok false) ∧
         (∀ x : Assignment, FullFeasible inst x → Sos1Holds pl.sos1_constraint x) ∧
         (∀ y : Assignment,
           (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (y q.1)) →

@@ -189,11 +189,15 @@ theorem instance_view_consistent (inst : instance.Instance ℚ) :
       collections.OrderedMap.get
     simp only [variableID_raw_id, bind_ok]
     cases mapLookup v inst.fixed_values.entries <;> simp
-  · intro v
-    unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
-      instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
-      collections.OrderedMap.contains_key
-    simp only [variableID_raw_id, bind_ok]
+  · refine ⟨fun v => ⟨(mapLookup v inst.dependencies.entries).isSome, ?_⟩, fun v hv => ?_⟩
+    · unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
+        collections.OrderedMap.contains_key
+      simp only [variableID_raw_id, bind_ok]
+    · unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
+        collections.OrderedMap.contains_key
+      simp only [variableID_raw_id, bind_ok, hv]
   · intro cid
     unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
       instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
