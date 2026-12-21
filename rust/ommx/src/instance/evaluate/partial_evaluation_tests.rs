@@ -30,7 +30,12 @@ fn polynomial_instance() -> Instance {
         .unwrap()
 }
 
-// Small multiples of 1/4 keep every product and sum exact in either evaluation order.
+// Split a complete assignment s into disjoint restrictions u and v. For each
+// objective or constraint polynomial f, substituting u gives f_u(v) = f(s)
+// because each monomial factors into products over the two sets of variables.
+// Equal row values give equal feasibility decisions at the same tolerance.
+// Substitution can reorder floating-point operations, so we use small multiples
+// of 1/4 to keep all products and sums in this quadratic model exact.
 fn exact_state_split() -> impl Strategy<Value = (State, (State, State))> {
     prop::array::uniform3(-16_i32..=16).prop_flat_map(|values| {
         let state = State::from_iter((0..).zip(values.map(|x| f64::from(x) / 4.0)));
@@ -82,6 +87,10 @@ fn split_at(state: &State, first_remaining_id: u64) -> (State, State) {
     (u, v)
 }
 
+// Removing members with |u_i| <= atol preserves the count of members above
+// this threshold. The SOS1 violation is the second-largest magnitude, which
+// can decrease. For example, (atol, 1) and (1) are both feasible here, with
+// violations atol and 0. A tighter tolerance would distinguish them.
 fn sos1_without_additional_fixings() -> impl Strategy<Value = Sos1Case> {
     (1e-12_f64..1.0).prop_flat_map(|tol| {
         let small = prop_oneof![
@@ -207,6 +216,15 @@ fn sos1_with_additional_fixings() -> impl Strategy<Value = Sos1Case> {
     )
 }
 
+// Let p be the additional fixings implied by propagation from u. We generate
+// v with v_i = p_i for every propagated coordinate, including each step of
+// a cascade. Substitution of u and p then reconstructs the same assignment
+// as direct evaluation of u ∪ v. The remaining rows may still be infeasible.
+//
+// Agreement within atol alone is insufficient. For continuous SOS1(z, w),
+// take z = 1, w = atol/2 and 0 < atol < 1. Fixing z propagates w = 0.
+// Evaluation accepts the supplied w but uses the fixed zero, so the equality
+// 4w = 2*atol goes from residual 0 to absolute residual 2*atol and fails.
 proptest! {
     #[test]
     fn partial_evaluation_preserves_feasibility_for_sos1_consistent_splits(

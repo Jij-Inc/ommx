@@ -335,6 +335,12 @@ mod tests {
         })
     }
 
+    // Write N(x) = #{i : |x_i| > atol}. For fixed members u and remaining
+    // members v, SOS1 feasibility is exactly N(u) + N(v) <= 1.
+    // If N(u) = 0, the same SOS1 condition remains on v (vacuous if empty).
+    // If N(u) = 1, every |v_i| must be <= atol. Propagation fixes each v_i
+    // to exact zero, which is stronger than the tolerance-based condition.
+    // If N(u) >= 2, no completion can satisfy the row.
     proptest! {
         #[test]
         fn sos1_propagation_follows_the_number_of_nonzero_fixings(
