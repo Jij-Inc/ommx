@@ -36,8 +36,11 @@ returns the typed error directly):
   [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect
   its `Propagation` history. Each entry records the variable ID,
   its fixed value, and the constraint that supplied it. The history can
-  include fixings unrelated to the final contradiction. Successful partial
-  evaluation leaves feasibility open. The reason enum and its payloads are
+  include fixings unrelated to the final contradiction. For more than ten
+  steps, the display shows the first three and last five. Each step
+  shows at most five values on each side. The `history` remains complete. For the full text, use
+  `full_explanation` when present and `format!("{error:#}")` otherwise.
+  Successful partial evaluation leaves feasibility open. The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.
 - [`InfeasibleOrUnboundedDetected`](crate::InfeasibleOrUnboundedDetected) — a

@@ -52,9 +52,37 @@ ommx.InfeasibleAfterPropagation: Partial evaluation failed at ConstraintID(9): P
 ```
 
 Each numbered step groups the variables fixed together by one constraint.
-The exception's `propagation_history` attribute contains a tuple of
+The traceback shows up to 10 steps. For longer traces it shows the first 3
+and the last 5, keeping their original numbers. Each side of `=>` shows
+at most 5 variables. Omission counts indicate what was hidden. The final
+conflict and residual always remain visible.
+
+Call {meth}`~ommx.InfeasibleAfterPropagation.explain` for the complete
+explanation. Here the traceback summarizes six simultaneous fixings,
+while `explain()` shows all six.
+
+```pycon
+>>> xs = [ommx.DecisionVariable.binary(i) for i in range(7)]
+>>> wide = ommx.Instance.from_components(
+...     decision_variables=xs,
+...     objective=0,
+...     sense=ommx.Sense.Minimize,
+...     active_sos1_constraints={7: ommx.Sos1Constraint(variables=xs)},
+...     active_constraints={9: xs[6] == 1},
+... )
+>>> try:
+...     wide.partial_evaluate({0: 1}, atol=1e-6)
+... except ommx.InfeasibleAfterPropagation as error:
+...     print(str(error).splitlines()[1])
+...     print(error.explain().splitlines()[1])
+  1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0, x2 = 0, x3 = 0, x4 = 0, x5 = 0, ... (+1 more)
+  1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0, x2 = 0, x3 = 0, x4 = 0, x5 = 0, x6 = 0
+
+```
+
+The exception's `propagation_history` attribute always contains the full tuple of
 `(variable_id, value, source_constraint_id)` triples, one per fixing.
-For this example it is `((1, 0.0, Sos1ConstraintID(7)), (2, 1.0, OneHotConstraintID(8)))`.
+For the two-step example above it is `((1, 0.0, Sos1ConstraintID(7)), (2, 1.0, OneHotConstraintID(8)))`.
 It omits supplied values and can include fixings unrelated to the final
 contradiction. Simultaneous fixings appear in variable ID order.
 

@@ -199,6 +199,15 @@ create_core_exception!(
         deprecated: None,
     },
 );
+pyo3_stub_gen::inventory::submit! {
+    pyo3_stub_gen::derive::gen_methods_from_python! { r#"
+class InfeasibleAfterPropagation:
+    def explain(self) -> str:
+        """Return every propagation step, all member values and the final conflict."""
+        ...
+"# }
+}
+
 create_core_exception!(
     InfeasibleOrUnboundedDetected,
     PyRuntimeError,
@@ -521,16 +530,29 @@ fn infeasible_detected_to_pyerr(_: &ommx::InfeasibleDetected, message: String) -
 
 fn infeasibility_derivation_to_pyerr(
     error: &ommx::InfeasibilityDerivation,
-    message: String,
+    mut message: String,
 ) -> PyErr {
     use crate::constraint_id::AnyConstraintID;
     use ommx::PropagationReason;
 
-    let ommx::InfeasibilityDerivation::Propagation { history, .. } = error else {
+    let ommx::InfeasibilityDerivation::Propagation {
+        history,
+        full_explanation,
+        ..
+    } = error
+    else {
         return InfeasibleDetected::new_err(message);
     };
+    if full_explanation.is_some() {
+        message.push_str(
+            "\nCall exception.explain() for all steps or inspect exception.propagation_history for all fixings.",
+        );
+    }
     let pyerr = InfeasibleAfterPropagation::new_err(message);
     with_diagnostic_attributes(pyerr, |value| {
+        if let Some(full) = full_explanation {
+            value.setattr("_full_explanation", full)?;
+        }
         let mut entries = Vec::with_capacity(history.len());
         for fixing in history {
             let source = match fixing.reason {
@@ -677,10 +699,14 @@ pub fn register_exceptions(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyRe
         py.get_type::<ExactIntegerSlackError>(),
     )?;
     module.add("InfeasibleDetected", py.get_type::<InfeasibleDetected>())?;
-    module.add(
-        "InfeasibleAfterPropagation",
-        py.get_type::<InfeasibleAfterPropagation>(),
+    // On the Python 3.11 stable ABI we cannot extend a native exception
+    // with #[pyclass]. Install a regular Python method on the exception type.
+    let propagation = py.get_type::<InfeasibleAfterPropagation>();
+    propagation.setattr(
+        "explain",
+        py.import("ommx._infeasibility")?.getattr("explain")?,
     )?;
+    module.add("InfeasibleAfterPropagation", propagation)?;
     module.add(
         "InfeasibleOrUnboundedDetected",
         py.get_type::<InfeasibleOrUnboundedDetected>(),

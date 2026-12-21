@@ -324,7 +324,7 @@ proptest! {
                     if fixed.entries.contains_key(&1) {
                         prop_assert!(derivation.is_none());
                     } else {
-                        let Some(InfeasibilityDerivation::Propagation { history }) = derivation else {
+                        let Some(InfeasibilityDerivation::Propagation { history, .. }) = derivation else {
                             return Err(TestCaseError::fail("missing SOS1 propagation"));
                         };
                         prop_assert_eq!(history.len(), 1);
@@ -374,11 +374,72 @@ fn binary_chain(equality: bool) -> Instance {
         .unwrap()
 }
 
+#[test]
+fn abbreviated_trace_preserves_the_full_conflict_on_both_paths() {
+    let source = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(crate::Function::Zero)
+        .decision_variables(
+            (0..=11)
+                .map(|i| (i.into(), DecisionVariable::binary()))
+                .collect(),
+        )
+        .active_constraints(BTreeMap::from([(
+            77.into(),
+            Constraint::equal_to_zero(linear!(0).into()),
+        )]))
+        .active_one_hot_constraints(
+            (0..11)
+                .map(|i| {
+                    (
+                        i.into(),
+                        OneHotConstraint::new([i.into(), (i + 1).into()].into()).unwrap(),
+                    )
+                })
+                .collect(),
+        )
+        .build()
+        .unwrap();
+    // Propagate backwards from x11 = 0 to x0 = 1 so the omitted steps
+    // cannot be reconstructed by simply sorting the history by variable ID.
+    let fixed = State::from_iter([(11, 0.0)]);
+    let mut borrowed = source.clone();
+    let atol = ATol::default();
+    for error in [
+        borrowed.partial_evaluate(&fixed, atol).unwrap_err(),
+        source
+            .clone()
+            .into_partial_evaluated(&fixed, atol)
+            .unwrap_err(),
+    ] {
+        let InfeasibilityDerivation::Propagation {
+            history,
+            full_explanation,
+        } = error.downcast_ref::<InfeasibilityDerivation>().unwrap();
+        assert!(error.is::<InfeasibleDetected>());
+        let summary = format!("{error:#}");
+        let full = full_explanation.as_ref().unwrap();
+        assert!(summary.contains("... 3 steps omitted ..."));
+        assert!(!full.contains("omitted"));
+        assert_eq!(history.len(), 11);
+        for (i, fixing) in history.iter().enumerate() {
+            let id = 10 - i;
+            assert_eq!(fixing.variable_id, (id as u64).into());
+            let step = format!("  {}. OneHotConstraintID({id})", i + 1);
+            assert!(full.contains(&step));
+            assert_eq!(summary.contains(&step), !(3..6).contains(&i));
+        }
+        assert_eq!(summary.lines().last(), full.lines().last());
+        assert!(full.contains("Conflict in ConstraintID(77)"));
+    }
+    assert_eq!(borrowed, source);
+}
+
 // Replay only the reported fixings, starting from the caller's state. The
 // reason for each new bit must already hold at that point in the derivation.
 fn replay_binary_chain(u: &State, error: &crate::Error) -> State {
     let mut state = u.clone();
-    let Some(InfeasibilityDerivation::Propagation { history }) = error.downcast_ref() else {
+    let Some(InfeasibilityDerivation::Propagation { history, .. }) = error.downcast_ref() else {
         return state;
     };
     assert!(!history.is_empty());

@@ -1,6 +1,7 @@
 mod collections;
 #[cfg(test)]
 mod partial_evaluation_tests;
+mod propagation_trace;
 
 use super::*;
 use crate::Result;
@@ -197,7 +198,7 @@ impl Propagation<'_> {
     }
 
     #[cold]
-    fn derivation(&self) -> Option<crate::InfeasibilityDerivation> {
+    fn history(&self) -> Option<Vec<PropagatedFixing>> {
         if self.journal.is_empty() {
             return None;
         }
@@ -215,63 +216,7 @@ impl Propagation<'_> {
         for group in history.chunk_by_mut(|a, b| a.reason == b.reason) {
             group.sort_unstable_by_key(|fixing| fixing.variable_id);
         }
-        Some(crate::InfeasibilityDerivation::Propagation { history })
-    }
-
-    #[cold]
-    fn explain(&self, history: &[PropagatedFixing]) -> String {
-        use std::fmt::Write;
-        let mut text = format!(
-            "{} additional fixing{}",
-            history.len(),
-            if history.len() == 1 { "" } else { "s" }
-        );
-        // A consumed row can fix several members at once. Print its premises
-        // once and never use one of its outputs as a premise for another.
-        for (index, group) in history.chunk_by(|a, b| a.reason == b.reason).enumerate() {
-            let (row, members) = match group[0].reason {
-                PropagationReason::Sos1(id) => (
-                    format!("{id:?}"),
-                    self.source
-                        .and_then(|s| s.sos1_constraint_collection.active().get(&id))
-                        .map(|row| &row.variables),
-                ),
-                PropagationReason::OneHot(id) => (
-                    format!("{id:?}"),
-                    self.source
-                        .and_then(|s| s.one_hot_constraint_collection.active().get(&id))
-                        .map(|row| &row.variables),
-                ),
-                PropagationReason::Indicator(id) => (format!("{id:?}"), None),
-            };
-            write!(text, "\n  {}. {row}  ", index + 1).unwrap();
-            if let Some(members) = members {
-                let mut outputs = group.iter().peekable();
-                let mut separator = "";
-                for id in members {
-                    if outputs
-                        .next_if(|fixing| fixing.variable_id == *id)
-                        .is_some()
-                    {
-                        continue;
-                    }
-                    if let Some(value) = self.expanded.entries.get(&id.into_inner()) {
-                        write!(text, "{separator}x{id} = {value}").unwrap();
-                        separator = ", ";
-                    }
-                }
-                if !separator.is_empty() {
-                    text.push_str("  =>  ");
-                }
-            }
-            for (i, fixing) in group.iter().enumerate() {
-                if i > 0 {
-                    text.push_str(", ");
-                }
-                write!(text, "x{} = {}", fixing.variable_id, fixing.value).unwrap();
-            }
-        }
-        text
+        Some(history)
     }
 
     #[cold]
@@ -321,17 +266,20 @@ fn infeasibility_context(
         Some(row) => format!("{id:?}  {row}"),
         None => format!("{id:?}"),
     };
-    if let Some((propagation, derivation)) =
-        propagation.and_then(|p| p.derivation().map(|derivation| (p, derivation)))
-    {
-        let crate::InfeasibilityDerivation::Propagation { history } = &derivation;
-        let steps = propagation.explain(history);
-        return error
-            .context(format!("{steps}\n  Conflict in {conflict}"))
-            .context(derivation)
-            .context(format!("Partial evaluation failed at {id:?}"));
-    }
-    error.context(format!("Partial evaluation failed at {conflict}"))
+    let Some((propagation, history)) = propagation.and_then(|p| p.history().map(|h| (p, h))) else {
+        return error.context(format!("Partial evaluation failed at {conflict}"));
+    };
+    let heading = format!("Partial evaluation failed at {id:?}");
+    let (steps, full_steps) = propagation.trace(&history);
+    let full_explanation = full_steps
+        .map(|full| format!("{heading}: Propagation: {full}\n  Conflict in {conflict}: {error:#}"));
+    error
+        .context(format!("{steps}\n  Conflict in {conflict}"))
+        .context(crate::InfeasibilityDerivation::Propagation {
+            history,
+            full_explanation,
+        })
+        .context(heading)
 }
 
 fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
@@ -3406,7 +3354,7 @@ mod tests {
             error.downcast_ref::<crate::InfeasibleDetected>(),
             Some(crate::InfeasibleDetected::Sos1MultipleNonzero { .. })
         ));
-        let crate::InfeasibilityDerivation::Propagation { history } = error
+        let crate::InfeasibilityDerivation::Propagation { history, .. } = error
             .downcast_ref::<crate::InfeasibilityDerivation>()
             .unwrap();
         assert!(error.to_string().contains("Sos1ConstraintID(1)"));

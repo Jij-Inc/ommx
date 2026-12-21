@@ -346,9 +346,99 @@ def test_propagation_history_preserves_the_order_of_a_cascade() -> None:
         if expected:
             assert isinstance(error.value, ommx.InfeasibleAfterPropagation)
             assert error.value.propagation_history == expected
+            assert error.value.explain() == str(error.value)
         else:
             assert type(error.value) is ommx.InfeasibleDetected
         assert instance.to_v2_bytes() == before
+
+
+@pytest.mark.parametrize("steps", [10, 11, 24])
+def test_propagation_traceback_keeps_the_start_and_end_of_a_chain(steps: int) -> None:
+    xs = [ommx.DecisionVariable.binary(i) for i in range(steps + 1)]
+    # Each pair is OneHot, so x0 = 1 forces the bits to alternate.
+    instance = ommx.Instance.from_components(
+        decision_variables=xs,
+        objective=0,
+        active_constraints={77: xs[-1] == steps % 2},
+        active_one_hot_constraints={
+            i: ommx.OneHotConstraint(variables=xs[i : i + 2]) for i in range(steps)
+        },
+        sense=ommx.Sense.Minimize,
+    )
+    with pytest.raises(ommx.InfeasibleAfterPropagation) as caught:
+        instance.partial_evaluate({0: 1}, atol=1e-6)
+
+    exc = caught.value
+    summary = "".join(traceback.format_exception_only(type(exc), exc))
+    full = exc.explain()
+    lines = [
+        f"  {i + 1}. OneHotConstraintID({i})  x{i} = {1 - i % 2}  =>  x{i + 1} = {i % 2}"
+        for i in range(steps)
+    ]
+    assert full.splitlines()[1:-1] == lines
+    assert exc.propagation_history == tuple(
+        (i + 1, float(i % 2), ommx.OneHotConstraintID(i)) for i in range(steps)
+    )
+    conflict = full.splitlines()[-1]
+    assert "Conflict in ConstraintID(77)" in conflict
+    assert "constant residual" in conflict and "atol=0.000001" in conflict
+    if steps == 10:
+        assert summary.splitlines()[1:-1] == lines
+        assert str(exc) == full
+    else:
+        assert f"{steps} steps, {steps} additional fixings" in summary
+        assert summary.splitlines()[1:-2] == [
+            *lines[:3],
+            f"  ... {steps - 8} steps omitted ...",
+            *lines[-5:],
+        ]
+        assert "explain()" in summary and "propagation_history" in summary
+        assert "omitted" not in full
+    assert conflict in summary
+
+
+@pytest.mark.parametrize("width", [5, 6, 100])
+@pytest.mark.parametrize("one_hot", [False, True])
+def test_propagation_traceback_groups_and_limits_simultaneous_fixings(
+    width: int, one_hot: bool
+) -> None:
+    xs = [ommx.DecisionVariable.binary(i) for i in range(2 * width)]
+    instance = ommx.Instance.from_components(
+        decision_variables=xs,
+        objective=0,
+        active_constraints={9: xs[-1] == 1},
+        active_one_hot_constraints={7: ommx.OneHotConstraint(variables=xs)}
+        if one_hot
+        else {},
+        active_sos1_constraints={}
+        if one_hot
+        else {7: ommx.Sos1Constraint(variables=xs)},
+        sense=ommx.Sense.Minimize,
+    )
+    # The last supplied variable is the decisive one. The other half of
+    # the row is fixed to zero simultaneously, including the conflicting bit.
+    fixed = {i: int(i == width - 1) for i in range(width)}
+    with pytest.raises(ommx.InfeasibleAfterPropagation) as caught:
+        instance.partial_evaluate(fixed)
+    exc = caught.value
+    summary = str(exc)
+    full = exc.explain()
+    source = ommx.OneHotConstraintID(7) if one_hot else ommx.Sos1ConstraintID(7)
+    assert exc.propagation_history == tuple(
+        (i, 0.0, source) for i in range(width, 2 * width)
+    )
+    inputs = ", ".join(f"x{i} = {value}" for i, value in fixed.items())
+    outputs = ", ".join(f"x{i} = 0" for i in range(width, 2 * width))
+    assert f"{inputs}  =>  {outputs}" in full
+    assert f"x{width - 1} = 1" in summary
+    assert full.splitlines()[-1] in summary
+    if width == 5:
+        assert summary == full
+    else:
+        assert f"1 step, {width} additional fixings" in summary
+        assert summary.count(f"... (+{width - 5} more)") == 2
+        assert summary.splitlines()[1].count(" = ") == 10
+        assert "explain()" in summary and "..." not in full
 
 
 def test_propagation_history_before_one_hot_failure() -> None:

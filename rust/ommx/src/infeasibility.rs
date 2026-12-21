@@ -44,6 +44,9 @@ pub enum InfeasibilityDerivation {
         /// Simultaneous fixings are ordered by variable ID. This is an execution
         /// history and may include fixings unrelated to the contradiction.
         history: Vec<PropagatedFixing>,
+        /// The full diagnostic when the displayed propagation trace omits
+        /// steps or variables. Otherwise the error message is already complete.
+        full_explanation: Option<String>,
     },
 }
 
