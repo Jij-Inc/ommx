@@ -165,7 +165,9 @@ theorem reify_promote_one_hot_observable_sound
         ∀ v ∈ members.entries, ∃ val, (v, val) ∈ inst_after.fixed_values.entries) :=
   OmmxCore.Proofs.reify_promote_one_hot_observable_sound hwf request hok
 
-/-- Theorem (b) for One-Hot: `OMMXProof`-style bidirectional `CoreTransform`. -/
+/-- Theorem (b) for One-Hot: `OMMXProof`-style bidirectional `CoreTransform`
+(repackaging Theorem (a), `reify_promote_one_hot_observable_sound`, into
+`CoreTransform`'s `encode`/`decode` interface). -/
 theorem reify_promote_one_hot_transform_sound
     {inst inst_after : OmmxCore.instance.Instance ℚ}
     (hwf : WellFormed inst)
@@ -272,7 +274,8 @@ theorem reify_promote_sos1_observable_sound
   OmmxCore.Proofs.reify_promote_sos1_observable_sound hwf request hok
 
 /-- Theorem (b) for SOS1: `OMMXProof`-style bidirectional `CoreTransform`
-(without assuming `0 ∈ [l_i, u_i]`). -/
+(repackaging Theorem (a), `reify_promote_sos1_observable_sound`, into
+`CoreTransform`'s `encode`/`decode` interface, without assuming `0 ∈ [l_i, u_i]`). -/
 theorem reify_promote_sos1_transform_sound
     {inst inst_after : OmmxCore.instance.Instance ℚ}
     (hwf : WellFormed inst)

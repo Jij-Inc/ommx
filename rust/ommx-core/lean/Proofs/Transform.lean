@@ -119,8 +119,16 @@ theorem coreTransform_to_ommxProof_transform
       ommxTgt.ObjectiveValue (packTgt y) = ObjectiveValue target y)
     (hsrc_rt : ∀ s, ommxSrc.Feasible s → packSrc (unpackSrc s) = s)
     (htgt_rt : ∀ t, ommxTgt.Feasible t → packTgt (unpackTgt t) = t)
-    (hsrc_unpack_pack : ∀ x, FullFeasible source x → unpackSrc (packSrc x) = x)
-    (htgt_unpack_pack : ∀ y, FullFeasible target y → unpackTgt (packTgt y) = y) :
+    (hsrc_unpack_pack : ∀ x, FullFeasible source x →
+      ∀ p ∈ source.decision_variables.entries, unpackSrc (packSrc x) p.1 = x p.1)
+    (htgt_unpack_pack : ∀ y, FullFeasible target y →
+      ∀ p ∈ target.decision_variables.entries, unpackTgt (packTgt y) p.1 = y p.1)
+    (henc_congr : ∀ x₁ x₂, FullFeasible source x₁ →
+      (∀ p ∈ source.decision_variables.entries, x₂ p.1 = x₁ p.1) →
+      Option.map packTgt (tr.encode x₂) = Option.map packTgt (tr.encode x₁))
+    (hdec_congr : ∀ y₁ y₂, FullFeasible target y₁ →
+      (∀ p ∈ target.decision_variables.entries, y₂ p.1 = y₁ p.1) →
+      Option.map packSrc (tr.decode y₂) = Option.map packSrc (tr.decode y₁)) :
     let ommxTr : OMMXProof.Instance.Transform ommxSrc :=
       { targetDimension := m
         target := ommxTgt
@@ -172,7 +180,7 @@ theorem coreTransform_to_ommxProof_transform
       (fun t => Option.map packSrc (tr.decode (unpackTgt t))) = some s
     rw [hy_mem]
     change Option.map packSrc (tr.decode (unpackTgt (packTgt y))) = some s
-    rw [htgt_unpack_pack y hfy, hbind]
+    rw [hdec_congr y (unpackTgt (packTgt y)) hfy (htgt_unpack_pack y hfy), hbind]
     simp only [Option.map_some, hsrc_rt s hfs]
   · intro hrt hred t hft
     have hfy := htgt_feas_to t hft
@@ -186,7 +194,7 @@ theorem coreTransform_to_ommxProof_transform
       (fun s => Option.map packTgt (tr.encode (unpackSrc s))) = some t
     rw [hx_mem]
     change Option.map packTgt (tr.encode (unpackSrc (packSrc x))) = some t
-    rw [hsrc_unpack_pack x hfx, hbind]
+    rw [henc_congr x (unpackSrc (packSrc x)) hfx (hsrc_unpack_pack x hfx), hbind]
     simp only [Option.map_some, htgt_rt t hft]
 
 end OmmxCore.Proofs
