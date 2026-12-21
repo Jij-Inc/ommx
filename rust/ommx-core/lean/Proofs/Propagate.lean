@@ -4,16 +4,15 @@ import Proofs.OneHotReification
 import Proofs.Sos1Plan
 
 /-!
-# Production Planner + Host-Contract Theorems and Propagate Specs
+# Special-Constraint Propagation, Determined Queries, and Host-View Planner Wrappers
 
-Proves the public specifications for the exact functions `ommx` executes in
-production:
+Proves the public specifications for:
 - `OneHotConstraint::propagate` (`one_hot_propagate_sound`)
 - `Sos1Constraint::propagate` (`sos1_propagate_sound`)
-- `plan_reify_and_promote_one_hot` + `is_one_hot_determined` + `HostOneHotExecSpec`
-  (`production_reify_one_hot_sound`)
-- `plan_reify_and_promote_sos1_big_m` + `is_sos1_determined` + `HostSos1ExecSpec`
-  (`production_reify_sos1_sound`)
+- `is_one_hot_determined` (`is_one_hot_determined_sound`)
+- `is_sos1_determined` (`is_sos1_determined_sound`)
+- Host-feasibility relaxation wrappers for `plan_reify_and_promote_one_hot` and
+  `plan_reify_and_promote_sos1_big_m`
 -/
 
 namespace OmmxCore.Proofs
@@ -46,7 +45,7 @@ private theorem is_one_hot_determined_loop_view_true {V : Type}
       · exact ⟨val, ho1⟩
       · exact hrest v htl
 
-theorem is_one_hot_determined_view_true {V : Type}
+theorem is_one_hot_determined_sound {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V)
     (members : collections.OrderedSet id.VariableID)
     (htrue : promotion.is_one_hot_determined ratScalar pvInst view members = ok true) :
@@ -93,7 +92,7 @@ private theorem is_sos1_determined_loop_view_true {V : Type}
           exact ⟨v2, ho2⟩
         · exact hrest q htl
 
-theorem is_sos1_determined_view_true {V : Type}
+theorem is_sos1_determined_sound {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V)
     (claims : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
     (htrue : sos1_promotion.is_sos1_determined ratScalar pvInst view claims = ok true) :
@@ -154,7 +153,7 @@ theorem sos1_propagate_sound (sos : sos1.Sos1Constraint)
     rcases pair with ⟨outcome, additional⟩
     cases outcome <;> exact h
 
-theorem production_reify_one_hot_sound {V : Type}
+theorem plan_reify_one_hot_view_host_sound {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V)
     (inst : instance.Instance ℚ)
     (HostFeasible : Assignment → Prop)
@@ -171,49 +170,26 @@ theorem production_reify_one_hot_sound {V : Type}
     | .Ok plan =>
       (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
         ∀ x : Assignment, ¬ HostFeasible x) ∧
-      (∀ p ∈ plan.derived_fixes.entries, ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
-      (∀ (view' : V) (members : collections.OrderedSet id.VariableID),
-        promotion.is_one_hot_determined ratScalar pvInst view' members = ok true →
-        ∀ v ∈ members.entries, ∃ val, pvInst.fixed_value view' v = ok (some val)) ∧
-      (∀ (HostObjective HostObjective' : Assignment → ℚ)
-         (HostFeasible' : Assignment → Prop)
-         (HostPopulate : Assignment → Assignment)
-         (hostOuterInfeasible : Prop),
-        HostOneHotExecSpec inst HostFeasible HostObjective plan
-          HostFeasible' HostObjective' HostPopulate hostOuterInfeasible →
-        (hostOuterInfeasible → ∀ x : Assignment, ¬ HostFeasible x) ∧
-        (∀ x : Assignment, HostFeasible' x ↔ HostFeasible x) ∧
-        (∀ x : Assignment, HostFeasible x → HostObjective' x = HostObjective x) ∧
-        (∀ raw : Assignment, HostFeasible' (HostPopulate raw) →
-          HostFeasible (HostPopulate raw) ∧
-          HostObjective (HostPopulate raw) = HostObjective' (HostPopulate raw)) ∧
-        (∀ x : Assignment, HostFeasible x →
-          HostFeasible' (HostPopulate x) ∧ HostPopulate x = x)) := by
+      (∀ p ∈ plan.derived_fixes.entries,
+        ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
+      (∀ pl ∈ plan.promotions.val,
+        ∃ c, (pl.source_constraint_id, c) ∈ inst.constraints.entries ∧
+          (∀ x : Assignment, HostFeasible x → OneHotHolds pl.one_hot_constraint x) ∧
+          (∀ x : Assignment,
+            (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (x q.1)) →
+            OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x)) := by
   have hvs := plan_reify_one_hot_view_sound pvInst view inst hvc hwf request hplan
   cases res with
-  | Err err =>
-    intro x hx
-    exact hvs x (hrelax x hx)
+  | Err _ => exact fun x hx => hvs x (hrelax x hx)
   | Ok plan =>
     rcases hvs with ⟨hinf, hfix, hprom⟩
-    have hfix_host : ∀ p ∈ plan.derived_fixes.entries, ∀ x, HostFeasible x → x p.1 = p.2 :=
-      fun p hp x hx => hfix p hp x (hrelax x hx)
-    have hprom_host : ∀ pl ∈ plan.promotions.val,
-        ∃ c, (pl.source_constraint_id, c) ∈ inst.constraints.entries ∧
-          (∀ x, HostFeasible x → OneHotHolds pl.one_hot_constraint x) ∧
-          (∀ x, (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (x q.1)) →
-            OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x) := by
-      intro pl hpl
-      rcases hprom pl hpl with ⟨c, hc, hfwd, hbwd⟩
-      exact ⟨c, hc, fun x hx => hfwd x (hrelax x hx), hbwd⟩
     refine ⟨fun p hp cid heq x hx => hinf p hp cid heq x (hrelax x hx),
-      hfix_host,
-      fun view' members hdet => is_one_hot_determined_view_true pvInst view' members hdet,
-      fun _ _ _ _ _ hspec =>
-        ⟨hspec.propagate_infeasible_honest hfix_host,
-         hspec.commit_propagate_ok hfix_host hprom_host⟩⟩
+      fun p hp x hx => hfix p hp x (hrelax x hx),
+      fun pl hpl => ?_⟩
+    rcases hprom pl hpl with ⟨c, hc, hfwd, hbwd⟩
+    exact ⟨c, hc, fun x hx => hfwd x (hrelax x hx), hbwd⟩
 
-theorem production_reify_sos1_sound {V : Type}
+theorem plan_reify_sos1_view_host_sound {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V)
     (inst : instance.Instance ℚ)
     (HostFeasible : Assignment → Prop)
@@ -230,59 +206,31 @@ theorem production_reify_sos1_sound {V : Type}
     | .Ok plan =>
       (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
         ∀ x : Assignment, ¬ HostFeasible x) ∧
-      (∀ p ∈ plan.derived_fixes.entries, ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
+      (∀ p ∈ plan.derived_fixes.entries,
+        ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
       (∀ p ∈ plan.tightened_bounds.entries,
         ∀ x : Assignment, HostFeasible x → BoundHolds p.2 (x p.1)) ∧
-      (∀ pl ∈ plan.promotions.val, ∀ q ∈ pl.fresh_selectors.entries,
-        pvInst.is_dependent view q.1 = ok false ∧ pvInst.is_dependent view q.2 = ok false) ∧
-      (∀ (view' : V) (claims : collections.OrderedMap id.VariableID
-          sos1_promotion.Sos1BigMSelectorClaim),
-        sos1_promotion.is_sos1_determined ratScalar pvInst view' claims = ok true →
-        ∀ q ∈ claims.entries,
-          (∃ val, pvInst.fixed_value view' q.1 = ok (some val)) ∧
-          (∀ s, q.2.selector_id q.1 = ok s → ∃ val, pvInst.fixed_value view' s = ok (some val))) ∧
-      (∀ (HostObjective HostObjective' : Assignment → ℚ)
-         (HostFeasible' : Assignment → Prop)
-         (HostPopulate : Assignment → Assignment)
-         (hostOuterInfeasible : Prop),
-        HostSos1ExecSpec inst HostFeasible HostObjective plan
-          HostFeasible' HostObjective' HostPopulate hostOuterInfeasible →
-        (hostOuterInfeasible → ∀ x : Assignment, ¬ HostFeasible x) ∧
-        (∀ y : Assignment, HostFeasible' y → HostFeasible y ∧ HostObjective y = HostObjective' y) ∧
-        (∀ raw : Assignment, HostFeasible' (HostPopulate raw) →
-          HostFeasible (HostPopulate raw) ∧
-          HostObjective (HostPopulate raw) = HostObjective' (HostPopulate raw)) ∧
-        (∀ x : Assignment, HostFeasible x →
-          HostFeasible' (HostPopulate x) ∧ HostObjective' (HostPopulate x) = HostObjective x)) := by
-  have hvs := plan_reify_sos1_view_sound pvInst view inst hvc hwf request hplan
-  cases res with
-  | Err err =>
-    intro x hx
-    exact hvs x (hrelax x hx)
-  | Ok plan =>
-    rcases hvs with ⟨hinf, hfix, htb, hprom⟩
-    have hfix_host : ∀ p ∈ plan.derived_fixes.entries, ∀ x, HostFeasible x → x p.1 = p.2 :=
-      fun p hp x hx => hfix p hp x (hrelax x hx)
-    have htb_host : ∀ p ∈ plan.tightened_bounds.entries, ∀ x, HostFeasible x → BoundHolds p.2 (x p.1) :=
-      fun p hp x hx => htb p hp x (hrelax x hx)
-    have hprom_host : ∀ pl ∈ plan.promotions.val,
-        (∀ x, HostFeasible x → Sos1Holds pl.sos1_constraint x) ∧
-        (∀ y, (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (y q.1)) →
+      (∀ pl ∈ plan.promotions.val,
+        (∀ q ∈ pl.fresh_selectors.entries,
+          pvInst.is_dependent view q.1 = ok false ∧ pvInst.is_dependent view q.2 = ok false) ∧
+        (∀ x : Assignment, HostFeasible x → Sos1Holds pl.sos1_constraint x) ∧
+        (∀ y : Assignment,
+          (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (y q.1)) →
           (∀ q ∈ pl.tightened_bounds.entries, BoundHolds q.2 (y q.1)) →
           (∀ q ∈ pl.fresh_selectors.entries, y q.2 = if y q.1 = 0 then 0 else 1) →
           Sos1Holds pl.sos1_constraint y →
-          ∀ cid ∈ pl.relaxed_constraint_ids.entries, ∀ c,
-            (cid, c) ∈ inst.constraints.entries → ConstraintHolds c y) := by
-      intro pl hpl
-      rcases hprom pl hpl with ⟨_, hfwd, hbwd⟩
-      exact ⟨fun x hx => hfwd x (hrelax x hx), hbwd⟩
+          ∀ cid ∈ pl.relaxed_constraint_ids.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
+            ConstraintHolds c y)) := by
+  have hvs := plan_reify_sos1_view_sound pvInst view inst hvc hwf request hplan
+  cases res with
+  | Err _ => exact fun x hx => hvs x (hrelax x hx)
+  | Ok plan =>
+    rcases hvs with ⟨hinf, hfix, htb, hprom⟩
     refine ⟨fun p hp cid heq x hx => hinf p hp cid heq x (hrelax x hx),
-      hfix_host,
-      htb_host,
-      fun pl hpl => (hprom pl hpl).1,
-      fun view' claims hdet => is_sos1_determined_view_true pvInst view' claims hdet,
-      fun _ _ _ _ _ hspec =>
-        ⟨hspec.propagate_infeasible_honest hfix_host,
-         hspec.commit_propagate_ok hfix_host htb_host hprom_host⟩⟩
+      fun p hp x hx => hfix p hp x (hrelax x hx),
+      fun p hp x hx => htb p hp x (hrelax x hx),
+      fun pl hpl => ?_⟩
+    rcases hprom pl hpl with ⟨hnd, hfwd, hbwd⟩
+    exact ⟨hnd, fun x hx => hfwd x (hrelax x hx), hbwd⟩
 
 end OmmxCore.Proofs

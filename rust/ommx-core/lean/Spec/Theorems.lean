@@ -7,7 +7,7 @@ import Proofs.OneHotReification
 import Proofs.Sos1Plan
 import Proofs.Sos1Reification
 import Proofs.Transform
-import Proofs.Production
+import Proofs.Propagate
 import Proofs.WellFormed
 
 /-!
@@ -112,10 +112,13 @@ theorem convert_indicator_sound
 
 /-! ## Extracted One-Hot reification and promotion -/
 
-/-- View-generic One-Hot planner soundness for any `ViewConsistent` `PromotionView`. -/
+/-- View-generic One-Hot planner soundness for any `ViewConsistent` `PromotionView`
+and any host feasible predicate `HostFeasible` refined by `inst` (`hrelax`). -/
 theorem plan_reify_one_hot_view_sound {V : Type}
     (pvInst : OmmxCore.promotion.PromotionView V ℚ) (view : V)
     (inst : OmmxCore.instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
     (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
     (request : collections.OrderedMap OmmxCore.id.ConstraintID
       (collections.OrderedSet OmmxCore.id.VariableID))
@@ -124,19 +127,20 @@ theorem plan_reify_one_hot_view_sound {V : Type}
     (hplan : OmmxCore.promotion.plan_reify_and_promote_one_hot
       ratScalar pvInst view request exactTol = ok res) :
     match res with
-    | .Err _ => ∀ x : Assignment, ¬ FullFeasible inst x
+    | .Err _ => ∀ x : Assignment, ¬ HostFeasible x
     | .Ok plan =>
       (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
-        ∀ x : Assignment, ¬ FullFeasible inst x) ∧
+        ∀ x : Assignment, ¬ HostFeasible x) ∧
       (∀ p ∈ plan.derived_fixes.entries,
-        ∀ x : Assignment, FullFeasible inst x → x p.1 = p.2) ∧
+        ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
       (∀ pl ∈ plan.promotions.val,
         ∃ c, (pl.source_constraint_id, c) ∈ inst.constraints.entries ∧
-          (∀ x : Assignment, FullFeasible inst x → OneHotHolds pl.one_hot_constraint x) ∧
+          (∀ x : Assignment, HostFeasible x → OneHotHolds pl.one_hot_constraint x) ∧
           (∀ x : Assignment,
             (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (x q.1)) →
             OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x)) :=
-  OmmxCore.Proofs.plan_reify_one_hot_view_sound pvInst view inst hvc hwf request hplan
+  OmmxCore.Proofs.plan_reify_one_hot_view_host_sound
+    pvInst view inst HostFeasible hrelax hvc hwf request hplan
 
 /-- Theorem (a) for One-Hot: observable feasibility, objective preservation,
 `populateState` identity on feasible states, and `Determined` postcondition. -/
@@ -205,10 +209,13 @@ theorem reify_promote_one_hot_infeasible_honest
 
 /-! ## Extracted SOS1 Big-M reification and promotion -/
 
-/-- View-generic SOS1 Big-M planner soundness for any `ViewConsistent` `PromotionView`. -/
+/-- View-generic SOS1 Big-M planner soundness for any `ViewConsistent` `PromotionView`
+and any host feasible predicate `HostFeasible` refined by `inst` (`hrelax`). -/
 theorem plan_reify_sos1_view_sound {V : Type}
     (pvInst : OmmxCore.promotion.PromotionView V ℚ) (view : V)
     (inst : OmmxCore.instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
     (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
     (request : collections.OrderedMap OmmxCore.id.ConstraintID
       (collections.OrderedMap OmmxCore.id.VariableID
@@ -218,18 +225,18 @@ theorem plan_reify_sos1_view_sound {V : Type}
     (hplan : OmmxCore.sos1_promotion.plan_reify_and_promote_sos1_big_m
       ratScalar pvInst view request exactTol = ok res) :
     match res with
-    | .Err _ => ∀ x : Assignment, ¬ FullFeasible inst x
+    | .Err _ => ∀ x : Assignment, ¬ HostFeasible x
     | .Ok plan =>
       (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
-        ∀ x : Assignment, ¬ FullFeasible inst x) ∧
+        ∀ x : Assignment, ¬ HostFeasible x) ∧
       (∀ p ∈ plan.derived_fixes.entries,
-        ∀ x : Assignment, FullFeasible inst x → x p.1 = p.2) ∧
+        ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
       (∀ p ∈ plan.tightened_bounds.entries,
-        ∀ x : Assignment, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
+        ∀ x : Assignment, HostFeasible x → BoundHolds p.2 (x p.1)) ∧
       (∀ pl ∈ plan.promotions.val,
         (∀ q ∈ pl.fresh_selectors.entries,
           pvInst.is_dependent view q.1 = ok false ∧ pvInst.is_dependent view q.2 = ok false) ∧
-        (∀ x : Assignment, FullFeasible inst x → Sos1Holds pl.sos1_constraint x) ∧
+        (∀ x : Assignment, HostFeasible x → Sos1Holds pl.sos1_constraint x) ∧
         (∀ y : Assignment,
           (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (y q.1)) →
           (∀ q ∈ pl.tightened_bounds.entries, BoundHolds q.2 (y q.1)) →
@@ -237,7 +244,8 @@ theorem plan_reify_sos1_view_sound {V : Type}
           Sos1Holds pl.sos1_constraint y →
           ∀ cid ∈ pl.relaxed_constraint_ids.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
             ConstraintHolds c y)) :=
-  OmmxCore.Proofs.plan_reify_sos1_view_sound pvInst view inst hvc hwf request hplan
+  OmmxCore.Proofs.plan_reify_sos1_view_host_sound
+    pvInst view inst HostFeasible hrelax hvc hwf request hplan
 
 /-- Theorem (a) for SOS1: observable feasibility, objective preservation,
 agreement outside newly-dependent fresh selectors, and `Determined`
@@ -313,7 +321,7 @@ theorem reify_promote_sos1_infeasible_honest
       (∀ raw : Assignment, ¬ ActiveFeasible inst raw)) :=
   OmmxCore.Proofs.reify_promote_sos1_infeasible_honest hwf request
 
-/-! ## Production propagation and planner-plus-host-contract theorems -/
+/-! ## Extracted special-constraint propagation and determined queries -/
 
 /-- Extracted `OneHotConstraint::propagate` at exact zero tolerance: conflict
 errors certify unsatisfiability under `state`, while `Ok` outcomes derive only
@@ -365,98 +373,26 @@ theorem sos1_propagate_sound (sos : OmmxCore.sos1.Sos1Constraint)
         | .Consumed _ => Sos1Holds sos x) :=
   OmmxCore.Proofs.sos1_propagate_sound sos state hok
 
-/-- Production One-Hot composition theorem: combines extracted
-`plan_reify_and_promote_one_hot` and `is_one_hot_determined` over any
-`ViewConsistent` host view (whose `HostFeasible` refines `inst`) with the
-abstract `HostOneHotExecSpec` contract. Planner-level `.Err` and per-request
-`.Infeasible` certify `∀ x, ¬ HostFeasible x` unconditionally. -/
-theorem production_reify_one_hot_sound {V : Type}
+/-- Extracted `is_one_hot_determined` returns `true` only when every member
+variable is reported fixed by the view. -/
+theorem is_one_hot_determined_sound {V : Type}
     (pvInst : OmmxCore.promotion.PromotionView V ℚ) (view : V)
-    (inst : OmmxCore.instance.Instance ℚ)
-    (HostFeasible : Assignment → Prop)
-    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
-    (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
-    (request : collections.OrderedMap OmmxCore.id.ConstraintID
-      (collections.OrderedSet OmmxCore.id.VariableID))
-    {res : core.result.Result (OmmxCore.promotion.OneHotReificationPlan ℚ)
-      (OmmxCore.promotion.BatchInfeasibility ℚ)}
-    (hplan : OmmxCore.promotion.plan_reify_and_promote_one_hot
-      ratScalar pvInst view request exactTol = ok res) :
-    match res with
-    | .Err _ => ∀ x : Assignment, ¬ HostFeasible x
-    | .Ok plan =>
-      (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
-        ∀ x : Assignment, ¬ HostFeasible x) ∧
-      (∀ p ∈ plan.derived_fixes.entries, ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
-      (∀ (view' : V) (members : collections.OrderedSet OmmxCore.id.VariableID),
-        OmmxCore.promotion.is_one_hot_determined ratScalar pvInst view' members = ok true →
-        ∀ v ∈ members.entries, ∃ val, pvInst.fixed_value view' v = ok (some val)) ∧
-      (∀ (HostObjective HostObjective' : Assignment → ℚ)
-         (HostFeasible' : Assignment → Prop)
-         (HostPopulate : Assignment → Assignment)
-         (hostOuterInfeasible : Prop),
-        HostOneHotExecSpec inst HostFeasible HostObjective plan
-          HostFeasible' HostObjective' HostPopulate hostOuterInfeasible →
-        (hostOuterInfeasible → ∀ x : Assignment, ¬ HostFeasible x) ∧
-        (∀ x : Assignment, HostFeasible' x ↔ HostFeasible x) ∧
-        (∀ x : Assignment, HostFeasible x → HostObjective' x = HostObjective x) ∧
-        (∀ raw : Assignment, HostFeasible' (HostPopulate raw) →
-          HostFeasible (HostPopulate raw) ∧
-          HostObjective (HostPopulate raw) = HostObjective' (HostPopulate raw)) ∧
-        (∀ x : Assignment, HostFeasible x →
-          HostFeasible' (HostPopulate x) ∧ HostPopulate x = x)) :=
-  OmmxCore.Proofs.production_reify_one_hot_sound
-    pvInst view inst HostFeasible hrelax hvc hwf request hplan
+    (members : collections.OrderedSet OmmxCore.id.VariableID)
+    (htrue : OmmxCore.promotion.is_one_hot_determined ratScalar pvInst view members = ok true) :
+    ∀ v ∈ members.entries, ∃ val, pvInst.fixed_value view v = ok (some val) :=
+  OmmxCore.Proofs.is_one_hot_determined_sound pvInst view members htrue
 
-/-- Production SOS1 Big-M composition theorem: combines extracted
-`plan_reify_and_promote_sos1_big_m` and `is_sos1_determined` over any
-`ViewConsistent` host view (whose `HostFeasible` refines `inst`) with the
-abstract `HostSos1ExecSpec` contract. Planner-level `.Err` and per-request
-`.Infeasible` certify `∀ x, ¬ HostFeasible x` unconditionally. -/
-theorem production_reify_sos1_sound {V : Type}
+/-- Extracted `is_sos1_determined` returns `true` only when every member
+variable and its claimed selector are reported fixed by the view. -/
+theorem is_sos1_determined_sound {V : Type}
     (pvInst : OmmxCore.promotion.PromotionView V ℚ) (view : V)
-    (inst : OmmxCore.instance.Instance ℚ)
-    (HostFeasible : Assignment → Prop)
-    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
-    (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
-    (request : collections.OrderedMap OmmxCore.id.ConstraintID
-      (collections.OrderedMap OmmxCore.id.VariableID
-        OmmxCore.sos1_promotion.Sos1BigMSelectorClaim))
-    {res : core.result.Result (OmmxCore.sos1_promotion.Sos1ReificationPlan ℚ)
-      (OmmxCore.promotion.BatchInfeasibility ℚ)}
-    (hplan : OmmxCore.sos1_promotion.plan_reify_and_promote_sos1_big_m
-      ratScalar pvInst view request exactTol = ok res) :
-    match res with
-    | .Err _ => ∀ x : Assignment, ¬ HostFeasible x
-    | .Ok plan =>
-      (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
-        ∀ x : Assignment, ¬ HostFeasible x) ∧
-      (∀ p ∈ plan.derived_fixes.entries, ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
-      (∀ p ∈ plan.tightened_bounds.entries,
-        ∀ x : Assignment, HostFeasible x → BoundHolds p.2 (x p.1)) ∧
-      (∀ pl ∈ plan.promotions.val, ∀ q ∈ pl.fresh_selectors.entries,
-        pvInst.is_dependent view q.1 = ok false ∧ pvInst.is_dependent view q.2 = ok false) ∧
-      (∀ (view' : V) (claims : collections.OrderedMap OmmxCore.id.VariableID
-          OmmxCore.sos1_promotion.Sos1BigMSelectorClaim),
-        OmmxCore.sos1_promotion.is_sos1_determined ratScalar pvInst view' claims = ok true →
-        ∀ q ∈ claims.entries,
-          (∃ val, pvInst.fixed_value view' q.1 = ok (some val)) ∧
-          (∀ s, q.2.selector_id q.1 = ok s → ∃ val, pvInst.fixed_value view' s = ok (some val))) ∧
-      (∀ (HostObjective HostObjective' : Assignment → ℚ)
-         (HostFeasible' : Assignment → Prop)
-         (HostPopulate : Assignment → Assignment)
-         (hostOuterInfeasible : Prop),
-        HostSos1ExecSpec inst HostFeasible HostObjective plan
-          HostFeasible' HostObjective' HostPopulate hostOuterInfeasible →
-        (hostOuterInfeasible → ∀ x : Assignment, ¬ HostFeasible x) ∧
-        (∀ y : Assignment, HostFeasible' y → HostFeasible y ∧ HostObjective y = HostObjective' y) ∧
-        (∀ raw : Assignment, HostFeasible' (HostPopulate raw) →
-          HostFeasible (HostPopulate raw) ∧
-          HostObjective (HostPopulate raw) = HostObjective' (HostPopulate raw)) ∧
-        (∀ x : Assignment, HostFeasible x →
-          HostFeasible' (HostPopulate x) ∧ HostObjective' (HostPopulate x) = HostObjective x)) :=
-  OmmxCore.Proofs.production_reify_sos1_sound
-    pvInst view inst HostFeasible hrelax hvc hwf request hplan
+    (claims : collections.OrderedMap OmmxCore.id.VariableID
+      OmmxCore.sos1_promotion.Sos1BigMSelectorClaim)
+    (htrue : OmmxCore.sos1_promotion.is_sos1_determined ratScalar pvInst view claims = ok true) :
+    ∀ q ∈ claims.entries,
+      (∃ val, pvInst.fixed_value view q.1 = ok (some val)) ∧
+      (∀ s, q.2.selector_id q.1 = ok s → ∃ val, pvInst.fixed_value view s = ok (some val)) :=
+  OmmxCore.Proofs.is_sos1_determined_sound pvInst view claims htrue
 
 /-! ## `WellFormed` preservation across sequential transformations -/
 

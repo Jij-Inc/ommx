@@ -1690,7 +1690,7 @@ theorem ex3_plan_and_view_sound :
       simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte]
     · rfl
   have hsound := Spec.plan_reify_sos1_view_sound hostViewEx3Inst ex3Inst ex3Inst
-    ex3_viewConsistent ex3_wellFormed ex2Req hex3_plan
+    (FullFeasible ex3Inst) (fun _ h => h) ex3_viewConsistent ex3_wellFormed ex2Req hex3_plan
   exact ⟨hex3_plan, fun pl hpl => ⟨(hsound.2.2.2 pl hpl).1, (hsound.2.2.2 pl hpl).2.1⟩⟩
 
 /-! ## Example 4: Concrete `OMMXProof.Instance.Transform` Bridge Instantiation (M5) -/

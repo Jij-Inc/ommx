@@ -87,8 +87,8 @@ private def expectedSpecTheorems : List Name :=
     `OmmxCore.Spec.reify_promote_sos1_infeasible_honest,
     `OmmxCore.Spec.one_hot_propagate_sound,
     `OmmxCore.Spec.sos1_propagate_sound,
-    `OmmxCore.Spec.production_reify_one_hot_sound,
-    `OmmxCore.Spec.production_reify_sos1_sound,
+    `OmmxCore.Spec.is_one_hot_determined_sound,
+    `OmmxCore.Spec.is_sos1_determined_sound,
     `OmmxCore.Spec.convert_indicator_preserves_wellFormed,
     `OmmxCore.Spec.reify_promote_one_hot_preserves_wellFormed,
     `OmmxCore.Spec.reify_promote_sos1_preserves_wellFormed ]
