@@ -1,5 +1,7 @@
 mod evaluate;
 
+pub(crate) use evaluate::IndicatorPartialEvaluateOutcome;
+
 use crate::{
     constraint::{stage, Created, CreatedData, Equality, Evaluated, Stage},
     constraint_type::{

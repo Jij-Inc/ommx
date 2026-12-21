@@ -67,6 +67,27 @@ def test_one_hot_constraint_from_components():
     assert instance.active_constraints[OneHotConstraintID(10)].variables == [1, 2, 3]
 
 
+def test_partial_evaluate_records_operation_for_cascading_deactivations():
+    x, y, z = [DecisionVariable.binary(i) for i in range(3)]
+    instance = Instance.from_components(
+        decision_variables=[x, y, z],
+        objective=x + y + z,
+        active_constraints={},
+        active_one_hot_constraints={10: OneHotConstraint(variables=[x, y])},
+        active_sos1_constraints={20: Sos1Constraint(variables=[y, z])},
+        sense=Sense.Minimize,
+    )
+
+    # x = 0 forces y = 1 through OneHot, which forces z = 0 through SOS1.
+    result = instance.partial_evaluate({0: 0})
+    for inactive in (
+        result.inactive_constraints[OneHotConstraintID(10)],
+        result.inactive_constraints[Sos1ConstraintID(20)],
+    ):
+        assert inactive.inactive_reason == "ommx.Instance.partial_evaluate"
+        assert inactive.inactive_reason_parameters == {}
+
+
 def test_one_hot_constraint_accepts_variable_ids():
     """Structural constraints accept raw IDs when no variable metadata is needed."""
     one_hot = OneHotConstraint(variables=[1, 2, 3])
