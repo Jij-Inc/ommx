@@ -15,8 +15,9 @@ formalization in [`/lean`](../../../lean/README.md) (`OMMXProof`).
 
 ### Trust Boundary
 
-- `Spec/Definitions.lean` depends **only** on `Aeneas` and `Extracted.Types`
-  (never on `Proofs` or index-packing bridges).
+- `Spec/Definitions.lean` depends **only** on `Aeneas`, `Extracted.{Types,Funs}`,
+  and `Mathlib.Algebra.Order.Ring.Rat` (never on `Proofs.*` or `OMMXProof.*`
+  index-packing bridges; enforced at elaboration time by `Proofs/Trust.lean`).
 - Target theorem statements in `Spec/` are stated solely over the Aeneas-extracted
   Rust functions and `Spec/Definitions.lean`, delegating their proofs to `Proofs/`.
 - No `native_decide` or custom axioms are permitted in `Spec/` or `Proofs/`.
