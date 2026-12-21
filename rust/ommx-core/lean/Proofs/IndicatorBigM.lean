@@ -209,9 +209,11 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
     (∀ next, inst.next_constraint_id = some next →
       ∀ p ∈ inst.constraints.entries, p.1.val < next.val) ∧
     (∀ next, inst.next_constraint_id = some next →
-      ∀ p ∈ inst.one_hot_constraints.entries, p.1.val < next.val) := by
-  rcases hwf with ⟨_, _, _, _, _, reserved, hhost⟩
-  unfold instance.Instance.from_parts at hhost
+      ∀ p ∈ inst.one_hot_constraints.entries, p.1.val < next.val) ∧
+    (∀ next, inst.next_constraint_id = some next →
+      ∀ p ∈ inst.sos1_constraints.entries, p.1.val < next.val) := by
+  rcases hwf with ⟨_, _, _, _, _, _, reserved, hhost⟩
+  unfold instance.Instance.from_full_parts at hhost
   rcases bind_eq_ok hhost with ⟨r0, _, hhost⟩
   cases r0 with
   | Err e =>
@@ -233,14 +235,14 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
     exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
   | Ok _ => ?_
   simp only [try_branch_ok, bind_ok] at hhost
-  rcases bind_eq_ok hhost with ⟨r3, hr3, hhost⟩
+  rcases bind_eq_ok hhost with ⟨r3, _, hhost⟩
   cases r3 with
   | Err e =>
     simp only [try_branch_err, bind_ok, from_residual_same] at hhost
     exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
   | Ok _ => ?_
   simp only [try_branch_ok, bind_ok] at hhost
-  rcases bind_eq_ok hhost with ⟨r4, _, hhost⟩
+  rcases bind_eq_ok hhost with ⟨r4, hr4, hhost⟩
   cases r4 with
   | Err e =>
     simp only [try_branch_err, bind_ok, from_residual_same] at hhost
@@ -249,8 +251,11 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
   simp only [try_branch_ok, bind_ok] at hhost
   rcases bind_eq_ok hhost with ⟨r5, _, hhost⟩
   cases r5 with
-  | Err e => exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
+  | Err e =>
+    simp only [try_branch_err, bind_ok, from_residual_same] at hhost
+    exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
   | Ok _ => ?_
+  simp only [try_branch_ok, bind_ok] at hhost
   rcases bind_eq_ok hhost with ⟨r6, _, hhost⟩
   cases r6 with
   | Err e =>
@@ -260,6 +265,28 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
   simp only [try_branch_ok, bind_ok] at hhost
   rcases bind_eq_ok hhost with ⟨r7, _, hhost⟩
   cases r7 with
+  | Err e => exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
+  | Ok _ => ?_
+  rcases bind_eq_ok hhost with ⟨r8, _, hhost⟩
+  cases r8 with
+  | Err e => exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
+  | Ok _ => ?_
+  rcases bind_eq_ok hhost with ⟨r9, _, hhost⟩
+  cases r9 with
+  | Err e =>
+    simp only [try_branch_err, bind_ok, from_residual_same] at hhost
+    exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
+  | Ok _ => ?_
+  simp only [try_branch_ok, bind_ok] at hhost
+  rcases bind_eq_ok hhost with ⟨r10, _, hhost⟩
+  cases r10 with
+  | Err e =>
+    simp only [try_branch_err, bind_ok, from_residual_same] at hhost
+    exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
+  | Ok _ => ?_
+  simp only [try_branch_ok, bind_ok] at hhost
+  rcases bind_eq_ok hhost with ⟨r11, _, hhost⟩
+  cases r11 with
   | Err e =>
     simp only [try_branch_err, bind_ok, from_residual_same] at hhost
     exact absurd (ok_eq_ok_iff.mp hhost) (by simp)
@@ -271,10 +298,10 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
           dv.kind = decision_variable.Kind.Binary) ∧
         (∀ t ∈ p.2.function.terms.entries,
           ∃ dv, (t.1, dv) ∈ inst.decision_variables.entries) := by
-    unfold instance.check_indicators_variables collections.OrderedMap.iter at hr3
-    rw [bind_ok] at hr3
+    unfold instance.check_indicators_variables collections.OrderedMap.iter at hr4
+    rw [bind_ok] at hr4
     exact check_indicators_variables_loop_spec inst.decision_variables
-      inst.indicator_constraints.entries hr3
+      inst.indicator_constraints.entries hr4
   rcases orderedMap_last_key_spec id.ConstraintID.Insts.Ommx_coreIdIdKey
       constraintID_from_raw inst.constraints with ⟨olast_c, hlast_c_eq, hlast_c_none, hlast_c_some⟩
   rcases bind_eq_ok hhost with ⟨o_c, ho_c, hhost⟩
@@ -300,6 +327,18 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
     | none => exact (ok_eq_ok_iff.mp hmoh).symm
     | some k => simp only [oneHotConstraintID_raw_id, bind_ok] at hmoh; exact (ok_eq_ok_iff.mp hmoh).symm
   subst max_oh
+  rcases orderedMap_last_key_spec id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1ConstraintID_from_raw inst.sos1_constraints with
+    ⟨olast_sos, hlast_sos_eq, hlast_sos_none, hlast_sos_some⟩
+  rcases bind_eq_ok hhost with ⟨o_sos, ho_sos, hhost⟩
+  have ho_sos_eq : o_sos = olast_sos := ok_eq_ok_iff.mp (ho_sos.symm.trans hlast_sos_eq)
+  subst o_sos
+  rcases bind_eq_ok hhost with ⟨max_sos, hmsos, hhost⟩
+  have hmsos_eq : max_sos = olast_sos := by
+    cases olast_sos with
+    | none => exact (ok_eq_ok_iff.mp hmsos).symm
+    | some k => simp only [sos1ConstraintID_raw_id, bind_ok] at hmsos; exact (ok_eq_ok_iff.mp hmsos).symm
+  subst max_sos
   rcases max_opt_u64_ge_left olast_c max_ind with ⟨o3, ho3_eq, ho3_geL⟩
   rw [ho3_eq, bind_ok] at hhost
   rcases max_opt_u64_ge_left o3 olast_oh with ⟨o4, ho4_eq, ho4_geL⟩
@@ -307,16 +346,22 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
   have ho4_same : o4' = o4 := ok_eq_ok_iff.mp (ho4'_eq.symm.trans ho4_eq)
   subst o4'
   rw [ho4_eq, bind_ok] at hhost
-  rcases max_opt_u64_ge_left o4 reserved with ⟨max_used, hmu_eq, hmu_geL⟩
+  rcases max_opt_u64_ge_left o4 olast_sos with ⟨o5, ho5_eq, ho5_geL⟩
+  rcases max_opt_u64_ge_right o4 olast_sos with ⟨o5', ho5'_eq, ho5_geR⟩
+  have ho5_same : o5' = o5 := ok_eq_ok_iff.mp (ho5'_eq.symm.trans ho5_eq)
+  subst o5'
+  rw [ho5_eq, bind_ok] at hhost
+  rcases max_opt_u64_ge_left o5 reserved with ⟨max_used, hmu_eq, hmu_geL⟩
   rw [hmu_eq, bind_ok] at hhost
-  refine ⟨hind_inv, ?_, ?_⟩
+  refine ⟨hind_inv, ?_, ?_, ?_⟩
   · intro next hnext p hp
     cases olast_c with
     | none => rw [hlast_c_none rfl] at hp; cases hp
     | some k =>
       rcases ho3_geL k rfl with ⟨m1, hm1, hkm1⟩
       rcases ho4_geL m1 hm1 with ⟨m2, hm2, hm1m2⟩
-      rcases hmu_geL m2 hm2 with ⟨m3, rfl, hm2m3⟩
+      rcases ho5_geL m2 hm2 with ⟨m25, hm25, hm2m25⟩
+      rcases hmu_geL m25 hm25 with ⟨m3, rfl, hm25m3⟩
       simp only [lift, bind_ok] at hhost
       have hinst_eq := ok_eq_ok_iff.mp hhost
       injection hinst_eq with hinst_eq
@@ -332,7 +377,8 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
     | none => rw [hlast_oh_none rfl] at hp; cases hp
     | some k =>
       rcases ho4_geR k rfl with ⟨m2, hm2, hkm2⟩
-      rcases hmu_geL m2 hm2 with ⟨m3, rfl, hm2m3⟩
+      rcases ho5_geL m2 hm2 with ⟨m25, hm25, hm2m25⟩
+      rcases hmu_geL m25 hm25 with ⟨m3, rfl, hm25m3⟩
       simp only [lift, bind_ok] at hhost
       have hinst_eq := ok_eq_ok_iff.mp hhost
       injection hinst_eq with hinst_eq
@@ -342,6 +388,22 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
         rw [this, hnext]
       have hval := u64_checked_add_one_some hnext_eq
       have hp_le := hlast_oh_some k rfl p hp
+      omega
+  · intro next hnext p hp
+    cases olast_sos with
+    | none => rw [hlast_sos_none rfl] at hp; cases hp
+    | some k =>
+      rcases ho5_geR k rfl with ⟨m25, hm25, hkm25⟩
+      rcases hmu_geL m25 hm25 with ⟨m3, rfl, hm25m3⟩
+      simp only [lift, bind_ok] at hhost
+      have hinst_eq := ok_eq_ok_iff.mp hhost
+      injection hinst_eq with hinst_eq
+      have hnext_eq : U64.checked_add m3 1#u64 = some next := by
+        have := congrArg instance.Instance.next_constraint_id hinst_eq
+        dsimp only at this
+        rw [this, hnext]
+      have hval := u64_checked_add_one_some hnext_eq
+      have hp_le := hlast_sos_some k rfl p hp
       omega
 
 /-! ## Pointwise Big-M Equivalence (Bridged to `OMMXProof.Instance.IndicatorBigM`) -/
@@ -983,18 +1045,22 @@ private theorem apply_indicator_plan_loop_spec
     {s : constraint.Sense} {obj : linear.Linear ℚ}
     {dvs : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ)}
     {fvs : collections.OrderedMap id.VariableID ℚ}
+    {deps' : collections.OrderedMap id.VariableID sos1.DependencyExpr}
     {cons' : collections.OrderedMap id.ConstraintID (constraint.Constraint ℚ)}
     {inds' : collections.OrderedMap id.IndicatorConstraintID (indicator.IndicatorConstraint ℚ)}
     {ohs' : collections.OrderedMap id.OneHotConstraintID one_hot.OneHotConstraint}
+    {sos1' : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint}
     {nxt' : Option Std.U64}
     (hok : instance.Instance.apply_indicator_plan_loop ratScalar self indicator_id generated
-      new_ids i = ok (res, s, obj, dvs, fvs, cons', inds', ohs', nxt')) :
+      new_ids i = ok (res, s, obj, dvs, fvs, deps', cons', inds', ohs', sos1', nxt')) :
     (∃ final_ids, res = .Ok (ic, final_ids)) ∧
       s = self.sense ∧
       obj = self.objective ∧
       dvs = self.decision_variables ∧
       fvs = self.fixed_values ∧
+      deps' = self.dependencies ∧
       ohs' = self.one_hot_constraints ∧
+      sos1' = self.sos1_constraints ∧
       (∀ x : Assignment,
         (∀ p ∈ cons'.entries, ConstraintHolds p.2 x) ↔
           (∀ p ∈ self.constraints.entries, ConstraintHolds p.2 x) ∧
@@ -1053,8 +1119,8 @@ private theorem apply_indicator_plan_loop_spec
       have hrec := apply_indicator_plan_loop_spec
         { self with constraints := om, next_constraint_id := U64.checked_add v 1#u64 }
         hnext_gt1 indicator_id ic hic_mem generated new_ids1 i1 (by omega) hadv hok
-      rcases hrec with ⟨hres, hs, hobj, hdvs, hfvs, hohs, hcons_iff, hinds_iff⟩
-      refine ⟨hres, hs, hobj, hdvs, hfvs, hohs, fun x => ?_, hinds_iff⟩
+      rcases hrec with ⟨hres, hs, hobj, hdvs, hfvs, hdeps, hohs, hsos1, hcons_iff, hinds_iff⟩
+      refine ⟨hres, hs, hobj, hdvs, hfvs, hdeps, hohs, hsos1, fun x => ?_, hinds_iff⟩
       rw [hcons_iff x, hi1_val, List.drop_eq_getElem_cons hlt]
       constructor
       · rintro ⟨h1, h2⟩
@@ -1088,14 +1154,18 @@ private theorem apply_indicator_plan_loop_spec
     have h5 := (Prod.mk.inj h4).2
     have hfvs : fvs = self.fixed_values := (Prod.mk.inj h5).1.symm
     have h6 := (Prod.mk.inj h5).2
-    have hcons_eq : cons' = self.constraints := (Prod.mk.inj h6).1.symm
+    have hdeps : deps' = self.dependencies := (Prod.mk.inj h6).1.symm
     have h7 := (Prod.mk.inj h6).2
-    have hinds_eq : inds' = ⟨(mapRemoveList indicator_id self.indicator_constraints.entries).2, _⟩ :=
-      (Prod.mk.inj h7).1.symm
+    have hcons_eq : cons' = self.constraints := (Prod.mk.inj h7).1.symm
     have h8 := (Prod.mk.inj h7).2
-    have hohs : ohs' = self.one_hot_constraints := (Prod.mk.inj h8).1.symm
+    have hinds_eq : inds' = ⟨(mapRemoveList indicator_id self.indicator_constraints.entries).2, _⟩ :=
+      (Prod.mk.inj h8).1.symm
+    have h9 := (Prod.mk.inj h8).2
+    have hohs : ohs' = self.one_hot_constraints := (Prod.mk.inj h9).1.symm
+    have h10 := (Prod.mk.inj h9).2
+    have hsos1 : sos1' = self.sos1_constraints := (Prod.mk.inj h10).1.symm
     subst hcons_eq; subst hinds_eq
-    refine ⟨⟨new_ids, h1⟩, hs, hobj, hdvs, hfvs, hohs, fun x => ?_, fun p =>
+    refine ⟨⟨new_ids, h1⟩, hs, hobj, hdvs, hfvs, hdeps, hohs, hsos1, fun x => ?_, fun p =>
       mapRemoveList_mem_iff self.indicator_constraints.sorted indicator_id p⟩
     simp [hieq]
 termination_by generated.val.length - i.val
@@ -1119,12 +1189,14 @@ private theorem apply_indicator_plan_loop_not_err
     {s : constraint.Sense} {obj : linear.Linear ℚ}
     {dvs : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ)}
     {fvs : collections.OrderedMap id.VariableID ℚ}
+    {deps' : collections.OrderedMap id.VariableID sos1.DependencyExpr}
     {cons' : collections.OrderedMap id.ConstraintID (constraint.Constraint ℚ)}
     {inds' : collections.OrderedMap id.IndicatorConstraintID (indicator.IndicatorConstraint ℚ)}
     {ohs' : collections.OrderedMap id.OneHotConstraintID one_hot.OneHotConstraint}
+    {sos1' : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint}
     {nxt' : Option Std.U64}
     (hok : instance.Instance.apply_indicator_plan_loop ratScalar self indicator_id generated
-      new_ids i = ok (.Err err, s, obj, dvs, fvs, cons', inds', ohs', nxt')) :
+      new_ids i = ok (.Err err, s, obj, dvs, fvs, deps', cons', inds', ohs', sos1', nxt')) :
     False := by
   unfold instance.Instance.apply_indicator_plan_loop at hok
   unfold instance.advance_next_id_loop at hadv
@@ -1267,7 +1339,7 @@ theorem convert_indicator_error_atomic
       simp only [try_branch_ok, bind_ok] at h
       unfold instance.Instance.apply_indicator_plan at h
       rcases bind_eq_ok h with ⟨loop_res, hloop, h⟩
-      rcases loop_res with ⟨r_out, s, obj, dvs, fvs, cons', inds', ohs', nxt'⟩
+      rcases loop_res with ⟨r_out, s, obj, dvs, fvs, deps', cons', inds', ohs', sos1', nxt'⟩
       simp only [uncurry_apply_pair] at h
       have hpairs := ok_eq_ok_iff.mp h
       have hr_eq : r_out = .Err err := (Prod.mk.inj hpairs).1
@@ -1347,19 +1419,20 @@ theorem convert_indicator_sound
       simp only [try_branch_ok, bind_ok] at hconv
       unfold instance.Instance.apply_indicator_plan at hconv
       rcases bind_eq_ok hconv with ⟨loop_res, hloop, hconv⟩
-      rcases loop_res with ⟨r_out, s, obj, dvs, fvs, cons', inds', ohs', nxt'⟩
+      rcases loop_res with ⟨r_out, s, obj, dvs, fvs, deps', cons', inds', ohs', sos1', nxt'⟩
       simp only [uncurry_apply_pair] at hconv
       have hpairs := ok_eq_ok_iff.mp hconv
       have hinst_after : inst_after =
           { sense := s, objective := obj, decision_variables := dvs,
-            fixed_values := fvs, constraints := cons', indicator_constraints := inds',
-            one_hot_constraints := ohs', next_constraint_id := nxt' } := (Prod.mk.inj hpairs).2.symm
+            fixed_values := fvs, dependencies := deps', constraints := cons',
+            indicator_constraints := inds', one_hot_constraints := ohs',
+            sos1_constraints := sos1', next_constraint_id := nxt' } := (Prod.mk.inj hpairs).2.symm
       subst hinst_after
       rcases plan_indicator_conversion_spec hwf hrplan with ⟨ic, hic_mem, hplan_iff⟩
-      have ⟨_, hs, hobj, hdvs, hfvs, hohs, hcons_iff, hinds_iff⟩ :=
+      have ⟨_, hs, hobj, hdvs, hfvs, hdeps, hohs, hsos1, hcons_iff, hinds_iff⟩ :=
         apply_indicator_plan_loop_spec inst hnext_gt indicator_id ic hic_mem
           generated _ 0#usize (Nat.zero_le _) hradv hloop
-      subst hs; subst hobj; subst hdvs; subst hfvs; subst hohs
+      subst hs; subst hobj; subst hdvs; subst hfvs; subst hdeps; subst hohs; subst hsos1
       refine ⟨rfl, fun _ => rfl, fun x => ?_⟩
       unfold Feasible FullFeasible
       have hdom_bounds :
@@ -1380,13 +1453,13 @@ theorem convert_indicator_sound
           simp [DomainHolds?, hdv_bin] at hdv_dom
           exact hdv_dom.1
       constructor
-      · rintro ⟨hdom, hfixed, hcons_after, hinds_after, hohs_after⟩
+      · rintro ⟨hdom, hfixed, hdeps_holds, hcons_after, hinds_after, hohs_after, hsos1_after⟩
         have ⟨hx_bounds, hx_bin⟩ := hdom_bounds hdom
         have ⟨hcons_orig, hgen_holds⟩ := (hcons_iff x).mp hcons_after
         have hgen_holds' : ∀ c ∈ generated.val, ConstraintHolds c x := by
           simpa using hgen_holds
         have hic_holds : IndicatorHolds ic x := (hplan_iff x hx_bounds hx_bin).mp hgen_holds'
-        refine ⟨hdom, hfixed, hcons_orig, fun p hp => ?_, hohs_after⟩
+        refine ⟨hdom, hfixed, hdeps_holds, hcons_orig, fun p hp => ?_, hohs_after, hsos1_after⟩
         by_cases hpid : p.1 = indicator_id
         · have heq : p.2 = ic := by
             have hp' : (indicator_id, p.2) ∈ inst.indicator_constraints.entries := by
@@ -1395,12 +1468,12 @@ theorem convert_indicator_sound
           rw [heq]
           exact hic_holds
         · exact hinds_after p ((hinds_iff p).mpr ⟨hp, hpid⟩)
-      · rintro ⟨hdom, hfixed, hcons_orig, hinds_orig, hohs_orig⟩
+      · rintro ⟨hdom, hfixed, hdeps_holds, hcons_orig, hinds_orig, hohs_orig, hsos1_orig⟩
         have ⟨hx_bounds, hx_bin⟩ := hdom_bounds hdom
         have hic_holds : IndicatorHolds ic x := hinds_orig (indicator_id, ic) hic_mem
         have hgen_holds : ∀ c ∈ generated.val.drop (0#usize).val, ConstraintHolds c x := by
           simpa using (hplan_iff x hx_bounds hx_bin).mpr hic_holds
-        refine ⟨hdom, hfixed, (hcons_iff x).mpr ⟨hcons_orig, hgen_holds⟩, fun p hp => ?_, hohs_orig⟩
+        refine ⟨hdom, hfixed, hdeps_holds, (hcons_iff x).mpr ⟨hcons_orig, hgen_holds⟩, fun p hp => ?_, hohs_orig, hsos1_orig⟩
         exact hinds_orig p ((hinds_iff p).mp hp).1
 
 end OmmxCore.Proofs

@@ -209,6 +209,163 @@ def bound.Bound.is_finite
   then ok (core.option.Option.is_some self.upper)
   else ok false
 
+/-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::eq_ref]:
+    Source: 'rust/ommx-core/src/bound.rs', lines 159:4-173:5
+    Visibility: public -/
+def bound.Bound.eq_ref
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
+  (rhs : bound.Bound N) :
+  Result Bool
+  := do
+  let lower_eq ←
+    match self.lower with
+    | none => match rhs.lower with
+              | none => ok true
+              | some _ => ok false
+    | some a =>
+      match rhs.lower with
+      | none => ok false
+      | some b => scalarScalarInst.eq_ref a b
+  if lower_eq
+  then
+    match self.upper with
+    | none => match rhs.upper with
+              | none => ok true
+              | some _ => ok false
+    | some a =>
+      match rhs.upper with
+      | none => ok false
+      | some b => scalarScalarInst.eq_ref a b
+  else ok false
+
+/-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::intersection]:
+    Source: 'rust/ommx-core/src/bound.rs', lines 176:4-205:5
+    Visibility: public -/
+def bound.Bound.intersection
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
+  (rhs : bound.Bound N) :
+  Result (Option (bound.Bound N))
+  := do
+  match self.lower with
+  | none =>
+    match rhs.lower with
+    | none =>
+      match self.upper with
+      | none =>
+        match rhs.upper with
+        | none => ok (some { lower := none, upper := none })
+        | some b =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone b
+          ok (some { lower := none, upper := (some u) })
+      | some a =>
+        match rhs.upper with
+        | none =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone a
+          ok (some { lower := none, upper := (some u) })
+        | some b =>
+          let b1 ← scalarScalarInst.le_ref a b
+          let t ←
+            if b1
+            then scalarScalarInst.corecloneCloneInst.clone a
+            else scalarScalarInst.corecloneCloneInst.clone b
+          ok (some { lower := none, upper := (some t) })
+    | some b =>
+      let l ← scalarScalarInst.corecloneCloneInst.clone b
+      match self.upper with
+      | none =>
+        match rhs.upper with
+        | none => ok (some { lower := (some l), upper := none })
+        | some b1 =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone b1
+          let b2 ← scalarScalarInst.le_ref l u
+          if b2
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+      | some a =>
+        match rhs.upper with
+        | none =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone a
+          let b1 ← scalarScalarInst.le_ref l u
+          if b1
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+        | some b1 =>
+          let b2 ← scalarScalarInst.le_ref a b1
+          let u ←
+            if b2
+            then scalarScalarInst.corecloneCloneInst.clone a
+            else scalarScalarInst.corecloneCloneInst.clone b1
+          let b3 ← scalarScalarInst.le_ref l u
+          if b3
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+  | some a =>
+    match rhs.lower with
+    | none =>
+      let l ← scalarScalarInst.corecloneCloneInst.clone a
+      match self.upper with
+      | none =>
+        match rhs.upper with
+        | none => ok (some { lower := (some l), upper := none })
+        | some b =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone b
+          let b1 ← scalarScalarInst.le_ref l u
+          if b1
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+      | some a1 =>
+        match rhs.upper with
+        | none =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone a1
+          let b ← scalarScalarInst.le_ref l u
+          if b
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+        | some b =>
+          let b1 ← scalarScalarInst.le_ref a1 b
+          let u ←
+            if b1
+            then scalarScalarInst.corecloneCloneInst.clone a1
+            else scalarScalarInst.corecloneCloneInst.clone b
+          let b2 ← scalarScalarInst.le_ref l u
+          if b2
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+    | some b =>
+      let b1 ← scalarScalarInst.le_ref a b
+      let l ←
+        if b1
+        then scalarScalarInst.corecloneCloneInst.clone b
+        else scalarScalarInst.corecloneCloneInst.clone a
+      match self.upper with
+      | none =>
+        match rhs.upper with
+        | none => ok (some { lower := (some l), upper := none })
+        | some b2 =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone b2
+          let b3 ← scalarScalarInst.le_ref l u
+          if b3
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+      | some a1 =>
+        match rhs.upper with
+        | none =>
+          let u ← scalarScalarInst.corecloneCloneInst.clone a1
+          let b2 ← scalarScalarInst.le_ref l u
+          if b2
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+        | some b2 =>
+          let b3 ← scalarScalarInst.le_ref a1 b2
+          let u ←
+            if b3
+            then scalarScalarInst.corecloneCloneInst.clone a1
+            else scalarScalarInst.corecloneCloneInst.clone b2
+          let b4 ← scalarScalarInst.le_ref l u
+          if b4
+          then ok (some { lower := (some l), upper := (some u) })
+          else ok none
+
 /-- [ommx_core::tolerance::{ommx_core::tolerance::Tolerance<N>}::approx_eq]:
     Source: 'rust/ommx-core/src/tolerance.rs', lines 87:4-96:5
     Visibility: public -/
@@ -255,7 +412,7 @@ def tolerance.Tolerance.approx_le
   else tolerance.Tolerance.approx_eq scalarScalarInst self lhs rhs
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::contains]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 165:4-180:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 214:4-229:5
     Visibility: public -/
 def bound.Bound.contains
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -289,7 +446,7 @@ def bound.Bound.contains
   else ok false
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::add_ref]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 187:4-197:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 236:4-246:5
     Visibility: public -/
 def bound.Bound.add_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -317,7 +474,7 @@ def bound.Bound.add_ref
   bound.Bound.new scalarScalarInst lower upper
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::scale_ref]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 206:4-235:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 255:4-284:5
     Visibility: public -/
 def bound.Bound.scale_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -938,8 +1095,96 @@ def decision_variable.Kind.consistent_bound
   | decision_variable.Kind.SemiInteger => ok (some interval)
   | decision_variable.Kind.FiniteDomain => ok none
 
+/-- [ommx_core::decision_variable::integer_bound_exact]:
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 89:0-125:1 -/
+def decision_variable.integer_bound_exact
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
+  Result (Option (bound.Bound N))
+  := do
+  let o ← bound.Bound.impl.lower scalarScalarInst interval
+  match o with
+  | none =>
+    let o1 ← bound.Bound.impl.upper scalarScalarInst interval
+    match o1 with
+    | none =>
+      let r ← bound.Bound.new scalarScalarInst none none
+      match r with
+      | core.result.Result.Ok b => ok (some b)
+      | core.result.Result.Err _ => ok none
+    | some u =>
+      let o2 ← scalarScalarInst.floor_ref u
+      match o2 with
+      | none => ok none
+      | some v =>
+        let b ← scalarScalarInst.is_zero v
+        let t ← if b
+                  then scalarScalarInst.zero
+                  else ok v
+        let r ← bound.Bound.new scalarScalarInst none (some t)
+        match r with
+        | core.result.Result.Ok b1 => ok (some b1)
+        | core.result.Result.Err _ => ok none
+  | some l =>
+    let neg_l ← scalarScalarInst.neg_ref l
+    let o1 ← scalarScalarInst.floor_ref neg_l
+    match o1 with
+    | none => ok none
+    | some v =>
+      let c ← scalarScalarInst.neg_ref v
+      let b ← scalarScalarInst.is_zero c
+      let t ← if b
+                then scalarScalarInst.zero
+                else ok c
+      let o2 ← bound.Bound.impl.upper scalarScalarInst interval
+      match o2 with
+      | none =>
+        let r ← bound.Bound.new scalarScalarInst (some t) none
+        match r with
+        | core.result.Result.Ok b1 => ok (some b1)
+        | core.result.Result.Err _ => ok none
+      | some u =>
+        let o3 ← scalarScalarInst.floor_ref u
+        match o3 with
+        | none => ok none
+        | some v1 =>
+          let b1 ← scalarScalarInst.is_zero v1
+          let t1 ← if b1
+                     then scalarScalarInst.zero
+                     else ok v1
+          let r ← bound.Bound.new scalarScalarInst (some t) (some t1)
+          match r with
+          | core.result.Result.Ok b2 => ok (some b2)
+          | core.result.Result.Err _ => ok none
+
+/-- [ommx_core::decision_variable::{ommx_core::decision_variable::Kind}::consistent_bound_exact]:
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 68:4-85:5
+    Visibility: public -/
+def decision_variable.Kind.consistent_bound_exact
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (self : decision_variable.Kind) (interval : bound.Bound N) :
+  Result (Option (bound.Bound N))
+  := do
+  match self with
+  | decision_variable.Kind.Continuous => ok (some interval)
+  | decision_variable.Kind.Integer =>
+    decision_variable.integer_bound_exact scalarScalarInst interval
+  | decision_variable.Kind.Binary =>
+    let b ← bound.Bound.of_binary scalarScalarInst
+    let o ← bound.Bound.intersection scalarScalarInst interval b
+    match o with
+    | none => ok none
+    | some b1 => decision_variable.integer_bound_exact scalarScalarInst b1
+  | decision_variable.Kind.SemiContinuous => ok (some interval)
+  | decision_variable.Kind.SemiInteger =>
+    let o ← decision_variable.integer_bound_exact scalarScalarInst interval
+    match o with
+    | none => let b ← bound.Bound.zero scalarScalarInst
+              ok (some b)
+    | some _ => ok o
+  | decision_variable.Kind.FiniteDomain => ok none
+
 /-- [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariableError}::clone]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 61:9-61:14
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 128:9-128:14
     Visibility: public -/
 def decision_variable.DecisionVariableError.Insts.CoreCloneClone.clone
   (self : decision_variable.DecisionVariableError) :
@@ -948,7 +1193,7 @@ def decision_variable.DecisionVariableError.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariableError}]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 61:9-61:14 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 128:9-128:14 -/
 @[reducible]
 def decision_variable.DecisionVariableError.Insts.CoreCloneClone :
   core.clone.Clone decision_variable.DecisionVariableError := {
@@ -956,7 +1201,7 @@ def decision_variable.DecisionVariableError.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [ommx_core::decision_variable::{impl core::marker::Copy for ommx_core::decision_variable::DecisionVariableError}]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 61:16-61:20 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 128:16-128:20 -/
 @[reducible]
 def decision_variable.DecisionVariableError.Insts.CoreMarkerCopy :
   core.marker.Copy decision_variable.DecisionVariableError := {
@@ -964,7 +1209,7 @@ def decision_variable.DecisionVariableError.Insts.CoreMarkerCopy :
 }
 
 /-- [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariable<N>}::clone]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 94:9-94:14
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 161:9-161:14
     Visibility: public -/
 def decision_variable.DecisionVariable.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -977,7 +1222,7 @@ def decision_variable.DecisionVariable.Insts.CoreCloneClone.clone
   ok { kind := k, bound := b }
 
 /-- Trait implementation: [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariable<N>}]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 94:9-94:14 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 161:9-161:14 -/
 @[reducible]
 def decision_variable.DecisionVariable.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -987,7 +1232,7 @@ def decision_variable.DecisionVariable.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::new]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 103:4-116:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 170:4-183:5
     Visibility: public -/
 def decision_variable.DecisionVariable.new
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1005,7 +1250,7 @@ def decision_variable.DecisionVariable.new
   | some b => ok (core.result.Result.Ok { kind, bound := b })
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::binary]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 119:4-124:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 186:4-191:5
     Visibility: public -/
 def decision_variable.DecisionVariable.binary
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -1015,7 +1260,7 @@ def decision_variable.DecisionVariable.binary
   ok { kind := decision_variable.Kind.Binary, bound := b }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::continuous]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 127:4-132:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 194:4-199:5
     Visibility: public -/
 def decision_variable.DecisionVariable.continuous
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1024,7 +1269,7 @@ def decision_variable.DecisionVariable.continuous
   ok { kind := decision_variable.Kind.Continuous, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::integer]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 135:4-140:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 202:4-207:5
     Visibility: public -/
 def decision_variable.DecisionVariable.integer
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1033,7 +1278,7 @@ def decision_variable.DecisionVariable.integer
   ok { kind := decision_variable.Kind.Integer, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::semi_continuous]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 143:4-148:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 210:4-215:5
     Visibility: public -/
 def decision_variable.DecisionVariable.semi_continuous
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1042,7 +1287,7 @@ def decision_variable.DecisionVariable.semi_continuous
   ok { kind := decision_variable.Kind.SemiContinuous, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::semi_integer]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 151:4-156:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 218:4-223:5
     Visibility: public -/
 def decision_variable.DecisionVariable.semi_integer
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
@@ -1051,7 +1296,7 @@ def decision_variable.DecisionVariable.semi_integer
   ok { kind := decision_variable.Kind.SemiInteger, bound := interval }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::finite_domain]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 159:4-164:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 226:4-231:5
     Visibility: public -/
 def decision_variable.DecisionVariable.finite_domain
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
@@ -1071,7 +1316,7 @@ def tolerance.Tolerance.approx_is_zero
   tolerance.Tolerance.approx_eq scalarScalarInst self value zero
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::check_value_consistency]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 176:4-194:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 243:4-261:5
     Visibility: public -/
 def decision_variable.DecisionVariable.check_value_consistency
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1112,7 +1357,7 @@ def decision_variable.DecisionVariable.check_value_consistency
   else ok false
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::kind]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 197:4-199:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 264:4-266:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.kind
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1122,7 +1367,7 @@ def decision_variable.DecisionVariable.impl.kind
   ok self.kind
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 202:4-204:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 269:4-271:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1130,6 +1375,29 @@ def decision_variable.DecisionVariable.impl.bound
   Result (bound.Bound N)
   := do
   ok self.bound
+
+/-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::clip_bound_exact]:
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 276:4-282:5
+    Visibility: public -/
+def decision_variable.DecisionVariable.clip_bound_exact
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (self : decision_variable.DecisionVariable N) (interval : bound.Bound N) :
+  Result (Option (bound.Bound N))
+  := do
+  let o ← bound.Bound.intersection scalarScalarInst self.bound interval
+  match o with
+  | none => ok none
+  | some b =>
+    decision_variable.Kind.consistent_bound_exact scalarScalarInst self.kind b
+
+/-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::with_bound]:
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 285:4-290:5 -/
+def decision_variable.DecisionVariable.with_bound
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (self : decision_variable.DecisionVariable N) (interval : bound.Bound N) :
+  Result (decision_variable.DecisionVariable N)
+  := do
+  ok { self with bound := interval }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::VariableID}]
     Source: 'rust/ommx-core/src/id.rs', lines 17:16-17:20 -/
@@ -1639,6 +1907,138 @@ def id.OneHotConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey
   from_raw := id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.from_raw
 }
 
+/-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::Sos1ConstraintID}::clone]:
+    Source: 'rust/ommx-core/src/id.rs', lines 201:9-201:14
+    Visibility: public -/
+def id.Sos1ConstraintID.Insts.CoreCloneClone.clone
+  (self : id.Sos1ConstraintID) : Result id.Sos1ConstraintID := do
+  ok self
+
+/-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 201:9-201:14 -/
+@[reducible]
+def id.Sos1ConstraintID.Insts.CoreCloneClone : core.clone.Clone
+  id.Sos1ConstraintID := {
+  clone := id.Sos1ConstraintID.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 201:16-201:20 -/
+@[reducible]
+def id.Sos1ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
+  id.Sos1ConstraintID := {
+  cloneInst := id.Sos1ConstraintID.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 201:22-201:31 -/
+@[reducible]
+def id.Sos1ConstraintID.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq id.Sos1ConstraintID := {
+}
+
+/-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::Sos1ConstraintID> for ommx_core::id::Sos1ConstraintID}::eq]:
+    Source: 'rust/ommx-core/src/id.rs', lines 201:22-201:31
+    Visibility: public -/
+def id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID.eq
+  (self : id.Sos1ConstraintID) (other : id.Sos1ConstraintID) :
+  Result Bool
+  := do
+  ok (self = other)
+
+/-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::Sos1ConstraintID> for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 201:22-201:31 -/
+@[reducible]
+impl_def id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID :
+  core.cmp.PartialEq id.Sos1ConstraintID id.Sos1ConstraintID := {
+  eq := id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID
+}
+
+/-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::Sos1ConstraintID}::assert_fields_are_eq]:
+    Source: 'rust/ommx-core/src/id.rs', lines 201:33-201:35
+    Visibility: public -/
+def id.Sos1ConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : id.Sos1ConstraintID) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 201:33-201:35 -/
+@[reducible]
+def id.Sos1ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.Sos1ConstraintID := {
+  partialEqInst := id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID
+  assert_fields_are_eq :=
+    id.Sos1ConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [ommx_core::id::{ommx_core::id::Sos1ConstraintID}::new]:
+    Source: 'rust/ommx-core/src/id.rs', lines 207:4-209:5
+    Visibility: public -/
+def id.Sos1ConstraintID.new (raw : Std.U64) : Result id.Sos1ConstraintID := do
+  ok raw
+
+/-- [ommx_core::id::{ommx_core::id::Sos1ConstraintID}::into_inner]:
+    Source: 'rust/ommx-core/src/id.rs', lines 212:4-214:5
+    Visibility: public -/
+def id.Sos1ConstraintID.into_inner
+  (self : id.Sos1ConstraintID) : Result Std.U64 := do
+  ok self
+
+/-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::Sos1ConstraintID}::from]:
+    Source: 'rust/ommx-core/src/id.rs', lines 218:4-220:5
+    Visibility: public -/
+def id.Sos1ConstraintID.Insts.CoreConvertFromU64.from
+  (raw : Std.U64) : Result id.Sos1ConstraintID := do
+  ok raw
+
+/-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 217:0-221:1 -/
+@[reducible]
+def id.Sos1ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
+  id.Sos1ConstraintID Std.U64 := {
+  «from» := id.Sos1ConstraintID.Insts.CoreConvertFromU64.from
+}
+
+/-- [ommx_core::id::{impl core::convert::From<ommx_core::id::Sos1ConstraintID> for u64}::from]:
+    Source: 'rust/ommx-core/src/id.rs', lines 224:4-226:5
+    Visibility: public -/
+def U64.Insts.CoreConvertFromSos1ConstraintID.from
+  (value : id.Sos1ConstraintID) : Result Std.U64 := do
+  ok value
+
+/-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::Sos1ConstraintID> for u64}]
+    Source: 'rust/ommx-core/src/id.rs', lines 223:0-227:1 -/
+@[reducible]
+def U64.Insts.CoreConvertFromSos1ConstraintID : core.convert.From Std.U64
+  id.Sos1ConstraintID := {
+  «from» := U64.Insts.CoreConvertFromSos1ConstraintID.from
+}
+
+/-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::Sos1ConstraintID}::from_raw]:
+    Source: 'rust/ommx-core/src/id.rs', lines 234:4-236:5
+    Visibility: public -/
+def id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.from_raw
+  (raw : Std.U64) : Result id.Sos1ConstraintID := do
+  ok raw
+
+/-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::Sos1ConstraintID}::raw_id]:
+    Source: 'rust/ommx-core/src/id.rs', lines 230:4-232:5
+    Visibility: public -/
+def id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+  (self : id.Sos1ConstraintID) : Result Std.U64 := do
+  ok self
+
+/-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::Sos1ConstraintID}]
+    Source: 'rust/ommx-core/src/id.rs', lines 229:0-237:1 -/
+@[reducible]
+def id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey id.Sos1ConstraintID
+  := {
+  coremarkerCopyInst := id.Sos1ConstraintID.Insts.CoreMarkerCopy
+  raw_id := id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+  from_raw := id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.from_raw
+}
+
 /-- [ommx_core::indicator::{impl core::clone::Clone for ommx_core::indicator::IndicatorTriggerValue}::clone]:
     Source: 'rust/ommx-core/src/indicator.rs', lines 6:9-6:14
     Visibility: public -/
@@ -1847,7 +2247,7 @@ def indicator.IndicatorConstraint.impl.function
   ok self.function
 
 /-- [ommx_core::linear::partial_evaluate_terms]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 299:4-324:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 311:4-336:1 -/
 @[rust_loop]
 def linear.partial_evaluate_terms_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1897,7 +2297,7 @@ def linear.partial_evaluate_terms_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::partial_evaluate_terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 292:0-324:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 304:0-336:1 -/
 def linear.partial_evaluate_terms
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -1913,7 +2313,7 @@ def linear.partial_evaluate_terms
     remaining
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::partial_evaluate]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 270:4-272:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 282:4-284:5
     Visibility: public -/
 def linear.Linear.partial_evaluate
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -2015,14 +2415,14 @@ def indicator.IndicatorConstraint.propagate
         self.indicator_variable t))
 
 /-- [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::InstanceError}::clone]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 14:9-14:14
+    Source: 'rust/ommx-core/src/instance.rs', lines 16:9-16:14
     Visibility: public -/
 def instance.InstanceError.Insts.CoreCloneClone.clone
   (self : instance.InstanceError) : Result instance.InstanceError := do
   ok self
 
 /-- Trait implementation: [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::InstanceError}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 14:9-14:14 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 16:9-16:14 -/
 @[reducible]
 def instance.InstanceError.Insts.CoreCloneClone : core.clone.Clone
   instance.InstanceError := {
@@ -2030,7 +2430,7 @@ def instance.InstanceError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::instance::{impl core::marker::Copy for ommx_core::instance::InstanceError}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 14:16-14:20 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 16:16-16:20 -/
 @[reducible]
 def instance.InstanceError.Insts.CoreMarkerCopy : core.marker.Copy
   instance.InstanceError := {
@@ -2038,7 +2438,7 @@ def instance.InstanceError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::IndicatorConversionError}::clone]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 75:9-75:14
+    Source: 'rust/ommx-core/src/instance.rs', lines 90:9-90:14
     Visibility: public -/
 def instance.IndicatorConversionError.Insts.CoreCloneClone.clone
   (self : instance.IndicatorConversionError) :
@@ -2047,7 +2447,7 @@ def instance.IndicatorConversionError.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::IndicatorConversionError}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 75:9-75:14 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 90:9-90:14 -/
 @[reducible]
 def instance.IndicatorConversionError.Insts.CoreCloneClone : core.clone.Clone
   instance.IndicatorConversionError := {
@@ -2055,11 +2455,44 @@ def instance.IndicatorConversionError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::instance::{impl core::marker::Copy for ommx_core::instance::IndicatorConversionError}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 75:16-75:20 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 90:16-90:20 -/
 @[reducible]
 def instance.IndicatorConversionError.Insts.CoreMarkerCopy : core.marker.Copy
   instance.IndicatorConversionError := {
   cloneInst := instance.IndicatorConversionError.Insts.CoreCloneClone
+}
+
+/-- [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1Constraint}::clone]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 129:9-129:14
+    Visibility: public -/
+def sos1.Sos1Constraint.Insts.CoreCloneClone.clone
+  (self : sos1.Sos1Constraint) : Result sos1.Sos1Constraint := do
+  let os ←
+    collections.OrderedSet.Insts.CoreCloneClone.clone
+      id.VariableID.Insts.CoreCloneClone self.variables
+  ok { «variables» := os }
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1Constraint}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 129:9-129:14 -/
+@[reducible]
+def sos1.Sos1Constraint.Insts.CoreCloneClone : core.clone.Clone
+  sos1.Sos1Constraint := {
+  clone := sos1.Sos1Constraint.Insts.CoreCloneClone.clone
+}
+
+/-- [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::DependencyExpr}::clone]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:9-92:14
+    Visibility: public -/
+def sos1.DependencyExpr.Insts.CoreCloneClone.clone
+  (self : sos1.DependencyExpr) : Result sos1.DependencyExpr := do
+  ok self
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::DependencyExpr}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:9-92:14 -/
+@[reducible]
+def sos1.DependencyExpr.Insts.CoreCloneClone : core.clone.Clone
+  sos1.DependencyExpr := {
+  clone := sos1.DependencyExpr.Insts.CoreCloneClone.clone
 }
 
 /-- [ommx_core::one_hot::{impl core::clone::Clone for ommx_core::one_hot::OneHotConstraint}::clone]:
@@ -2081,7 +2514,7 @@ def one_hot.OneHotConstraint.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::Instance<N>}::clone]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 180:4-191:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 205:4-218:5
     Visibility: public -/
 def instance.Instance.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -2100,18 +2533,26 @@ def instance.Instance.Insts.CoreCloneClone.clone
       id.VariableID.Insts.CoreCloneClone corecloneCloneInst self.fixed_values
   let om2 ←
     collections.OrderedMap.Insts.CoreCloneClone.clone
+      id.VariableID.Insts.CoreCloneClone
+      sos1.DependencyExpr.Insts.CoreCloneClone self.dependencies
+  let om3 ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
       id.ConstraintID.Insts.CoreCloneClone
       (constraint.Constraint.Insts.CoreCloneClone corecloneCloneInst)
       self.constraints
-  let om3 ←
+  let om4 ←
     collections.OrderedMap.Insts.CoreCloneClone.clone
       id.IndicatorConstraintID.Insts.CoreCloneClone
       (indicator.IndicatorConstraint.Insts.CoreCloneClone corecloneCloneInst)
       self.indicator_constraints
-  let om4 ←
+  let om5 ←
     collections.OrderedMap.Insts.CoreCloneClone.clone
       id.OneHotConstraintID.Insts.CoreCloneClone
       one_hot.OneHotConstraint.Insts.CoreCloneClone self.one_hot_constraints
+  let om6 ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
+      id.Sos1ConstraintID.Insts.CoreCloneClone
+      sos1.Sos1Constraint.Insts.CoreCloneClone self.sos1_constraints
   ok
     {
       self
@@ -2119,13 +2560,15 @@ def instance.Instance.Insts.CoreCloneClone.clone
         objective := l,
         decision_variables := om,
         fixed_values := om1,
-        constraints := om2,
-        indicator_constraints := om3,
-        one_hot_constraints := om4
+        dependencies := om2,
+        constraints := om3,
+        indicator_constraints := om4,
+        one_hot_constraints := om5,
+        sos1_constraints := om6
     }
 
 /-- Trait implementation: [ommx_core::instance::{impl core::clone::Clone for ommx_core::instance::Instance<N>}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 179:0-192:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 204:0-219:1 -/
 @[reducible]
 def instance.Instance.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
   core.clone.Clone N) : core.clone.Clone (instance.Instance N) := {
@@ -2133,7 +2576,7 @@ def instance.Instance.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 144:4-146:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 156:4-158:5
     Visibility: public -/
 def linear.Linear.impl.terms
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -2142,7 +2585,7 @@ def linear.Linear.impl.terms
   ok self.terms
 
 /-- [ommx_core::instance::check_linear_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 199:4-205:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 226:4-232:1 -/
 @[rust_loop]
 def instance.check_linear_variables_loop
   {N : Type}
@@ -2168,7 +2611,7 @@ def instance.check_linear_variables_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_linear_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 194:0-205:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 221:0-232:1 -/
 def instance.check_linear_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N) (expr : linear.Linear N)
   («variables» : collections.OrderedMap id.VariableID
@@ -2181,7 +2624,7 @@ def instance.check_linear_variables
   instance.check_linear_variables_loop it «variables»
 
 /-- [ommx_core::instance::check_fixed_values]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 212:4-221:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 239:4-248:1 -/
 @[rust_loop]
 def instance.check_fixed_values_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2213,7 +2656,7 @@ def instance.check_fixed_values_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_fixed_values]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 207:0-221:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 234:0-248:1 -/
 def instance.check_fixed_values
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (fixed_values : collections.OrderedMap id.VariableID N)
@@ -2227,7 +2670,7 @@ def instance.check_fixed_values
   instance.check_fixed_values_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_constraints_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 228:4-232:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 255:4-259:1 -/
 @[rust_loop]
 def instance.check_constraints_variables_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2255,7 +2698,7 @@ def instance.check_constraints_variables_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_constraints_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 223:0-232:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 250:0-259:1 -/
 def instance.check_constraints_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -2270,7 +2713,7 @@ def instance.check_constraints_variables
   instance.check_constraints_variables_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_indicators_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 239:4-252:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 266:4-279:1 -/
 @[rust_loop]
 def instance.check_indicators_variables_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2320,7 +2763,7 @@ def instance.check_indicators_variables_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_indicators_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 234:0-252:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 261:0-279:1 -/
 def instance.check_indicators_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (indicators : collections.OrderedMap id.IndicatorConstraintID
@@ -2335,7 +2778,7 @@ def instance.check_indicators_variables
   instance.check_indicators_variables_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_one_hot_members]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 260:4-271:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 287:4-298:1 -/
 @[rust_loop]
 def instance.check_one_hot_members_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2373,7 +2816,7 @@ def instance.check_one_hot_members_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_one_hot_members]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 254:0-271:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 281:0-298:1 -/
 def instance.check_one_hot_members
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (oh_id : id.OneHotConstraintID)
@@ -2396,7 +2839,7 @@ def one_hot.OneHotConstraint.impl.variables
   ok self.variables
 
 /-- [ommx_core::instance::check_one_hots_variables]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 278:4-282:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 305:4-309:1 -/
 @[rust_loop]
 def instance.check_one_hots_variables_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2424,7 +2867,7 @@ def instance.check_one_hots_variables_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_one_hots_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 273:0-282:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 300:0-309:1 -/
 def instance.check_one_hots_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (one_hots : collections.OrderedMap id.OneHotConstraintID
@@ -2439,7 +2882,7 @@ def instance.check_one_hots_variables
   instance.check_one_hots_variables_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_linear_unfixed]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 289:4-295:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 316:4-322:1 -/
 @[rust_loop]
 def instance.check_linear_unfixed_loop
   {N : Type}
@@ -2462,7 +2905,7 @@ def instance.check_linear_unfixed_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_linear_unfixed]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 284:0-295:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 311:0-322:1 -/
 def instance.check_linear_unfixed
   {N : Type} (scalarScalarInst : scalar.Scalar N) (expr : linear.Linear N)
   (fixed : collections.OrderedMap id.VariableID N) :
@@ -2474,7 +2917,7 @@ def instance.check_linear_unfixed
   instance.check_linear_unfixed_loop it fixed
 
 /-- [ommx_core::instance::check_constraints_unfixed]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 302:4-306:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 329:4-333:1 -/
 @[rust_loop]
 def instance.check_constraints_unfixed_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2500,7 +2943,7 @@ def instance.check_constraints_unfixed_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_constraints_unfixed]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 297:0-306:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 324:0-333:1 -/
 def instance.check_constraints_unfixed
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -2513,7 +2956,7 @@ def instance.check_constraints_unfixed
   instance.check_constraints_unfixed_loop scalarScalarInst it fixed
 
 /-- [ommx_core::instance::check_indicators_unfixed]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 313:4-321:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 340:4-348:1 -/
 @[rust_loop]
 def instance.check_indicators_unfixed_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2547,7 +2990,7 @@ def instance.check_indicators_unfixed_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_indicators_unfixed]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 308:0-321:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 335:0-348:1 -/
 def instance.check_indicators_unfixed
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (indicators : collections.OrderedMap id.IndicatorConstraintID
@@ -2561,7 +3004,7 @@ def instance.check_indicators_unfixed
   instance.check_indicators_unfixed_loop scalarScalarInst it fixed
 
 /-- [ommx_core::instance::check_set_unfixed]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 328:4-334:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 355:4-361:1 -/
 @[rust_loop]
 def instance.check_set_unfixed_loop
   {N : Type} (it : collections.SetIter id.VariableID)
@@ -2582,7 +3025,7 @@ def instance.check_set_unfixed_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_set_unfixed]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 323:0-334:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 350:0-361:1 -/
 def instance.check_set_unfixed
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (members : collections.OrderedSet id.VariableID)
@@ -2594,7 +3037,7 @@ def instance.check_set_unfixed
   instance.check_set_unfixed_loop it fixed
 
 /-- [ommx_core::instance::check_one_hots_unfixed]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 341:4-345:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 368:4-372:1 -/
 @[rust_loop]
 def instance.check_one_hots_unfixed_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2620,7 +3063,7 @@ def instance.check_one_hots_unfixed_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_one_hots_unfixed]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 336:0-345:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 363:0-372:1 -/
 def instance.check_one_hots_unfixed
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (one_hots : collections.OrderedMap id.OneHotConstraintID
@@ -2632,8 +3075,508 @@ def instance.check_one_hots_unfixed
       one_hots
   instance.check_one_hots_unfixed_loop scalarScalarInst it fixed
 
+/-- [ommx_core::instance::check_sos1_members]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 379:4-385:1 -/
+@[rust_loop]
+def instance.check_sos1_members_loop
+  {N : Type} (it : collections.SetIter id.VariableID)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some var_id =>
+    let b ←
+      collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey
+        «variables» var_id
+    if b
+    then instance.check_sos1_members_loop it1 «variables»
+    else
+      ok (core.result.Result.Err (instance.InstanceError.MissingVariable
+        var_id))
+partial_fixpoint
+
+/-- [ommx_core::instance::check_sos1_members]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 374:0-385:1 -/
+def instance.check_sos1_members
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (members : collections.OrderedSet id.VariableID)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey members
+  instance.check_sos1_members_loop it «variables»
+
+/-- [ommx_core::sos1::{ommx_core::sos1::Sos1Constraint}::variables]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 193:4-195:5
+    Visibility: public -/
+def sos1.Sos1Constraint.impl.variables
+  (self : sos1.Sos1Constraint) :
+  Result (collections.OrderedSet id.VariableID)
+  := do
+  ok self.variables
+
+/-- [ommx_core::instance::check_sos1s_variables]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 392:4-396:1 -/
+@[rust_loop]
+def instance.check_sos1s_variables_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, s) := p
+    let os ← sos1.Sos1Constraint.impl.variables s
+    let r ← instance.check_sos1_members scalarScalarInst os «variables»
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      instance.check_sos1s_variables_loop scalarScalarInst it1 «variables»
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame instance.InstanceError) residual
+partial_fixpoint
+
+/-- [ommx_core::instance::check_sos1s_variables]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 387:0-396:1 -/
+def instance.check_sos1s_variables
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let it ←
+    collections.OrderedMap.iter id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1s
+  instance.check_sos1s_variables_loop scalarScalarInst it «variables»
+
+/-- [ommx_core::instance::check_sos1s_unfixed]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 403:4-407:1 -/
+@[rust_loop]
+def instance.check_sos1s_unfixed_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
+  (fixed : collections.OrderedMap id.VariableID N) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, s) := p
+    let os ← sos1.Sos1Constraint.impl.variables s
+    let r ← instance.check_set_unfixed scalarScalarInst os fixed
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      instance.check_sos1s_unfixed_loop scalarScalarInst it1 fixed
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame id.VariableID) residual
+partial_fixpoint
+
+/-- [ommx_core::instance::check_sos1s_unfixed]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 398:0-407:1 -/
+def instance.check_sos1s_unfixed
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (fixed : collections.OrderedMap id.VariableID N) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let it ←
+    collections.OrderedMap.iter id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1s
+  instance.check_sos1s_unfixed_loop scalarScalarInst it fixed
+
+/-- [ommx_core::sos1::{ommx_core::sos1::DependencyExpr}::source_variable]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 104:4-108:5
+    Visibility: public -/
+def sos1.DependencyExpr.source_variable
+  (self : sos1.DependencyExpr) : Result id.VariableID := do
+  let ⟨ v ⟩ := self
+  ok v
+
+/-- [ommx_core::instance::check_dependencies]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 415:4-438:1 -/
+@[rust_loop]
+def instance.check_dependencies_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID sos1.DependencyExpr)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (fixed_values : collections.OrderedMap id.VariableID N) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (sel_id, dep) := p
+    let o1 ←
+      collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+        «variables» sel_id
+    match o1 with
+    | none =>
+      ok (core.result.Result.Err (instance.InstanceError.MissingVariable
+        sel_id))
+    | some dv =>
+      let k ←
+        decision_variable.DecisionVariable.impl.kind scalarScalarInst dv
+      let b ←
+        core.cmp.PartialEq.ne.trait_default
+          decision_variable.Kind.Insts.CoreCmpPartialEqKind k
+          decision_variable.Kind.Binary
+      if b
+      then
+        ok (core.result.Result.Err (instance.InstanceError.InvalidDependency
+          sel_id))
+      else
+        let b1 ←
+          collections.OrderedMap.contains_key
+            id.VariableID.Insts.Ommx_coreIdIdKey fixed_values sel_id
+        if b1
+        then
+          ok (core.result.Result.Err (instance.InstanceError.InvalidDependency
+            sel_id))
+        else
+          let src_id ← sos1.DependencyExpr.source_variable dep
+          let o2 ←
+            collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+              «variables» src_id
+          match o2 with
+          | none =>
+            ok (core.result.Result.Err (instance.InstanceError.MissingVariable
+              src_id))
+          | some dv1 =>
+            let k1 ←
+              decision_variable.DecisionVariable.impl.kind scalarScalarInst dv1
+            let b2 ←
+              decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq k1
+                decision_variable.Kind.Binary
+            if b2
+            then
+              ok (core.result.Result.Err
+                (instance.InstanceError.InvalidDependency sel_id))
+            else
+              instance.check_dependencies_loop scalarScalarInst it1
+                «variables» fixed_values
+partial_fixpoint
+
+/-- [ommx_core::instance::check_dependencies]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 409:0-438:1 -/
+def instance.check_dependencies
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (fixed_values : collections.OrderedMap id.VariableID N) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      dependencies
+  instance.check_dependencies_loop scalarScalarInst it «variables»
+    fixed_values
+
+/-- [ommx_core::instance::check_linear_no_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 445:4-451:1 -/
+@[rust_loop]
+def instance.check_linear_no_deps_loop
+  {N : Type}
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (var_id, _) := p
+    let b ←
+      collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey
+        deps var_id
+    if b
+    then ok (core.result.Result.Err var_id)
+    else instance.check_linear_no_deps_loop it1 deps
+partial_fixpoint
+
+/-- [ommx_core::instance::check_linear_no_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 440:0-451:1 -/
+def instance.check_linear_no_deps
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (expr : linear.Linear N)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let om ← linear.Linear.impl.terms scalarScalarInst expr
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey om
+  instance.check_linear_no_deps_loop it deps
+
+/-- [ommx_core::instance::check_set_no_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 458:4-464:1 -/
+@[rust_loop]
+def instance.check_set_no_deps_loop
+  (it : collections.SetIter id.VariableID)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some var_id =>
+    let b ←
+      collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey
+        deps var_id
+    if b
+    then ok (core.result.Result.Err var_id)
+    else instance.check_set_no_deps_loop it1 deps
+partial_fixpoint
+
+/-- [ommx_core::instance::check_set_no_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 453:0-464:1 -/
+def instance.check_set_no_deps
+  (members : collections.OrderedSet id.VariableID)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey members
+  instance.check_set_no_deps_loop it deps
+
+/-- [ommx_core::instance::check_constraints_no_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 471:4-475:1 -/
+@[rust_loop]
+def instance.check_constraints_no_deps_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (cit : collections.MapIter id.ConstraintID (constraint.Constraint N))
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, cit1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey cit
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, c) := p
+    let l ← constraint.Constraint.impl.function c
+    let r ← instance.check_linear_no_deps scalarScalarInst l deps
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      instance.check_constraints_no_deps_loop scalarScalarInst cit1 deps
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame id.VariableID) residual
+partial_fixpoint
+
+/-- [ommx_core::instance::check_constraints_no_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 466:0-475:1 -/
+def instance.check_constraints_no_deps
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let cit ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      constraints
+  instance.check_constraints_no_deps_loop scalarScalarInst cit deps
+
+/-- [ommx_core::instance::check_indicators_no_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 482:4-490:1 -/
+@[rust_loop]
+def instance.check_indicators_no_deps_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (iit : collections.MapIter id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, iit1) ←
+    collections.MapIter.next id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+      iit
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, ic) := p
+    let ind_var ← indicator.IndicatorConstraint.impl.indicator_variable ic
+    let b ←
+      collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey
+        deps ind_var
+    if b
+    then ok (core.result.Result.Err ind_var)
+    else
+      let l ← indicator.IndicatorConstraint.impl.function ic
+      let r ← instance.check_linear_no_deps scalarScalarInst l deps
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        instance.check_indicators_no_deps_loop scalarScalarInst iit1 deps
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame id.VariableID) residual
+partial_fixpoint
+
+/-- [ommx_core::instance::check_indicators_no_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 477:0-490:1 -/
+def instance.check_indicators_no_deps
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let iit ←
+    collections.OrderedMap.iter id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+      indicators
+  instance.check_indicators_no_deps_loop scalarScalarInst iit deps
+
+/-- [ommx_core::instance::check_one_hots_no_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 497:4-501:1 -/
+@[rust_loop]
+def instance.check_one_hots_no_deps_loop
+  (oit : collections.MapIter id.OneHotConstraintID one_hot.OneHotConstraint)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, oit1) ←
+    collections.MapIter.next id.OneHotConstraintID.Insts.Ommx_coreIdIdKey oit
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, oh) := p
+    let os ← one_hot.OneHotConstraint.impl.variables oh
+    let r ← instance.check_set_no_deps os deps
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      instance.check_one_hots_no_deps_loop oit1 deps
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame id.VariableID) residual
+partial_fixpoint
+
+/-- [ommx_core::instance::check_one_hots_no_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 492:0-501:1 -/
+def instance.check_one_hots_no_deps
+  (one_hots : collections.OrderedMap id.OneHotConstraintID
+  one_hot.OneHotConstraint)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let oit ←
+    collections.OrderedMap.iter id.OneHotConstraintID.Insts.Ommx_coreIdIdKey
+      one_hots
+  instance.check_one_hots_no_deps_loop oit deps
+
+/-- [ommx_core::instance::check_sos1s_no_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 508:4-512:1 -/
+@[rust_loop]
+def instance.check_sos1s_no_deps_loop
+  (sit : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, sit1) ←
+    collections.MapIter.next id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey sit
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, s) := p
+    let os ← sos1.Sos1Constraint.impl.variables s
+    let r ← instance.check_set_no_deps os deps
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      instance.check_sos1s_no_deps_loop sit1 deps
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame id.VariableID) residual
+partial_fixpoint
+
+/-- [ommx_core::instance::check_sos1s_no_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 503:0-512:1 -/
+def instance.check_sos1s_no_deps
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let sit ←
+    collections.OrderedMap.iter id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1s
+  instance.check_sos1s_no_deps_loop sit deps
+
+/-- [ommx_core::instance::check_no_deps_active]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 514:0-528:1 -/
+def instance.check_no_deps_active
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (objective : linear.Linear N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (one_hots : collections.OrderedMap id.OneHotConstraintID
+  one_hot.OneHotConstraint)
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (deps : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let r ← instance.check_linear_no_deps scalarScalarInst objective deps
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let r1 ←
+      instance.check_constraints_no_deps scalarScalarInst constraints deps
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let r2 ←
+        instance.check_indicators_no_deps scalarScalarInst indicators deps
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let r3 ← instance.check_one_hots_no_deps one_hots deps
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let r4 ← instance.check_sos1s_no_deps sos1s deps
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok ())
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame id.VariableID) residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame id.VariableID) residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame id.VariableID) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame id.VariableID) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      Unit (core.convert.FromSame id.VariableID) residual
+
 /-- [ommx_core::instance::check_no_fixed_active]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 347:0-359:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 530:0-544:1 -/
 def instance.check_no_fixed_active
   {N : Type} (scalarScalarInst : scalar.Scalar N) (objective : linear.Linear N)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -2641,7 +3584,9 @@ def instance.check_no_fixed_active
   (indicators : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N))
   (one_hots : collections.OrderedMap id.OneHotConstraintID
-  one_hot.OneHotConstraint) (fixed : collections.OrderedMap id.VariableID N) :
+  one_hot.OneHotConstraint)
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (fixed : collections.OrderedMap id.VariableID N) :
   Result (core.result.Result Unit id.VariableID)
   := do
   let r ← instance.check_linear_unfixed scalarScalarInst objective fixed
@@ -2663,7 +3608,14 @@ def instance.check_no_fixed_active
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
-          ok (core.result.Result.Ok ())
+          let r4 ← instance.check_sos1s_unfixed scalarScalarInst sos1s fixed
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok ())
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame id.VariableID) residual
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame id.VariableID) residual
@@ -2678,7 +3630,7 @@ def instance.check_no_fixed_active
       Unit (core.convert.FromSame id.VariableID) residual
 
 /-- [ommx_core::instance::check_indicator_body_kinds]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 366:4-379:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 551:4-564:1 -/
 @[rust_loop]
 def instance.check_indicator_body_kinds_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2735,7 +3687,7 @@ def instance.check_indicator_body_kinds_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_indicator_body_kinds]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 361:0-379:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 546:0-564:1 -/
 def instance.check_indicator_body_kinds
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -2748,7 +3700,7 @@ def instance.check_indicator_body_kinds
   instance.check_indicator_body_kinds_loop scalarScalarInst it «variables»
 
 /-- [ommx_core::instance::check_disjoint_constraint_ids]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 386:4-393:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 571:4-578:1 -/
 @[rust_loop]
 def instance.check_disjoint_constraint_ids_loop
   {N : Type}
@@ -2777,7 +3729,7 @@ def instance.check_disjoint_constraint_ids_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_disjoint_constraint_ids]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 381:0-393:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 566:0-578:1 -/
 def instance.check_disjoint_constraint_ids
   {N : Type}
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -2792,7 +3744,7 @@ def instance.check_disjoint_constraint_ids
   instance.check_disjoint_constraint_ids_loop it constraints
 
 /-- [ommx_core::instance::check_disjoint_one_hot_ids]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 401:4-410:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 586:4-595:1 -/
 @[rust_loop]
 def instance.check_disjoint_one_hot_ids_loop
   {N : Type}
@@ -2831,7 +3783,7 @@ def instance.check_disjoint_one_hot_ids_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::check_disjoint_one_hot_ids]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 395:0-410:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 580:0-595:1 -/
 def instance.check_disjoint_one_hot_ids
   {N : Type}
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -2847,8 +3799,77 @@ def instance.check_disjoint_one_hot_ids
       one_hots
   instance.check_disjoint_one_hot_ids_loop it constraints indicators
 
+/-- [ommx_core::instance::check_disjoint_sos1_ids]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 604:4-614:1 -/
+@[rust_loop]
+def instance.check_disjoint_sos1_ids_loop
+  {N : Type} (it : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (one_hots : collections.OrderedMap id.OneHotConstraintID
+  one_hot.OneHotConstraint) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (s_id, _) := p
+    let raw ← id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.raw_id s_id
+    let ci ← id.ConstraintID.new raw
+    let b ←
+      collections.OrderedMap.contains_key
+        id.ConstraintID.Insts.Ommx_coreIdIdKey constraints ci
+    if b
+    then
+      ok (core.result.Result.Err (instance.InstanceError.DuplicateConstraintID
+        raw))
+    else
+      let ici ← id.IndicatorConstraintID.new raw
+      let b1 ←
+        collections.OrderedMap.contains_key
+          id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey indicators ici
+      if b1
+      then
+        ok (core.result.Result.Err
+          (instance.InstanceError.DuplicateConstraintID raw))
+      else
+        let ohci ← id.OneHotConstraintID.new raw
+        let b2 ←
+          collections.OrderedMap.contains_key
+            id.OneHotConstraintID.Insts.Ommx_coreIdIdKey one_hots ohci
+        if b2
+        then
+          ok (core.result.Result.Err
+            (instance.InstanceError.DuplicateConstraintID raw))
+        else
+          instance.check_disjoint_sos1_ids_loop it1 constraints indicators
+            one_hots
+partial_fixpoint
+
+/-- [ommx_core::instance::check_disjoint_sos1_ids]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 597:0-614:1 -/
+def instance.check_disjoint_sos1_ids
+  {N : Type}
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (one_hots : collections.OrderedMap id.OneHotConstraintID
+  one_hot.OneHotConstraint)
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint) :
+  Result (core.result.Result Unit instance.InstanceError)
+  := do
+  let it ←
+    collections.OrderedMap.iter id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1s
+  instance.check_disjoint_sos1_ids_loop it constraints indicators one_hots
+
 /-- [ommx_core::instance::max_opt_u64]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 412:0-425:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 616:0-629:1 -/
 def instance.max_opt_u64
   (a : Option Std.U64) (b : Option Std.U64) : Result (Option Std.U64) := do
   match a with
@@ -2863,7 +3884,7 @@ def instance.max_opt_u64
                 else ok b
 
 /-- [ommx_core::instance::advance_next_id]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 432:4-442:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 636:4-646:1 -/
 @[rust_loop]
 def instance.advance_next_id_loop
   (next : Option Std.U64) (count : Std.Usize) (i : Std.Usize) :
@@ -2884,7 +3905,7 @@ def instance.advance_next_id_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::advance_next_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 427:0-442:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 631:0-646:1 -/
 @[reducible]
 def instance.advance_next_id
   (next : Option Std.U64) (count : Std.Usize) :
@@ -2894,7 +3915,7 @@ def instance.advance_next_id
   instance.advance_next_id_loop next count 0#usize
 
 /-- [ommx_core::instance::map_linear_err]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 444:0-449:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 648:0-653:1 -/
 def instance.map_linear_err
   (err : linear.LinearError) : Result instance.IndicatorConversionError := do
   match err with
@@ -2904,7 +3925,7 @@ def instance.map_linear_err
     ok (instance.IndicatorConversionError.MissingVariable v)
 
 /-- [ommx_core::instance::row_has_sub_tol_coeff]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 456:4-462:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 660:4-666:1 -/
 @[rust_loop]
 def instance.row_has_sub_tol_coeff_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2926,7 +3947,7 @@ def instance.row_has_sub_tol_coeff_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::row_has_sub_tol_coeff]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 451:0-462:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 655:0-666:1 -/
 def instance.row_has_sub_tol_coeff
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -2937,8 +3958,94 @@ def instance.row_has_sub_tol_coeff
     collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
   instance.row_has_sub_tol_coeff_loop scalarScalarInst it tol
 
+/-- [ommx_core::instance::sos1_rows_have_sub_tol_coeff]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 715:4-723:1 -/
+@[rust_loop]
+def instance.sos1_rows_have_sub_tol_coeff_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.SetIter id.ConstraintID)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (tol : tolerance.Tolerance N) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok false
+  | some row_id =>
+    let o1 ←
+      collections.OrderedMap.get id.ConstraintID.Insts.Ommx_coreIdIdKey
+        constraints row_id
+    match o1 with
+    | none =>
+      instance.sos1_rows_have_sub_tol_coeff_loop scalarScalarInst it1
+        constraints tol
+    | some row =>
+      let l ← constraint.Constraint.impl.function row
+      let om ← linear.Linear.impl.terms scalarScalarInst l
+      let b ← instance.row_has_sub_tol_coeff scalarScalarInst om tol
+      if b
+      then ok true
+      else
+        instance.sos1_rows_have_sub_tol_coeff_loop scalarScalarInst it1
+          constraints tol
+partial_fixpoint
+
+/-- [ommx_core::instance::sos1_rows_have_sub_tol_coeff]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 709:0-723:1 -/
+def instance.sos1_rows_have_sub_tol_coeff
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (rows : collections.OrderedSet id.ConstraintID)
+  (tol : tolerance.Tolerance N) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedSet.iter id.ConstraintID.Insts.Ommx_coreIdIdKey rows
+  instance.sos1_rows_have_sub_tol_coeff_loop scalarScalarInst it constraints
+    tol
+
+/-- [ommx_core::instance::sos1_plan_has_sub_tol_source]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 731:4-738:1 -/
+@[rust_loop]
+def instance.sos1_plan_has_sub_tol_source_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (promotions : Slice (sos1_promotion.PlannedSos1BigM N))
+  (tol : tolerance.Tolerance N) (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len promotions
+  if i < i1
+  then
+    let psbm ← Slice.index_usize promotions i
+    let b ←
+      instance.sos1_rows_have_sub_tol_coeff scalarScalarInst constraints
+        psbm.relaxed_constraint_ids tol
+    if b
+    then ok true
+    else
+      let i2 ← i + 1#usize
+      instance.sos1_plan_has_sub_tol_source_loop scalarScalarInst constraints
+        promotions tol i2
+  else ok false
+partial_fixpoint
+
+/-- [ommx_core::instance::sos1_plan_has_sub_tol_source]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 725:0-738:1 -/
+@[reducible]
+def instance.sos1_plan_has_sub_tol_source
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (promotions : Slice (sos1_promotion.PlannedSos1BigM N))
+  (tol : tolerance.Tolerance N) :
+  Result Bool
+  := do
+  instance.sos1_plan_has_sub_tol_source_loop scalarScalarInst constraints
+    promotions tol 0#usize
+
 /-- [ommx_core::instance::plan_has_sub_tol_source]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 496:4-506:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 746:4-756:1 -/
 @[rust_loop]
 def instance.plan_has_sub_tol_source_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2973,7 +4080,7 @@ def instance.plan_has_sub_tol_source_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::plan_has_sub_tol_source]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 490:0-506:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 740:0-756:1 -/
 @[reducible]
 def instance.plan_has_sub_tol_source
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2986,7 +4093,7 @@ def instance.plan_has_sub_tol_source
     tol 0#usize
 
 /-- [ommx_core::instance::step_next_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 508:0-513:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 758:0-763:1 -/
 def instance.step_next_id
   (next : Option Std.U64) : Result (Option Std.U64) := do
   match next with
@@ -2994,7 +4101,7 @@ def instance.step_next_id
   | some raw => ok (U64.checked_add raw 1#u64)
 
 /-- [ommx_core::instance::commit_one_hot_promotions]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 522:4-531:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 772:4-781:5 -/
 @[rust_loop]
 def instance.commit_one_hot_promotions_loop
   {N : Type}
@@ -3029,7 +4136,7 @@ def instance.commit_one_hot_promotions_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::commit_one_hot_promotions]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 515:0-533:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 765:0-783:1 -/
 @[reducible]
 def instance.commit_one_hot_promotions
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3045,8 +4152,182 @@ def instance.commit_one_hot_promotions
   instance.commit_one_hot_promotions_loop constraints one_hots next_id
     promotions 0#usize
 
+/-- [ommx_core::instance::apply_tightened_bounds]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 790:4-794:5 -/
+@[rust_loop]
+def instance.apply_tightened_bounds_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (bound.Bound N))
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N)) :
+  Result (collections.OrderedMap id.VariableID
+    (decision_variable.DecisionVariable N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok «variables»
+  | some p =>
+    let (var_id, interval) := p
+    let (o1, variables1) ←
+      collections.OrderedMap.remove id.VariableID.Insts.Ommx_coreIdIdKey
+        «variables» var_id
+    match o1 with
+    | none =>
+      instance.apply_tightened_bounds_loop scalarScalarInst it1 variables1
+    | some dv =>
+      let b ←
+        bound.Bound.Insts.CoreCloneClone.clone
+          scalarScalarInst.corecloneCloneInst interval
+      let dv1 ←
+        decision_variable.DecisionVariable.with_bound scalarScalarInst dv b
+      let (_, variables2) ←
+        collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+          variables1 var_id dv1
+      instance.apply_tightened_bounds_loop scalarScalarInst it1 variables2
+partial_fixpoint
+
+/-- [ommx_core::instance::apply_tightened_bounds]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 785:0-796:1 -/
+def instance.apply_tightened_bounds
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (tightened : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (collections.OrderedMap id.VariableID
+    (decision_variable.DecisionVariable N))
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey tightened
+  instance.apply_tightened_bounds_loop scalarScalarInst it «variables»
+
+/-- [ommx_core::instance::remove_constraint_set]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 803:4-805:5 -/
+@[rust_loop]
+def instance.remove_constraint_set_loop
+  {N : Type} (it : collections.SetIter id.ConstraintID)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) :
+  Result (collections.OrderedMap id.ConstraintID (constraint.Constraint N))
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok constraints
+  | some cid =>
+    let (_, constraints1) ←
+      collections.OrderedMap.remove id.ConstraintID.Insts.Ommx_coreIdIdKey
+        constraints cid
+    instance.remove_constraint_set_loop it1 constraints1
+partial_fixpoint
+
+/-- [ommx_core::instance::remove_constraint_set]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 798:0-807:1 -/
+def instance.remove_constraint_set
+  {N : Type}
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (ids : collections.OrderedSet id.ConstraintID) :
+  Result (collections.OrderedMap id.ConstraintID (constraint.Constraint N))
+  := do
+  let it ←
+    collections.OrderedSet.iter id.ConstraintID.Insts.Ommx_coreIdIdKey ids
+  instance.remove_constraint_set_loop it constraints
+
+/-- [ommx_core::instance::insert_fresh_selector_deps]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 814:4-816:5 -/
+@[rust_loop]
+def instance.insert_fresh_selector_deps_loop
+  (it : collections.MapIter id.VariableID id.VariableID)
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok dependencies
+  | some p =>
+    let (member, selector) := p
+    let (_, dependencies1) ←
+      collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+        dependencies selector (sos1.DependencyExpr.NonzeroIndicator member)
+    instance.insert_fresh_selector_deps_loop it1 dependencies1
+partial_fixpoint
+
+/-- [ommx_core::instance::insert_fresh_selector_deps]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 809:0-818:1 -/
+def instance.insert_fresh_selector_deps
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  (fresh_selectors : collections.OrderedMap id.VariableID id.VariableID) :
+  Result (collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      fresh_selectors
+  instance.insert_fresh_selector_deps_loop it dependencies
+
+/-- [ommx_core::instance::commit_sos1_promotions]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 831:4-838:5 -/
+@[rust_loop]
+def instance.commit_sos1_promotions_loop
+  {N : Type}
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  (next_id : Option Std.U64)
+  (promotions : Slice (sos1_promotion.PlannedSos1BigM N)) (i : Std.Usize) :
+  Result ((collections.OrderedMap id.ConstraintID (constraint.Constraint N)) ×
+    (collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint) ×
+    (collections.OrderedMap id.VariableID sos1.DependencyExpr) × (Option
+    Std.U64))
+  := do
+  let i1 := Slice.len promotions
+  if i < i1
+  then
+    let planned ← Slice.index_usize promotions i
+    let constraints1 ←
+      instance.remove_constraint_set constraints planned.relaxed_constraint_ids
+    let sc ←
+      sos1.Sos1Constraint.Insts.CoreCloneClone.clone planned.sos1_constraint
+    let (_, sos1s1) ←
+      collections.OrderedMap.insert id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+        sos1s planned.sos1_constraint_id sc
+    let dependencies1 ←
+      instance.insert_fresh_selector_deps dependencies planned.fresh_selectors
+    let next_id1 ← instance.step_next_id next_id
+    let i2 ← i + 1#usize
+    instance.commit_sos1_promotions_loop constraints1 sos1s1 dependencies1
+      next_id1 promotions i2
+  else ok (constraints, sos1s, dependencies, next_id)
+partial_fixpoint
+
+/-- [ommx_core::instance::commit_sos1_promotions]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 820:0-840:1 -/
+def instance.commit_sos1_promotions
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  (next_id : Option Std.U64)
+  (tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N))
+  (promotions : Slice (sos1_promotion.PlannedSos1BigM N)) :
+  Result ((collections.OrderedMap id.VariableID
+    (decision_variable.DecisionVariable N)) × (collections.OrderedMap
+    id.ConstraintID (constraint.Constraint N)) × (collections.OrderedMap
+    id.Sos1ConstraintID sos1.Sos1Constraint) × (collections.OrderedMap
+    id.VariableID sos1.DependencyExpr) × (Option Std.U64))
+  := do
+  let next_vars ←
+    instance.apply_tightened_bounds scalarScalarInst «variables»
+      tightened_bounds
+  let (constraints1, sos1s1, dependencies1, next_id1) ←
+    instance.commit_sos1_promotions_loop constraints sos1s dependencies next_id
+      promotions 0#usize
+  ok (next_vars, constraints1, sos1s1, dependencies1, next_id1)
+
 /-- [ommx_core::instance::is_variable_value_consistent]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 535:0-545:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 842:0-852:1 -/
 def instance.is_variable_value_consistent
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -3064,7 +4345,7 @@ def instance.is_variable_value_consistent
       dv val tol
 
 /-- [ommx_core::instance::validate_incoming_fixes]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 554:4-569:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 861:4-876:1 -/
 @[rust_loop]
 def instance.validate_incoming_fixes_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3111,7 +4392,7 @@ def instance.validate_incoming_fixes_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::validate_incoming_fixes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 547:0-569:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 854:0-876:1 -/
 def instance.validate_incoming_fixes
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -3127,7 +4408,7 @@ def instance.validate_incoming_fixes
     existing_fixed tol
 
 /-- [ommx_core::instance::check_existing_expanded]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 571:0-588:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 878:0-895:1 -/
 def instance.check_existing_expanded
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (expanded : collections.OrderedMap id.VariableID N) (var_id : id.VariableID)
@@ -3150,7 +4431,7 @@ def instance.check_existing_expanded
         (promotion.BatchInfeasibility.ConflictingDerivedFixes var_id t t1))
 
 /-- [ommx_core::instance::merge_propagated_fixes]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 598:4-619:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 905:4-926:1 -/
 @[rust_loop]
 def instance.merge_propagated_fixes_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3193,7 +4474,7 @@ def instance.merge_propagated_fixes_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::merge_propagated_fixes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 590:0-619:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 897:0-926:1 -/
 def instance.merge_propagated_fixes
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (expanded : collections.OrderedMap id.VariableID N)
@@ -3500,7 +4781,7 @@ def one_hot.OneHotPropagateError.is_conflict
   | one_hot.OneHotPropagateError.InvalidFixedValue _ _ => ok false
 
 /-- [ommx_core::instance::propagate_one_hot_pass]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 630:4-657:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 937:4-964:1 -/
 @[rust_loop]
 def instance.propagate_one_hot_pass_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3566,7 +4847,7 @@ def instance.propagate_one_hot_pass_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::propagate_one_hot_pass]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 621:0-657:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 928:0-964:1 -/
 def instance.propagate_one_hot_pass
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (one_hots : collections.OrderedMap id.OneHotConstraintID
@@ -3585,8 +4866,269 @@ def instance.propagate_one_hot_pass
   instance.propagate_one_hot_pass_loop scalarScalarInst it expanded tol changed
     guarded next_one_hots
 
+/-- [ommx_core::sos1::set_all_zero_sos1]: loop 0:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 177:4-179:5 -/
+@[rust_loop]
+def sos1.set_all_zero_sos1_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.SetIter id.VariableID)
+  (additional : collections.OrderedMap id.VariableID N) :
+  Result (collections.OrderedMap id.VariableID N)
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok additional
+  | some var_id =>
+    let t ← scalarScalarInst.zero
+    let (_, additional1) ←
+      collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+        additional var_id t
+    sos1.set_all_zero_sos1_loop scalarScalarInst it1 additional1
+partial_fixpoint
+
+/-- [ommx_core::sos1::set_all_zero_sos1]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 174:0-181:1 -/
+def sos1.set_all_zero_sos1
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (unfixed : collections.OrderedSet id.VariableID) :
+  Result (collections.OrderedMap id.VariableID N)
+  := do
+  let additional ←
+    collections.OrderedMap.new N id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey unfixed
+  sos1.set_all_zero_sos1_loop scalarScalarInst it additional
+
+/-- [ommx_core::sos1::scan_sos1_members]: loop 0:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 144:4-172:1 -/
+@[rust_loop]
+def sos1.scan_sos1_members_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.SetIter id.VariableID)
+  (state : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N) (fixed_nonzero : Option id.VariableID)
+  (unfixed : collections.OrderedSet id.VariableID) (fixed_deviation : N) :
+  Result (core.result.Result ((Option id.VariableID) × (collections.OrderedSet
+    id.VariableID) × N) (sos1.Sos1PropagateError N))
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none =>
+    ok (core.result.Result.Ok (fixed_nonzero, unfixed, fixed_deviation))
+  | some var_id =>
+    let o1 ←
+      collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey state
+        var_id
+    match o1 with
+    | none =>
+      let (_, unfixed1) ←
+        collections.OrderedSet.insert id.VariableID.Insts.Ommx_coreIdIdKey
+          unfixed var_id
+      sos1.scan_sos1_members_loop scalarScalarInst it1 state tol fixed_nonzero
+        unfixed1 fixed_deviation
+    | some val =>
+      let b ← scalarScalarInst.is_finite val
+      if b
+      then
+        let b1 ← tolerance.Tolerance.approx_is_zero scalarScalarInst tol val
+        if b1
+        then
+          let abs_val ← scalarScalarInst.abs_ref val
+          let b2 ← scalarScalarInst.lt_ref fixed_deviation abs_val
+          if b2
+          then
+            sos1.scan_sos1_members_loop scalarScalarInst it1 state tol
+              fixed_nonzero unfixed abs_val
+          else
+            sos1.scan_sos1_members_loop scalarScalarInst it1 state tol
+              fixed_nonzero unfixed fixed_deviation
+        else
+          match fixed_nonzero with
+          | none =>
+            sos1.scan_sos1_members_loop scalarScalarInst it1 state tol o
+              unfixed fixed_deviation
+          | some first =>
+            ok (core.result.Result.Err (sos1.Sos1PropagateError.MultipleNonzero
+              first var_id))
+      else
+        let t ← scalarScalarInst.corecloneCloneInst.clone val
+        ok (core.result.Result.Err (sos1.Sos1PropagateError.NonFiniteValue
+          var_id t))
+partial_fixpoint
+
+/-- [ommx_core::sos1::scan_sos1_members]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 135:0-172:1 -/
+def sos1.scan_sos1_members
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  («variables» : collections.OrderedSet id.VariableID)
+  (state : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N) :
+  Result (core.result.Result ((Option id.VariableID) × (collections.OrderedSet
+    id.VariableID) × N) (sos1.Sos1PropagateError N))
+  := do
+  let unfixed ←
+    collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let fixed_deviation ← scalarScalarInst.zero
+  let it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      «variables»
+  sos1.scan_sos1_members_loop scalarScalarInst it state tol none unfixed
+    fixed_deviation
+
+/-- [ommx_core::sos1::{ommx_core::sos1::Sos1Constraint}::propagate]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 211:4-239:5
+    Visibility: public -/
+def sos1.Sos1Constraint.propagate
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : sos1.Sos1Constraint)
+  (state : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N) :
+  Result (core.result.Result (sos1.Sos1PropagateOutcome ×
+    (collections.OrderedMap id.VariableID N)) (sos1.Sos1PropagateError N))
+  := do
+  let r ← sos1.scan_sos1_members scalarScalarInst self.variables state tol
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (fixed_nonzero, unfixed, fixed_deviation) := val
+    let b := core.option.Option.is_some fixed_nonzero
+    if b
+    then
+      let t ← tolerance.Tolerance.impl.eps scalarScalarInst tol
+      let b1 ← scalarScalarInst.le_ref fixed_deviation t
+      if b1
+      then
+        let additional ← sos1.set_all_zero_sos1 scalarScalarInst unfixed
+        ok (core.result.Result.Ok (sos1.Sos1PropagateOutcome.Consumed self,
+          additional))
+      else
+        ok (core.result.Result.Err
+          (sos1.Sos1PropagateError.FixedDeviationExceedsTolerance
+          fixed_deviation))
+    else
+      let b1 ←
+        collections.OrderedSet.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
+          unfixed
+      if b1
+      then
+        let t ← tolerance.Tolerance.impl.eps scalarScalarInst tol
+        let b2 ← scalarScalarInst.le_ref fixed_deviation t
+        if b2
+        then
+          let om ←
+            collections.OrderedMap.new N id.VariableID.Insts.Ommx_coreIdIdKey
+          ok (core.result.Result.Ok (sos1.Sos1PropagateOutcome.Consumed self,
+            om))
+        else
+          ok (core.result.Result.Err
+            (sos1.Sos1PropagateError.FixedDeviationExceedsTolerance
+            fixed_deviation))
+      else
+        let om ←
+          collections.OrderedMap.new N id.VariableID.Insts.Ommx_coreIdIdKey
+        ok (core.result.Result.Ok (sos1.Sos1PropagateOutcome.Active
+          { «variables» := unfixed }, om))
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (sos1.Sos1PropagateOutcome × (collections.OrderedMap id.VariableID N))
+      (core.convert.FromSame (sos1.Sos1PropagateError N)) residual
+
+/-- [ommx_core::sos1::{ommx_core::sos1::Sos1PropagateError<N>}::is_conflict]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 56:4-58:5
+    Visibility: public -/
+def sos1.Sos1PropagateError.is_conflict
+  {N : Type} (self : sos1.Sos1PropagateError N) : Result Bool := do
+  match self with
+  | sos1.Sos1PropagateError.NonFiniteValue _ _ => ok false
+  | sos1.Sos1PropagateError.MultipleNonzero _ _ => ok true
+  | sos1.Sos1PropagateError.FixedDeviationExceedsTolerance _ => ok false
+
+/-- [ommx_core::instance::propagate_sos1_pass]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 975:4-1002:1 -/
+@[rust_loop]
+def instance.propagate_sos1_pass_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
+  (expanded : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N) (changed : Bool) (guarded : Bool)
+  (next_sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  :
+  Result (core.result.Result ((collections.OrderedMap id.Sos1ConstraintID
+    sos1.Sos1Constraint) × (collections.OrderedMap id.VariableID N) × Bool)
+    (promotion.ReifyBatchError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok (next_sos1s, expanded, changed))
+  | some p =>
+    let (s_id, s) := p
+    let sc ← sos1.Sos1Constraint.Insts.CoreCloneClone.clone s
+    let r ← sos1.Sos1Constraint.propagate scalarScalarInst sc expanded tol
+    match r with
+    | core.result.Result.Ok p1 =>
+      let (outcome, additional) := p1
+      let r1 ←
+        instance.merge_propagated_fixes scalarScalarInst expanded additional
+          tol changed guarded
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let (next_exp, next_chg) := val
+        match outcome with
+        | sos1.Sos1PropagateOutcome.Active kept =>
+          let (_, next_sos1s1) ←
+            collections.OrderedMap.insert
+              id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey next_sos1s s_id kept
+          instance.propagate_sos1_pass_loop scalarScalarInst it1 next_exp tol
+            next_chg guarded next_sos1s1
+        | sos1.Sos1PropagateOutcome.Consumed _ =>
+          instance.propagate_sos1_pass_loop scalarScalarInst it1 next_exp tol
+            next_chg guarded next_sos1s
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          ((collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint) ×
+          (collections.OrderedMap id.VariableID N) × Bool)
+          (core.convert.FromSame (promotion.ReifyBatchError N)) residual
+    | core.result.Result.Err err =>
+      let b ← sos1.Sos1PropagateError.is_conflict err
+      if b
+      then
+        if guarded
+        then
+          ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
+            (promotion.BatchOperationalError.Sos1Propagation err)))
+        else
+          ok (core.result.Result.Err (promotion.ReifyBatchError.Infeasible
+            (promotion.BatchInfeasibility.Sos1PropagationConflict err)))
+      else
+        ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
+          (promotion.BatchOperationalError.Sos1Propagation err)))
+partial_fixpoint
+
+/-- [ommx_core::instance::propagate_sos1_pass]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 966:0-1002:1 -/
+def instance.propagate_sos1_pass
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (expanded : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N) (changed : Bool) (guarded : Bool) :
+  Result (core.result.Result ((collections.OrderedMap id.Sos1ConstraintID
+    sos1.Sos1Constraint) × (collections.OrderedMap id.VariableID N) × Bool)
+    (promotion.ReifyBatchError N))
+  := do
+  let next_sos1s ←
+    collections.OrderedMap.new sos1.Sos1Constraint
+      id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1s
+  instance.propagate_sos1_pass_loop scalarScalarInst it expanded tol changed
+    guarded next_sos1s
+
 /-- [ommx_core::instance::propagate_indicators_pass]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 669:4-695:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1014:4-1040:1 -/
 @[rust_loop]
 def instance.propagate_indicators_pass_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3643,7 +5185,7 @@ def instance.propagate_indicators_pass_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::propagate_indicators_pass]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 659:0-695:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1004:0-1040:1 -/
 def instance.propagate_indicators_pass
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (indicators : collections.OrderedMap id.IndicatorConstraintID
@@ -3667,7 +5209,7 @@ def instance.propagate_indicators_pass
     next_id expanded tol next_indicators
 
 /-- [ommx_core::instance::propagate_fixed_point]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 703:4-726:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1048:4-1074:1 -/
 @[rust_loop]
 def instance.propagate_fixed_point_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3684,34 +5226,47 @@ def instance.propagate_fixed_point_loop
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue val =>
-      let (next_oh, next_exp, changed) := val
+      let (next_oh, next_exp, changed1) := val
       let r1 ←
-        instance.propagate_indicators_pass scalarScalarInst state.indicators
-          state.constraints state.next_id next_exp tol
+        instance.propagate_sos1_pass scalarScalarInst state.sos1s next_exp tol
+          changed1 guarded
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
       | core.ops.control_flow.ControlFlow.Continue val1 =>
-        let (next_ind, next_cons, next_nid) := val1
-        if changed
-        then
-          let fuel1 ← fuel - 1#usize
-          instance.propagate_fixed_point_loop scalarScalarInst
-            {
-              one_hots := next_oh,
-              indicators := next_ind,
-              constraints := next_cons,
-              next_id := next_nid,
-              expanded := next_exp
-            } tol guarded fuel1
-        else
-          ok (core.result.Result.Ok
-            {
-              one_hots := next_oh,
-              indicators := next_ind,
-              constraints := next_cons,
-              next_id := next_nid,
-              expanded := next_exp
-            })
+        let (next_sos1, next_exp2, changed2) := val1
+        let r2 ←
+          instance.propagate_indicators_pass scalarScalarInst state.indicators
+            state.constraints state.next_id next_exp2 tol
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let (next_ind, next_cons, next_nid) := val2
+          if changed2
+          then
+            let fuel1 ← fuel - 1#usize
+            instance.propagate_fixed_point_loop scalarScalarInst
+              {
+                one_hots := next_oh,
+                sos1s := next_sos1,
+                indicators := next_ind,
+                constraints := next_cons,
+                next_id := next_nid,
+                expanded := next_exp2
+              } tol guarded fuel1
+          else
+            ok (core.result.Result.Ok
+              {
+                one_hots := next_oh,
+                sos1s := next_sos1,
+                indicators := next_ind,
+                constraints := next_cons,
+                next_id := next_nid,
+                expanded := next_exp2
+              })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (instance.PropagationState N) (core.convert.FromSame
+            (promotion.ReifyBatchError N)) residual
       | core.ops.control_flow.ControlFlow.Break residual =>
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           (instance.PropagationState N) (core.convert.FromSame
@@ -3726,7 +5281,7 @@ def instance.propagate_fixed_point_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::propagate_fixed_point]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 697:0-726:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1042:0-1074:1 -/
 @[reducible]
 def instance.propagate_fixed_point
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3737,8 +5292,135 @@ def instance.propagate_fixed_point
   := do
   instance.propagate_fixed_point_loop scalarScalarInst state tol guarded fuel
 
+/-- [ommx_core::sos1::{ommx_core::sos1::DependencyExpr}::evaluate_value]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 111:4-121:5
+    Visibility: public -/
+def sos1.DependencyExpr.evaluate_value
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : sos1.DependencyExpr)
+  (source_value : N) (tol : tolerance.Tolerance N) :
+  Result N
+  := do
+  let b ←
+    tolerance.Tolerance.approx_is_zero scalarScalarInst tol source_value
+  if b
+  then scalarScalarInst.zero
+  else scalarScalarInst.one
+
+/-- [ommx_core::instance::eval_fixed_dependency]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1076:0-1085:1 -/
+def instance.eval_fixed_dependency
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (fixed_values : collections.OrderedMap id.VariableID N)
+  (dep : sos1.DependencyExpr) (tol : tolerance.Tolerance N) :
+  Result (Option N)
+  := do
+  let vi ← sos1.DependencyExpr.source_variable dep
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+      fixed_values vi
+  match o with
+  | none => ok none
+  | some m_val =>
+    let t ← sos1.DependencyExpr.evaluate_value scalarScalarInst dep m_val tol
+    ok (some t)
+
+/-- [ommx_core::instance::fixed_value_conflicts]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1092:0-1102:1 -/
+def instance.fixed_value_conflicts
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (fixed_values : collections.OrderedMap id.VariableID N)
+  (var_id : id.VariableID) (val : N) (tol : tolerance.Tolerance N) :
+  Result Bool
+  := do
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+      fixed_values var_id
+  match o with
+  | none => ok false
+  | some prev =>
+    let b ← tolerance.Tolerance.approx_eq scalarScalarInst tol prev val
+    ok (¬ b)
+
+/-- [ommx_core::instance::normalize_constant_dependencies]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1112:4-1130:1 -/
+@[rust_loop]
+def instance.normalize_constant_dependencies_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID sos1.DependencyExpr)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (fixed_values : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N)
+  (remaining : collections.OrderedMap id.VariableID sos1.DependencyExpr) :
+  Result (core.result.Result ((collections.OrderedMap id.VariableID
+    sos1.DependencyExpr) × (collections.OrderedMap id.VariableID N))
+    (promotion.ReifyBatchError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok (remaining, fixed_values))
+  | some p =>
+    let (sel_id, dep) := p
+    let o1 ←
+      instance.eval_fixed_dependency scalarScalarInst fixed_values dep tol
+    match o1 with
+    | none =>
+      let (_, remaining1) ←
+        collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+          remaining sel_id dep
+      instance.normalize_constant_dependencies_loop scalarScalarInst it1
+        «variables» fixed_values tol remaining1
+    | some sel_val =>
+      let b ←
+        instance.is_variable_value_consistent scalarScalarInst «variables»
+          sel_id sel_val tol
+      if b
+      then
+        let b1 ←
+          instance.fixed_value_conflicts scalarScalarInst fixed_values sel_id
+            sel_val tol
+        if b1
+        then
+          ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
+            (promotion.BatchOperationalError.DependencyValueInconsistent sel_id
+            sel_val)))
+        else
+          let (_, fixed_values1) ←
+            collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+              fixed_values sel_id sel_val
+          instance.normalize_constant_dependencies_loop scalarScalarInst it1
+            «variables» fixed_values1 tol remaining
+      else
+        ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
+          (promotion.BatchOperationalError.DependencyValueInconsistent sel_id
+          sel_val)))
+partial_fixpoint
+
+/-- [ommx_core::instance::normalize_constant_dependencies]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1104:0-1130:1 -/
+def instance.normalize_constant_dependencies
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  («variables» : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  (fixed_values : collections.OrderedMap id.VariableID N)
+  (tol : tolerance.Tolerance N) :
+  Result (core.result.Result ((collections.OrderedMap id.VariableID
+    sos1.DependencyExpr) × (collections.OrderedMap id.VariableID N))
+    (promotion.ReifyBatchError N))
+  := do
+  let remaining ←
+    collections.OrderedMap.new sos1.DependencyExpr
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      dependencies
+  instance.normalize_constant_dependencies_loop scalarScalarInst it
+    «variables» fixed_values tol remaining
+
 /-- [ommx_core::instance::commit_expanded_fixed_values]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 736:4-777:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1140:4-1181:1 -/
 @[rust_loop]
 def instance.commit_expanded_fixed_values_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3851,7 +5533,7 @@ def instance.commit_expanded_fixed_values_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::commit_expanded_fixed_values]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 728:0-777:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1132:0-1181:1 -/
 def instance.commit_expanded_fixed_values
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -3868,7 +5550,7 @@ def instance.commit_expanded_fixed_values
     fixed_values tol guarded
 
 /-- [ommx_core::instance::partial_evaluate_constraints]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 785:4-790:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1189:4-1194:1 -/
 @[rust_loop]
 def instance.partial_evaluate_constraints_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -3904,7 +5586,7 @@ def instance.partial_evaluate_constraints_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::partial_evaluate_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 779:0-790:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1183:0-1194:1 -/
 def instance.partial_evaluate_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -3921,7 +5603,7 @@ def instance.partial_evaluate_constraints
   instance.partial_evaluate_constraints_loop scalarScalarInst it fixed updated
 
 /-- [ommx_core::promotion::is_one_hot_determined]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 804:4-810:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 936:4-942:1
     Visibility: public -/
 @[rust_loop]
 def promotion.is_one_hot_determined_loop
@@ -3942,7 +5624,7 @@ def promotion.is_one_hot_determined_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::is_one_hot_determined]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 799:0-810:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 931:0-942:1
     Visibility: public -/
 def promotion.is_one_hot_determined
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -3955,7 +5637,7 @@ def promotion.is_one_hot_determined
   promotion.is_one_hot_determined_loop PromotionViewInst it view
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotPromotionError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 49:9-49:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 63:9-63:14
     Visibility: public -/
 def promotion.OneHotPromotionError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -3997,7 +5679,7 @@ def promotion.OneHotPromotionError.Insts.CoreCloneClone.clone
     ok (promotion.OneHotPromotionError.ConstraintIDExhausted ci i)
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReifyError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 114:9-114:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 173:9-173:14
     Visibility: public -/
 def promotion.OneHotReifyError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -4034,7 +5716,7 @@ def promotion.OneHotReifyError.Insts.CoreCloneClone.clone
     ok (promotion.OneHotReifyError.UnexpectedConstant ci)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReifyError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 114:9-114:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 173:9-173:14 -/
 @[reducible]
 def promotion.OneHotReifyError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -4044,7 +5726,7 @@ def promotion.OneHotReifyError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifiedPromotion<Id, E>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 98:9-98:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 157:9-157:14
     Visibility: public -/
 def promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
   {Id : Type} {E : Type} (corecloneCloneInst : core.clone.Clone Id)
@@ -4068,7 +5750,7 @@ def promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
     ok (promotion.ReifiedPromotion.Rejected t)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 842:4-844:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1383:4-1385:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4077,8 +5759,240 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id
   := do
   ok self.next_constraint_id
 
+/-- [ommx_core::instance::selector_in_sos1s]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1319:4-1325:1 -/
+@[rust_loop]
+def instance.selector_in_sos1s_loop
+  (it : collections.MapIter id.Sos1ConstraintID sos1.Sos1Constraint)
+  (selector : id.VariableID) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok false
+  | some p =>
+    let (_, s) := p
+    let os ← sos1.Sos1Constraint.impl.variables s
+    let b ←
+      collections.OrderedSet.contains id.VariableID.Insts.Ommx_coreIdIdKey os
+        selector
+    if b
+    then ok true
+    else instance.selector_in_sos1s_loop it1 selector
+partial_fixpoint
+
+/-- [ommx_core::instance::selector_in_sos1s]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1314:0-1325:1 -/
+def instance.selector_in_sos1s
+  (sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  (selector : id.VariableID) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+      sos1s
+  instance.selector_in_sos1s_loop it selector
+
+/-- [ommx_core::instance::selector_in_one_hots]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1306:4-1312:1 -/
+@[rust_loop]
+def instance.selector_in_one_hots_loop
+  (it : collections.MapIter id.OneHotConstraintID one_hot.OneHotConstraint)
+  (selector : id.VariableID) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.OneHotConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok false
+  | some p =>
+    let (_, oh) := p
+    let os ← one_hot.OneHotConstraint.impl.variables oh
+    let b ←
+      collections.OrderedSet.contains id.VariableID.Insts.Ommx_coreIdIdKey os
+        selector
+    if b
+    then ok true
+    else instance.selector_in_one_hots_loop it1 selector
+partial_fixpoint
+
+/-- [ommx_core::instance::selector_in_one_hots]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1301:0-1312:1 -/
+def instance.selector_in_one_hots
+  (one_hots : collections.OrderedMap id.OneHotConstraintID
+  one_hot.OneHotConstraint) (selector : id.VariableID) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.OneHotConstraintID.Insts.Ommx_coreIdIdKey
+      one_hots
+  instance.selector_in_one_hots_loop it selector
+
+/-- [ommx_core::instance::selector_in_indicators]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1293:4-1299:1 -/
+@[rust_loop]
+def instance.selector_in_indicators_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N)) (selector : id.VariableID) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok false
+  | some p =>
+    let (_, ic) := p
+    let vi ← indicator.IndicatorConstraint.impl.indicator_variable ic
+    let b ← id.VariableID.Insts.CoreCmpPartialEqVariableID.eq vi selector
+    if b
+    then ok true
+    else
+      let l ← indicator.IndicatorConstraint.impl.function ic
+      let om ← linear.Linear.impl.terms scalarScalarInst l
+      let b1 ←
+        collections.OrderedMap.contains_key
+          id.VariableID.Insts.Ommx_coreIdIdKey om selector
+      if b1
+      then ok true
+      else instance.selector_in_indicators_loop scalarScalarInst it1 selector
+partial_fixpoint
+
+/-- [ommx_core::instance::selector_in_indicators]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1288:0-1299:1 -/
+def instance.selector_in_indicators
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (indicators : collections.OrderedMap id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N)) (selector : id.VariableID) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+      indicators
+  instance.selector_in_indicators_loop scalarScalarInst it selector
+
+/-- [ommx_core::instance::is_allowed_row]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1248:0-1268:1 -/
+def instance.is_allowed_row
+  (cid : id.ConstraintID) (cardinality : id.ConstraintID)
+  (upper_link : Option id.ConstraintID) (lower_link : Option id.ConstraintID) :
+  Result Bool
+  := do
+  let b ←
+    id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq cid cardinality
+  if b
+  then ok true
+  else
+    match upper_link with
+    | none =>
+      match lower_link with
+      | none => ok false
+      | some l =>
+        let b1 ← id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq cid l
+        if b1
+        then ok true
+        else ok false
+    | some u =>
+      let b1 ← id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq cid u
+      if b1
+      then ok true
+      else
+        match lower_link with
+        | none => ok false
+        | some l =>
+          let b2 ←
+            id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq cid l
+          if b2
+          then ok true
+          else ok false
+
+/-- [ommx_core::instance::selector_in_other_constraints]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1278:4-1286:1 -/
+@[rust_loop]
+def instance.selector_in_other_constraints_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.ConstraintID (constraint.Constraint N))
+  (selector : id.VariableID) (cardinality : id.ConstraintID)
+  (upper_link : Option id.ConstraintID) (lower_link : Option id.ConstraintID) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok false
+  | some p =>
+    let (cid, c) := p
+    let b ← instance.is_allowed_row cid cardinality upper_link lower_link
+    if b
+    then
+      instance.selector_in_other_constraints_loop scalarScalarInst it1 selector
+        cardinality upper_link lower_link
+    else
+      let l ← constraint.Constraint.impl.function c
+      let om ← linear.Linear.impl.terms scalarScalarInst l
+      let b1 ←
+        collections.OrderedMap.contains_key
+          id.VariableID.Insts.Ommx_coreIdIdKey om selector
+      if b1
+      then ok true
+      else
+        instance.selector_in_other_constraints_loop scalarScalarInst it1
+          selector cardinality upper_link lower_link
+partial_fixpoint
+
+/-- [ommx_core::instance::selector_in_other_constraints]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1270:0-1286:1 -/
+def instance.selector_in_other_constraints
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N)) (selector : id.VariableID) (cardinality : id.ConstraintID)
+  (upper_link : Option id.ConstraintID) (lower_link : Option id.ConstraintID) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      constraints
+  instance.selector_in_other_constraints_loop scalarScalarInst it selector
+    cardinality upper_link lower_link
+
+/-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::selector_used_outside]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1355:4-1381:5
+    Visibility: public -/
+def
+  instance.Instance.Insts.Ommx_corePromotionPromotionView.selector_used_outside
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
+  (selector : id.VariableID) (cardinality : id.ConstraintID)
+  (upper_link : Option id.ConstraintID) (lower_link : Option id.ConstraintID) :
+  Result Bool
+  := do
+  let om ← linear.Linear.impl.terms scalarScalarInst self.objective
+  let b ←
+    collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey om
+      selector
+  if b
+  then ok true
+  else
+    let b1 ←
+      instance.selector_in_other_constraints scalarScalarInst self.constraints
+        selector cardinality upper_link lower_link
+    if b1
+    then ok true
+    else
+      let b2 ←
+        instance.selector_in_indicators scalarScalarInst
+          self.indicator_constraints selector
+      if b2
+      then ok true
+      else
+        let b3 ←
+          instance.selector_in_one_hots self.one_hot_constraints selector
+        if b3
+        then ok true
+        else instance.selector_in_sos1s self.sos1_constraints selector
+
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::regular_row]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 835:4-840:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1348:4-1353:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4096,8 +6010,19 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
         scalarScalarInst.corecloneCloneInst c
     ok (promotion.RegularRowLookup.Linear c1)
 
+/-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::is_dependent]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1344:4-1346:5
+    Visibility: public -/
+def instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
+  (var_id : id.VariableID) :
+  Result Bool
+  := do
+  collections.OrderedMap.contains_key id.VariableID.Insts.Ommx_coreIdIdKey
+    self.dependencies var_id
+
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::fixed_value]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 828:4-833:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1337:4-1342:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4113,7 +6038,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
               ok (some t)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::decision_variable]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 820:4-825:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1329:4-1334:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4132,7 +6057,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
     ok (some dv1)
 
 /-- Trait implementation: [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 818:0-845:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1327:0-1386:1 -/
 @[reducible]
 def instance.Instance.Insts.Ommx_corePromotionPromotionView {N : Type}
   (scalarScalarInst : scalar.Scalar N) : promotion.PromotionView
@@ -4143,8 +6068,14 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView {N : Type}
   fixed_value :=
     instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
     scalarScalarInst
+  is_dependent :=
+    instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
+    scalarScalarInst
   regular_row :=
     instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
+    scalarScalarInst
+  selector_used_outside :=
+    instance.Instance.Insts.Ommx_corePromotionPromotionView.selector_used_outside
     scalarScalarInst
   next_constraint_id :=
     instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id
@@ -4152,7 +6083,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView {N : Type}
 }
 
 /-- [ommx_core::instance::upgrade_determined_outcomes]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 799:4-814:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1203:4-1218:5 -/
 @[rust_loop]
 def instance.upgrade_determined_outcomes_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -4233,7 +6164,7 @@ def instance.upgrade_determined_outcomes_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::upgrade_determined_outcomes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 792:0-816:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1196:0-1220:1 -/
 def instance.upgrade_determined_outcomes
   {N : Type} (scalarScalarInst : scalar.Scalar N) (inst : instance.Instance N)
   (request : collections.OrderedMap id.ConstraintID (collections.OrderedSet
@@ -4253,21 +6184,440 @@ def instance.upgrade_determined_outcomes
   instance.upgrade_determined_outcomes_loop scalarScalarInst it inst request
     final_report
 
-/-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_parts]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 894:4-955:5
+/-- [ommx_core::sos1_promotion::{ommx_core::sos1_promotion::Sos1BigMSelectorClaim}::linked_selector]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 47:4-63:5
     Visibility: public -/
-def instance.Instance.from_parts
+def sos1_promotion.Sos1BigMSelectorClaim.linked_selector
+  (self : sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (Option (id.VariableID × (Option id.ConstraintID) × (Option
+    id.ConstraintID)))
+  := do
+  match self with
+  | sos1_promotion.Sos1BigMSelectorClaim.Reused => ok none
+  | sos1_promotion.Sos1BigMSelectorClaim.Fresh selector upper_link lower_link
+    =>
+    ok (some (selector, upper_link, lower_link))
+  | sos1_promotion.Sos1BigMSelectorClaim.FreshIfIsolated selector upper_link
+    lower_link =>
+    ok (some (selector, upper_link, lower_link))
+
+/-- [ommx_core::sos1_promotion::{ommx_core::sos1_promotion::Sos1BigMSelectorClaim}::selector_id]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 66:4-71:5
+    Visibility: public -/
+def sos1_promotion.Sos1BigMSelectorClaim.selector_id
+  (self : sos1_promotion.Sos1BigMSelectorClaim) (member : id.VariableID) :
+  Result id.VariableID
+  := do
+  let o ← sos1_promotion.Sos1BigMSelectorClaim.linked_selector self
+  match o with
+  | none => ok member
+  | some t => let (selector, _, _) := t
+              ok selector
+
+/-- [ommx_core::sos1_promotion::is_sos1_determined]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1963:4-1973:1
+    Visibility: public -/
+@[rust_loop]
+def sos1_promotion.is_sos1_determined_loop
+  {N : Type} {V : Type} (promotionPromotionViewInst : promotion.PromotionView V
+  N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok true
+  | some p =>
+    let (member, claim) := p
+    let o1 ← promotionPromotionViewInst.fixed_value view member
+    let b := core.option.Option.is_none o1
+    if b
+    then ok false
+    else
+      let sel ← sos1_promotion.Sos1BigMSelectorClaim.selector_id claim member
+      let o2 ← promotionPromotionViewInst.fixed_value view sel
+      let b1 := core.option.Option.is_none o2
+      if b1
+      then ok false
+      else
+        sos1_promotion.is_sos1_determined_loop promotionPromotionViewInst it1
+          view
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::is_sos1_determined]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1961:0-1973:1
+    Visibility: public -/
+def sos1_promotion.is_sos1_determined
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.is_sos1_determined_loop promotionPromotionViewInst it view
+
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::SelectorObstacle}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:9-109:14
+    Visibility: public -/
+def sos1_promotion.SelectorObstacle.Insts.CoreCloneClone.clone
+  (self : sos1_promotion.SelectorObstacle) :
+  Result sos1_promotion.SelectorObstacle
+  := do
+  ok self
+
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1LinkSide}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:9-75:14
+    Visibility: public -/
+def sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone
+  (self : sos1_promotion.Sos1LinkSide) :
+  Result sos1_promotion.Sos1LinkSide
+  := do
+  ok self
+
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1PromotionError<N>}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 121:9-121:14
+    Visibility: public -/
+def sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (self : sos1_promotion.Sos1PromotionError N) :
+  Result (sos1_promotion.Sos1PromotionError N)
+  := do
+  match self with
+  | sos1_promotion.Sos1PromotionError.DuplicateResolvedMember __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.DuplicateResolvedMember vi)
+  | sos1_promotion.Sos1PromotionError.EmptyMembers =>
+    ok sos1_promotion.Sos1PromotionError.EmptyMembers
+  | sos1_promotion.Sos1PromotionError.SelectorCollidesWithMember __self_0
+    __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.SelectorCollidesWithMember vi vi1)
+  | sos1_promotion.Sos1PromotionError.DuplicateFreshSelector __self_0 __self_1
+    =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.DuplicateFreshSelector vi vi1)
+  | sos1_promotion.Sos1PromotionError.MemberNotRegistered __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.MemberNotRegistered vi)
+  | sos1_promotion.Sos1PromotionError.SelectorNotRegistered __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.SelectorNotRegistered vi)
+  | sos1_promotion.Sos1PromotionError.SelectorNotBinary __self_0 __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let k ← decision_variable.Kind.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.SelectorNotBinary vi k)
+  | sos1_promotion.Sos1PromotionError.LinkNotActive __self_0 __self_1 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.LinkNotActive ci sls)
+  | sos1_promotion.Sos1PromotionError.LinkNotLeZero __self_0 __self_1 __self_2
+    =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_1
+    let e ← constraint.Equality.Insts.CoreCloneClone.clone __self_2
+    ok (sos1_promotion.Sos1PromotionError.LinkNotLeZero ci sls e)
+  | sos1_promotion.Sos1PromotionError.LinkNotLinear __self_0 __self_1 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.LinkNotLinear ci sls)
+  | sos1_promotion.Sos1PromotionError.LinkWrongShape __self_0 __self_1 __self_2
+    __self_3 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_2
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_3
+    ok (sos1_promotion.Sos1PromotionError.LinkWrongShape ci vi vi1 sls)
+  | sos1_promotion.Sos1PromotionError.LinkWrongMemberSign __self_0 __self_1
+    __self_2 __self_3 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let t ← corecloneCloneInst.clone __self_2
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_3
+    ok (sos1_promotion.Sos1PromotionError.LinkWrongMemberSign ci vi t sls)
+  | sos1_promotion.Sos1PromotionError.LinkNonNegativeSelectorCoeff __self_0
+    __self_1 __self_2 __self_3 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let t ← corecloneCloneInst.clone __self_2
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_3
+    ok (sos1_promotion.Sos1PromotionError.LinkNonNegativeSelectorCoeff ci vi t
+      sls)
+  | sos1_promotion.Sos1PromotionError.LinkNonFiniteBigM __self_0 __self_1 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.LinkNonFiniteBigM ci sls)
+  | sos1_promotion.Sos1PromotionError.LinkNoFiniteRepresentableBound __self_0
+    =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.LinkNoFiniteRepresentableBound ci)
+  | sos1_promotion.Sos1PromotionError.InfeasibleLinkBounds __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.InfeasibleLinkBounds vi)
+  | sos1_promotion.Sos1PromotionError.InvalidClippedBound __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.InvalidClippedBound vi)
+  | sos1_promotion.Sos1PromotionError.MemberNonFiniteBound __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.MemberNonFiniteBound vi)
+  | sos1_promotion.Sos1PromotionError.MemberUnsupportedKind __self_0 __self_1
+    =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let k ← decision_variable.Kind.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.MemberUnsupportedKind vi k)
+  | sos1_promotion.Sos1PromotionError.MemberIsFixed __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.MemberIsFixed vi)
+  | sos1_promotion.Sos1PromotionError.MemberIsDependent __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.MemberIsDependent vi)
+  | sos1_promotion.Sos1PromotionError.ReusedMemberNotBinary __self_0 __self_1
+    =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let k ← decision_variable.Kind.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.ReusedMemberNotBinary vi k)
+  | sos1_promotion.Sos1PromotionError.BinaryMemberMustBeReused __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.BinaryMemberMustBeReused vi)
+  | sos1_promotion.Sos1PromotionError.SelectorCannotRepresentIndicator __self_0
+    __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.SelectorCannotRepresentIndicator vi
+      vi1)
+  | sos1_promotion.Sos1PromotionError.MissingRequiredLink __self_0 __self_1
+    __self_2 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_2
+    ok (sos1_promotion.Sos1PromotionError.MissingRequiredLink vi vi1 sls)
+  | sos1_promotion.Sos1PromotionError.DuplicateFormulationRow __self_0 __self_1
+    __self_2 __self_3 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_2
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_3
+    ok (sos1_promotion.Sos1PromotionError.DuplicateFormulationRow ci vi vi1
+      sls)
+  | sos1_promotion.Sos1PromotionError.LinkDoesNotCoverDomain __self_0 __self_1
+    __self_2 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_2
+    ok (sos1_promotion.Sos1PromotionError.LinkDoesNotCoverDomain ci vi sls)
+  | sos1_promotion.Sos1PromotionError.LinkNonFiniteResidual __self_0 __self_1
+    __self_2 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    let sls ← sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone __self_2
+    ok (sos1_promotion.Sos1PromotionError.LinkNonFiniteResidual ci vi sls)
+  | sos1_promotion.Sos1PromotionError.CardinalityAlsoClaimedAsLink __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.CardinalityAlsoClaimedAsLink ci)
+  | sos1_promotion.Sos1PromotionError.CardinalityNotActive __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.CardinalityNotActive ci)
+  | sos1_promotion.Sos1PromotionError.CardinalityWrongShape __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1PromotionError.CardinalityWrongShape ci)
+  | sos1_promotion.Sos1PromotionError.FreshSelectorObstacle __self_0 __self_1
+    =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let so ←
+      sos1_promotion.SelectorObstacle.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1PromotionError.FreshSelectorObstacle vi so)
+  | sos1_promotion.Sos1PromotionError.RowConflict __self_0 __self_1 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let os ←
+      collections.OrderedSet.Insts.CoreCloneClone.clone
+        id.ConstraintID.Insts.CoreCloneClone __self_1
+    ok (sos1_promotion.Sos1PromotionError.RowConflict ci os)
+  | sos1_promotion.Sos1PromotionError.ConstraintIDExhausted __self_0 __self_1
+    =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let i ← lift (core.clone.impls.CloneUsize.clone __self_1)
+    ok (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted ci i)
+
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1ReifyError<N>}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 361:9-361:14
+    Visibility: public -/
+def sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone.clone
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (self : sos1_promotion.Sos1ReifyError N) :
+  Result (sos1_promotion.Sos1ReifyError N)
+  := do
+  match self with
+  | sos1_promotion.Sos1ReifyError.Promotion __self_0 =>
+    let spe ←
+      sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+        corecloneCloneInst __self_0
+    ok (sos1_promotion.Sos1ReifyError.Promotion spe)
+  | sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLe __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLe ci)
+  | sos1_promotion.Sos1ReifyError.RepeatedSelector __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.RepeatedSelector ci)
+  | sos1_promotion.Sos1ReifyError.ToleranceTooLarge =>
+    ok sos1_promotion.Sos1ReifyError.ToleranceTooLarge
+  | sos1_promotion.Sos1ReifyError.ExpectedBinarySelector __self_0 __self_1 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    ok (sos1_promotion.Sos1ReifyError.ExpectedBinarySelector ci vi)
+  | sos1_promotion.Sos1ReifyError.NonCanonicalFixedValue __self_0 __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let t ← corecloneCloneInst.clone __self_1
+    ok (sos1_promotion.Sos1ReifyError.NonCanonicalFixedValue vi t)
+  | sos1_promotion.Sos1ReifyError.UnexpectedRemainingVariables __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.UnexpectedRemainingVariables ci)
+  | sos1_promotion.Sos1ReifyError.UnexpectedCardinalityRow __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.UnexpectedCardinalityRow ci)
+  | sos1_promotion.Sos1ReifyError.DuplicateMember __self_0 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.DuplicateMember vi)
+  | sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLeLink __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLeLink ci)
+  | sos1_promotion.Sos1ReifyError.UnexpectedSubstitutedLink __self_0 =>
+    let ci ← id.ConstraintID.Insts.CoreCloneClone.clone __self_0
+    ok (sos1_promotion.Sos1ReifyError.UnexpectedSubstitutedLink ci)
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1ReifyError<N>}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 361:9-361:14 -/
+@[reducible]
+def sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone {N : Type}
+  (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
+  (sos1_promotion.Sos1ReifyError N) := {
+  clone := sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone.clone
+    corecloneCloneInst
+}
+
+/-- [ommx_core::instance::upgrade_determined_sos1_outcomes]: loop 0:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1229:4-1244:5 -/
+@[rust_loop]
+def instance.upgrade_determined_sos1_outcomes_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.ConstraintID (promotion.ReifiedPromotion
+  id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N)))
+  (inst : instance.Instance N)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
+  (final_report : collections.OrderedMap id.ConstraintID
+  (promotion.ReifiedPromotion id.Sos1ConstraintID
+  (sos1_promotion.Sos1ReifyError N))) :
+  Result (collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N)))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok final_report
+  | some p =>
+    let (row_id, outcome) := p
+    let (it2, upgraded) ←
+      match outcome with
+      | promotion.ReifiedPromotion.Promoted _ =>
+        do
+        let upgraded1 ←
+          promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
+            id.Sos1ConstraintID.Insts.CoreCloneClone
+            (sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone
+            scalarScalarInst.corecloneCloneInst) outcome
+        ok (it1, upgraded1)
+      | promotion.ReifiedPromotion.Determined =>
+        do
+        let upgraded1 ←
+          promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
+            id.Sos1ConstraintID.Insts.CoreCloneClone
+            (sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone
+            scalarScalarInst.corecloneCloneInst)
+            promotion.ReifiedPromotion.Determined
+        ok (it1, upgraded1)
+      | promotion.ReifiedPromotion.LeftRegular =>
+        do
+        let o1 ←
+          collections.OrderedMap.get id.ConstraintID.Insts.Ommx_coreIdIdKey
+            request row_id
+        match o1 with
+        | none => ok (it1, promotion.ReifiedPromotion.LeftRegular)
+        | some claims =>
+          let b ←
+            sos1_promotion.is_sos1_determined scalarScalarInst
+              (instance.Instance.Insts.Ommx_corePromotionPromotionView
+              scalarScalarInst) inst claims
+          let rp ←
+            if b
+            then ok promotion.ReifiedPromotion.Determined
+            else ok promotion.ReifiedPromotion.LeftRegular
+          ok (it1, rp)
+      | promotion.ReifiedPromotion.Infeasible _ =>
+        do
+        let upgraded1 ←
+          promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
+            id.Sos1ConstraintID.Insts.CoreCloneClone
+            (sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone
+            scalarScalarInst.corecloneCloneInst) outcome
+        ok (it1, upgraded1)
+      | promotion.ReifiedPromotion.Rejected _ =>
+        do
+        let upgraded1 ←
+          promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
+            id.Sos1ConstraintID.Insts.CoreCloneClone
+            (sos1_promotion.Sos1ReifyError.Insts.CoreCloneClone
+            scalarScalarInst.corecloneCloneInst) outcome
+        ok (it1, upgraded1)
+    let (_, final_report1) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+        final_report row_id upgraded
+    instance.upgrade_determined_sos1_outcomes_loop scalarScalarInst it2 inst
+      request final_report1
+partial_fixpoint
+
+/-- [ommx_core::instance::upgrade_determined_sos1_outcomes]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1222:0-1246:1 -/
+def instance.upgrade_determined_sos1_outcomes
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (inst : instance.Instance N)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
+  (outcomes : collections.OrderedMap id.ConstraintID
+  (promotion.ReifiedPromotion id.Sos1ConstraintID
+  (sos1_promotion.Sos1ReifyError N))) :
+  Result (collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N)))
+  := do
+  let final_report ←
+    collections.OrderedMap.new (promotion.ReifiedPromotion id.Sos1ConstraintID
+      (sos1_promotion.Sos1ReifyError N)) id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey outcomes
+  instance.upgrade_determined_sos1_outcomes_loop scalarScalarInst it inst
+    request final_report
+
+/-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_full_parts]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1462:4-1554:5
+    Visibility: public -/
+def instance.Instance.from_full_parts
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
   (objective : linear.Linear N)
   (decision_variables : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N))
   (fixed_values : collections.OrderedMap id.VariableID N)
+  (dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr)
   (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
   N))
   (indicator_constraints : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N))
   (one_hot_constraints : collections.OrderedMap id.OneHotConstraintID
-  one_hot.OneHotConstraint) (reserved_max_id : Option Std.U64) :
+  one_hot.OneHotConstraint)
+  (sos1_constraints : collections.OrderedMap id.Sos1ConstraintID
+  sos1.Sos1Constraint) (reserved_max_id : Option Std.U64) :
   Result (core.result.Result (instance.Instance N) instance.InstanceError)
   := do
   let r ←
@@ -4283,117 +6633,184 @@ def instance.Instance.from_parts
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue _ =>
       let r2 ←
-        instance.check_constraints_variables scalarScalarInst constraints
-          decision_variables
+        instance.check_dependencies scalarScalarInst dependencies
+          decision_variables fixed_values
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
         let r3 ←
-          instance.check_indicators_variables scalarScalarInst
-            indicator_constraints decision_variables
+          instance.check_constraints_variables scalarScalarInst constraints
+            decision_variables
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
           let r4 ←
-            instance.check_one_hots_variables scalarScalarInst
-              one_hot_constraints decision_variables
+            instance.check_indicators_variables scalarScalarInst
+              indicator_constraints decision_variables
           let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
           match cf4 with
           | core.ops.control_flow.ControlFlow.Continue _ =>
             let r5 ←
-              instance.check_no_fixed_active scalarScalarInst objective
-                constraints indicator_constraints one_hot_constraints
-                fixed_values
-            match r5 with
-            | core.result.Result.Ok _ =>
+              instance.check_one_hots_variables scalarScalarInst
+                one_hot_constraints decision_variables
+            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+            match cf5 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
               let r6 ←
-                instance.check_disjoint_constraint_ids constraints
-                  indicator_constraints
-              let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r6
-              match cf5 with
+                instance.check_sos1s_variables scalarScalarInst
+                  sos1_constraints decision_variables
+              let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r6
+              match cf6 with
               | core.ops.control_flow.ControlFlow.Continue _ =>
                 let r7 ←
-                  instance.check_disjoint_one_hot_ids constraints
-                    indicator_constraints one_hot_constraints
-                let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r7
-                match cf6 with
-                | core.ops.control_flow.ControlFlow.Continue _ =>
-                  let o ←
-                    collections.OrderedMap.last_key
-                      id.ConstraintID.Insts.Ommx_coreIdIdKey constraints
-                  let max_regular ←
-                    match o with
-                    | none => ok none
-                    | some k =>
-                      do
-                      let i ← id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id k
-                      ok (some i)
-                  let o1 ←
-                    collections.OrderedMap.last_key
-                      id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
-                      indicator_constraints
-                  let max_indicator ←
-                    match o1 with
-                    | none => ok none
-                    | some k =>
-                      do
-                      let i ←
-                        id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id
-                          k
-                      ok (some i)
-                  let o2 ←
-                    collections.OrderedMap.last_key
-                      id.OneHotConstraintID.Insts.Ommx_coreIdIdKey
-                      one_hot_constraints
-                  let max_one_hot ←
-                    match o2 with
-                    | none => ok none
-                    | some k =>
-                      do
-                      let i ←
-                        id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.raw_id k
-                      ok (some i)
-                  let o3 ← instance.max_opt_u64 max_regular max_indicator
-                  let o4 ← instance.max_opt_u64 o3 max_one_hot
-                  let max_used ← instance.max_opt_u64 o4 reserved_max_id
-                  match max_used with
-                  | none =>
-                    ok (core.result.Result.Ok
-                      {
-                        sense,
-                        objective,
-                        decision_variables,
-                        fixed_values,
-                        constraints,
-                        indicator_constraints,
-                        one_hot_constraints,
-                        next_constraint_id := (some 0#u64)
-                      })
-                  | some m =>
-                    let next_constraint_id ← lift (U64.checked_add m 1#u64)
-                    ok (core.result.Result.Ok
-                      {
-                        sense,
-                        objective,
-                        decision_variables,
-                        fixed_values,
-                        constraints,
-                        indicator_constraints,
-                        one_hot_constraints,
-                        next_constraint_id
-                      })
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    (instance.Instance N) (core.convert.FromSame
-                    instance.InstanceError) residual
+                  instance.check_no_fixed_active scalarScalarInst objective
+                    constraints indicator_constraints one_hot_constraints
+                    sos1_constraints fixed_values
+                match r7 with
+                | core.result.Result.Ok _ =>
+                  let r8 ←
+                    instance.check_no_deps_active scalarScalarInst objective
+                      constraints indicator_constraints one_hot_constraints
+                      sos1_constraints dependencies
+                  match r8 with
+                  | core.result.Result.Ok _ =>
+                    let r9 ←
+                      instance.check_disjoint_constraint_ids constraints
+                        indicator_constraints
+                    let cf7 ← core.result.Result.Insts.CoreOpsTry.branch r9
+                    match cf7 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let r10 ←
+                        instance.check_disjoint_one_hot_ids constraints
+                          indicator_constraints one_hot_constraints
+                      let cf8 ←
+                        core.result.Result.Insts.CoreOpsTry.branch r10
+                      match cf8 with
+                      | core.ops.control_flow.ControlFlow.Continue _ =>
+                        let r11 ←
+                          instance.check_disjoint_sos1_ids constraints
+                            indicator_constraints one_hot_constraints
+                            sos1_constraints
+                        let cf9 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r11
+                        match cf9 with
+                        | core.ops.control_flow.ControlFlow.Continue _ =>
+                          let o ←
+                            collections.OrderedMap.last_key
+                              id.ConstraintID.Insts.Ommx_coreIdIdKey
+                              constraints
+                          let max_regular ←
+                            match o with
+                            | none => ok none
+                            | some k =>
+                              do
+                              let i ←
+                                id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id k
+                              ok (some i)
+                          let o1 ←
+                            collections.OrderedMap.last_key
+                              id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
+                              indicator_constraints
+                          let max_indicator ←
+                            match o1 with
+                            | none => ok none
+                            | some k =>
+                              do
+                              let i ←
+                                id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+                                  k
+                              ok (some i)
+                          let o2 ←
+                            collections.OrderedMap.last_key
+                              id.OneHotConstraintID.Insts.Ommx_coreIdIdKey
+                              one_hot_constraints
+                          let max_one_hot ←
+                            match o2 with
+                            | none => ok none
+                            | some k =>
+                              do
+                              let i ←
+                                id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+                                  k
+                              ok (some i)
+                          let o3 ←
+                            collections.OrderedMap.last_key
+                              id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+                              sos1_constraints
+                          let max_sos1 ←
+                            match o3 with
+                            | none => ok none
+                            | some k =>
+                              do
+                              let i ←
+                                id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
+                                  k
+                              ok (some i)
+                          let o4 ←
+                            instance.max_opt_u64 max_regular max_indicator
+                          let o5 ← instance.max_opt_u64 o4 max_one_hot
+                          let o6 ← instance.max_opt_u64 o5 max_sos1
+                          let max_used ←
+                            instance.max_opt_u64 o6 reserved_max_id
+                          match max_used with
+                          | none =>
+                            ok (core.result.Result.Ok
+                              {
+                                sense,
+                                objective,
+                                decision_variables,
+                                fixed_values,
+                                dependencies,
+                                constraints,
+                                indicator_constraints,
+                                one_hot_constraints,
+                                sos1_constraints,
+                                next_constraint_id := (some 0#u64)
+                              })
+                          | some m =>
+                            let next_constraint_id ←
+                              lift (U64.checked_add m 1#u64)
+                            ok (core.result.Result.Ok
+                              {
+                                sense,
+                                objective,
+                                decision_variables,
+                                fixed_values,
+                                dependencies,
+                                constraints,
+                                indicator_constraints,
+                                one_hot_constraints,
+                                sos1_constraints,
+                                next_constraint_id
+                              })
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            (instance.Instance N) (core.convert.FromSame
+                            instance.InstanceError) residual
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          (instance.Instance N) (core.convert.FromSame
+                          instance.InstanceError) residual
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        (instance.Instance N) (core.convert.FromSame
+                        instance.InstanceError) residual
+                  | core.result.Result.Err var_id =>
+                    ok (core.result.Result.Err
+                      (instance.InstanceError.DependentVariableInActiveFormulation
+                      var_id))
+                | core.result.Result.Err var_id =>
+                  ok (core.result.Result.Err
+                    (instance.InstanceError.FixedVariableInActiveFormulation
+                    var_id))
               | core.ops.control_flow.ControlFlow.Break residual =>
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   (instance.Instance N) (core.convert.FromSame
                   instance.InstanceError) residual
-            | core.result.Result.Err var_id =>
-              ok (core.result.Result.Err
-                (instance.InstanceError.FixedVariableInActiveFormulation
-                var_id))
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (instance.Instance N) (core.convert.FromSame
+                instance.InstanceError) residual
           | core.ops.control_flow.ControlFlow.Break residual =>
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               (instance.Instance N) (core.convert.FromSame
@@ -4415,8 +6832,35 @@ def instance.Instance.from_parts
       (instance.Instance N) (core.convert.FromSame instance.InstanceError)
       residual
 
+/-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_parts]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1434:4-1456:5
+    Visibility: public -/
+def instance.Instance.from_parts
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
+  (objective : linear.Linear N)
+  (decision_variables : collections.OrderedMap id.VariableID
+  (decision_variable.DecisionVariable N))
+  (fixed_values : collections.OrderedMap id.VariableID N)
+  (constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
+  N))
+  (indicator_constraints : collections.OrderedMap id.IndicatorConstraintID
+  (indicator.IndicatorConstraint N))
+  (one_hot_constraints : collections.OrderedMap id.OneHotConstraintID
+  one_hot.OneHotConstraint) (reserved_max_id : Option Std.U64) :
+  Result (core.result.Result (instance.Instance N) instance.InstanceError)
+  := do
+  let om ←
+    collections.OrderedMap.new sos1.DependencyExpr
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let om1 ←
+    collections.OrderedMap.new sos1.Sos1Constraint
+      id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey
+  instance.Instance.from_full_parts scalarScalarInst sense objective
+    decision_variables fixed_values om constraints indicator_constraints
+    one_hot_constraints om1 reserved_max_id
+
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::with_reserved_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 870:4-888:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1411:4-1429:5
     Visibility: public -/
 def instance.Instance.with_reserved_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -4437,7 +6881,7 @@ def instance.Instance.with_reserved_constraint_id
     decision_variables om constraints indicator_constraints om1 reserved_max_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::new]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 850:4-865:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1391:4-1406:5
     Visibility: public -/
 def instance.Instance.new
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -4454,7 +6898,7 @@ def instance.Instance.new
     objective decision_variables constraints indicator_constraints none
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sense]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 958:4-960:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1557:4-1559:5
     Visibility: public -/
 def instance.Instance.impl.sense
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4464,7 +6908,7 @@ def instance.Instance.impl.sense
   ok self.sense
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::objective]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 963:4-965:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1562:4-1564:5
     Visibility: public -/
 def instance.Instance.impl.objective
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4474,7 +6918,7 @@ def instance.Instance.impl.objective
   ok self.objective
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::decision_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 968:4-970:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1567:4-1569:5
     Visibility: public -/
 def instance.Instance.impl.decision_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4485,7 +6929,7 @@ def instance.Instance.impl.decision_variables
   ok self.decision_variables
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::fixed_values]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 973:4-975:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1572:4-1574:5
     Visibility: public -/
 def instance.Instance.impl.fixed_values
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4494,8 +6938,18 @@ def instance.Instance.impl.fixed_values
   := do
   ok self.fixed_values
 
+/-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::dependencies]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1577:4-1579:5
+    Visibility: public -/
+def instance.Instance.impl.dependencies
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
+  :
+  Result (collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  := do
+  ok self.dependencies
+
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 978:4-980:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1582:4-1584:5
     Visibility: public -/
 def instance.Instance.impl.constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4505,7 +6959,7 @@ def instance.Instance.impl.constraints
   ok self.constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::indicator_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 983:4-987:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1587:4-1591:5
     Visibility: public -/
 def instance.Instance.impl.indicator_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4516,7 +6970,7 @@ def instance.Instance.impl.indicator_constraints
   ok self.indicator_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::one_hot_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 990:4-992:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1594:4-1596:5
     Visibility: public -/
 def instance.Instance.impl.one_hot_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4526,8 +6980,18 @@ def instance.Instance.impl.one_hot_constraints
   := do
   ok self.one_hot_constraints
 
+/-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sos1_constraints]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1599:4-1601:5
+    Visibility: public -/
+def instance.Instance.impl.sos1_constraints
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
+  :
+  Result (collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
+  := do
+  ok self.sos1_constraints
+
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 996:4-998:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1605:4-1607:5
     Visibility: public -/
 def instance.Instance.impl.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4537,7 +7001,7 @@ def instance.Instance.impl.next_constraint_id
   ok self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_derived_fixes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1003:4-1081:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1612:4-1701:5
     Visibility: public -/
 def instance.Instance.apply_derived_fixes
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -4563,6 +7027,7 @@ def instance.Instance.apply_derived_fixes
       instance.propagate_fixed_point scalarScalarInst
         {
           one_hots := self.one_hot_constraints,
+          sos1s := self.sos1_constraints,
           indicators := self.indicator_constraints,
           constraints := self.constraints,
           next_id := self.next_constraint_id,
@@ -4579,40 +7044,55 @@ def instance.Instance.apply_derived_fixes
       match cf1 with
       | core.ops.control_flow.ControlFlow.Continue val1 =>
         let r3 ←
-          linear.Linear.partial_evaluate scalarScalarInst self.objective val1
-        match r3 with
-        | core.result.Result.Ok f =>
+          instance.normalize_constant_dependencies scalarScalarInst
+            self.decision_variables self.dependencies val1 tol
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let (dependencies, fixed_values) := val2
           let r4 ←
-            instance.partial_evaluate_constraints scalarScalarInst
-              val.constraints val1
+            linear.Linear.partial_evaluate scalarScalarInst self.objective
+              fixed_values
           match r4 with
-          | core.result.Result.Ok c =>
+          | core.result.Result.Ok f =>
             let r5 ←
-              instance.check_no_fixed_active scalarScalarInst f c
-                val.indicators val.one_hots val1
+              instance.partial_evaluate_constraints scalarScalarInst
+                val.constraints fixed_values
             match r5 with
-            | core.result.Result.Ok _ =>
-              ok (core.result.Result.Ok
-                {
-                  self
-                    with
-                    objective := f,
-                    fixed_values := val1,
-                    constraints := c,
-                    indicator_constraints := val.indicators,
-                    one_hot_constraints := val.one_hots,
-                    next_constraint_id := val.next_id
-                })
-            | core.result.Result.Err var_id =>
+            | core.result.Result.Ok c =>
+              let r6 ←
+                instance.check_no_fixed_active scalarScalarInst f c
+                  val.indicators val.one_hots val.sos1s fixed_values
+              match r6 with
+              | core.result.Result.Ok _ =>
+                ok (core.result.Result.Ok
+                  {
+                    self
+                      with
+                      objective := f,
+                      fixed_values,
+                      dependencies,
+                      constraints := c,
+                      indicator_constraints := val.indicators,
+                      one_hot_constraints := val.one_hots,
+                      sos1_constraints := val.sos1s,
+                      next_constraint_id := val.next_id
+                  })
+              | core.result.Result.Err var_id =>
+                ok (core.result.Result.Err
+                  (promotion.ReifyBatchError.Operational
+                  (promotion.BatchOperationalError.FixedVariableRemainsActive
+                  var_id)))
+            | core.result.Result.Err e =>
               ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
-                (promotion.BatchOperationalError.FixedVariableRemainsActive
-                var_id)))
+                (promotion.BatchOperationalError.Linear e)))
           | core.result.Result.Err e =>
             ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
               (promotion.BatchOperationalError.Linear e)))
-        | core.result.Result.Err e =>
-          ok (core.result.Result.Err (promotion.ReifyBatchError.Operational
-            (promotion.BatchOperationalError.Linear e)))
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (instance.Instance N) (core.convert.FromSame
+            (promotion.ReifyBatchError N)) residual
       | core.ops.control_flow.ControlFlow.Break residual =>
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           (instance.Instance N) (core.convert.FromSame
@@ -4625,12 +7105,11 @@ def instance.Instance.apply_derived_fixes
     ok (core.result.Result.Err (promotion.ReifyBatchError.Infeasible inf))
 
 /-- [ommx_core::promotion::is_outcome_rejected]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 753:0-755:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 882:0-887:1 -/
 def promotion.is_outcome_rejected
-  {N : Type}
+  {Id : Type} {E : Type}
   (outcomes : collections.OrderedMap id.ConstraintID
-  (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError
-  N))) (row_id : id.ConstraintID) :
+  (promotion.ReifiedPromotion Id E)) (row_id : id.ConstraintID) :
   Result Bool
   := do
   let o ←
@@ -4647,7 +7126,7 @@ def promotion.is_outcome_rejected
     | promotion.ReifiedPromotion.Rejected _ => ok true
 
 /-- [ommx_core::promotion::check_derived_fix_conflict]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 715:0-730:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 844:0-859:1 -/
 def promotion.check_derived_fix_conflict
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (fixes : collections.OrderedMap id.VariableID N) (var_id : id.VariableID)
@@ -4670,7 +7149,7 @@ def promotion.check_derived_fix_conflict
         (promotion.BatchInfeasibility.ConflictingDerivedFixes var_id t t1))
 
 /-- [ommx_core::promotion::merge_one_local_map]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 739:4-751:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 868:4-880:1 -/
 @[rust_loop]
 def promotion.merge_one_local_map_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -4717,7 +7196,7 @@ def promotion.merge_one_local_map_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::merge_one_local_map]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 732:0-751:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 861:0-880:1 -/
 def promotion.merge_one_local_map
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -4733,14 +7212,14 @@ def promotion.merge_one_local_map
     tol fixes
 
 /-- [ommx_core::promotion::merge_derived_fixes]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 765:4-773:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 897:4-905:1 -/
 @[rust_loop]
 def promotion.merge_derived_fixes_loop
-  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
-  : promotion.PromotionView V N) (view : V)
+  {N : Type} {V : Type} {Id : Type} {E : Type} (scalarScalarInst :
+  scalar.Scalar N) (PromotionViewInst : promotion.PromotionView V N) 
+  (view : V)
   (outcomes : collections.OrderedMap id.ConstraintID
-  (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError
-  N)))
+  (promotion.ReifiedPromotion Id E))
   (derived : alloc.vec.Vec (id.ConstraintID × (collections.OrderedMap
   id.VariableID N))) (tol : tolerance.Tolerance N)
   (fixes : collections.OrderedMap id.VariableID N) (i : Std.Usize) :
@@ -4778,13 +7257,13 @@ def promotion.merge_derived_fixes_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::merge_derived_fixes]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 757:0-773:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 889:0-905:1 -/
 def promotion.merge_derived_fixes
-  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
-  : promotion.PromotionView V N) (view : V)
+  {N : Type} {V : Type} {Id : Type} {E : Type} (scalarScalarInst :
+  scalar.Scalar N) (PromotionViewInst : promotion.PromotionView V N) 
+  (view : V)
   (outcomes : collections.OrderedMap id.ConstraintID
-  (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError
-  N)))
+  (promotion.ReifiedPromotion Id E))
   (derived : alloc.vec.Vec (id.ConstraintID × (collections.OrderedMap
   id.VariableID N))) (tol : tolerance.Tolerance N) :
   Result (core.result.Result (collections.OrderedMap id.VariableID N)
@@ -4796,7 +7275,7 @@ def promotion.merge_derived_fixes
     outcomes derived tol fixes 0#usize
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::PlannedOneHot}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 86:9-86:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 145:9-145:14
     Visibility: public -/
 def promotion.PlannedOneHot.Insts.CoreCloneClone.clone
   (self : promotion.PlannedOneHot) : Result promotion.PlannedOneHot := do
@@ -4814,7 +7293,7 @@ def promotion.PlannedOneHot.Insts.CoreCloneClone.clone
     }
 
 /-- [ommx_core::promotion::fold_native_one_hot_plan]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 695:4-711:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 824:4-840:5 -/
 @[rust_loop]
 def promotion.fold_native_one_hot_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -4856,7 +7335,7 @@ def promotion.fold_native_one_hot_plan_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::fold_native_one_hot_plan]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 689:0-713:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 818:0-842:1 -/
 def promotion.fold_native_one_hot_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (native : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -4874,7 +7353,7 @@ def promotion.fold_native_one_hot_plan
     (alloc.vec.Vec.new promotion.PlannedOneHot)
 
 /-- [ommx_core::promotion::stage_zeros_for_live]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 561:4-572:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 690:4-701:1 -/
 @[rust_loop]
 def promotion.stage_zeros_for_live_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -4907,7 +7386,7 @@ def promotion.stage_zeros_for_live_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::stage_zeros_for_live]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 553:0-572:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 682:0-701:1 -/
 def promotion.stage_zeros_for_live
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -4923,7 +7402,7 @@ def promotion.stage_zeros_for_live
     view tol zero «local»
 
 /-- [ommx_core::promotion::max_scalar]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 494:0-506:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 623:0-635:1 -/
 def promotion.max_scalar
   {N : Type} (scalarScalarInst : scalar.Scalar N) (lhs : N) (rhs : N) :
   Result N
@@ -4942,7 +7421,7 @@ def promotion.max_scalar
   else scalarScalarInst.corecloneCloneInst.clone lhs
 
 /-- [ommx_core::promotion::min_scalar]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 479:0-491:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 608:0-620:1 -/
 def promotion.min_scalar
   {N : Type} (scalarScalarInst : scalar.Scalar N) (lhs : N) (rhs : N) :
   Result N
@@ -4961,7 +7440,7 @@ def promotion.min_scalar
   else scalarScalarInst.corecloneCloneInst.clone lhs
 
 /-- [ommx_core::promotion::may_satisfy_binary_sum_loop]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 519:4-532:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 648:4-661:1 -/
 @[rust_loop]
 def promotion.may_satisfy_binary_sum_loop_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (coeff_a : N) (const_c : N)
@@ -4996,7 +7475,7 @@ def promotion.may_satisfy_binary_sum_loop_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::may_satisfy_binary_sum_loop]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 508:0-532:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 637:0-661:1 -/
 def promotion.may_satisfy_binary_sum_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (coeff_a : N) (const_c : N)
   (count : Std.Usize) (tol : tolerance.Tolerance N) :
@@ -5010,7 +7489,7 @@ def promotion.may_satisfy_binary_sum_loop
     count tol neg_eps sum lo lo 0#usize
 
 /-- [ommx_core::promotion::may_satisfy_binary_sum]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 541:0-551:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 670:0-680:1
     Visibility: public -/
 def promotion.may_satisfy_binary_sum
   {N : Type} (scalarScalarInst : scalar.Scalar N) (coeff_a : N) (const_c : N)
@@ -5025,7 +7504,7 @@ def promotion.may_satisfy_binary_sum
       count tol
 
 /-- [ommx_core::promotion::scan_cardinality_members]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 434:4-458:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 563:4-587:1 -/
 @[rust_loop]
 def promotion.scan_cardinality_members_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5082,7 +7561,7 @@ def promotion.scan_cardinality_members_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::scan_cardinality_members]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 425:0-458:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 554:0-587:1 -/
 def promotion.scan_cardinality_members
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V) (row_id : id.ConstraintID)
@@ -5098,7 +7577,7 @@ def promotion.scan_cardinality_members
     view row_id one live 0#usize
 
 /-- [ommx_core::promotion::terms_keys_eq_set]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 412:4-423:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 541:4-552:1 -/
 @[rust_loop]
 def promotion.terms_keys_eq_set_loop
   {N : Type}
@@ -5128,7 +7607,7 @@ def promotion.terms_keys_eq_set_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::terms_keys_eq_set]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 406:0-423:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 535:0-552:1 -/
 def promotion.terms_keys_eq_set
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -5142,7 +7621,7 @@ def promotion.terms_keys_eq_set
   promotion.terms_keys_eq_set_loop t_it s_it
 
 /-- [ommx_core::promotion::check_cardinality]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 460:0-476:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 589:0-605:1 -/
 def promotion.check_cardinality
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V) (row_id : id.ConstraintID)
@@ -5178,7 +7657,7 @@ def promotion.check_cardinality
   else ok (core.result.Result.Err promotion.OneHotReifyError.ToleranceTooLarge)
 
 /-- [ommx_core::promotion::any_member_fixed]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 398:4-404:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 527:4-533:1 -/
 @[rust_loop]
 def promotion.any_member_fixed_loop
   {N : Type} {V : Type} (PromotionViewInst : promotion.PromotionView V N)
@@ -5198,7 +7677,7 @@ def promotion.any_member_fixed_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::any_member_fixed]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 393:0-404:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 522:0-533:1 -/
 def promotion.any_member_fixed
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -5210,7 +7689,7 @@ def promotion.any_member_fixed
   promotion.any_member_fixed_loop PromotionViewInst it view
 
 /-- [ommx_core::promotion::check_common_coeff]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 251:4-257:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 380:4-386:1 -/
 @[rust_loop]
 def promotion.check_common_coeff_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5232,7 +7711,7 @@ def promotion.check_common_coeff_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::check_common_coeff]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 246:0-257:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 375:0-386:1 -/
 def promotion.check_common_coeff
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -5244,7 +7723,7 @@ def promotion.check_common_coeff
   promotion.check_common_coeff_loop scalarScalarInst it expected
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::constant_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 149:4-151:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 161:4-163:5
     Visibility: public -/
 def linear.Linear.constant_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -5253,7 +7732,7 @@ def linear.Linear.constant_term
   ok self.constant
 
 /-- [ommx_core::promotion::reify_one_hot_row]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 582:0-651:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 711:0-780:1 -/
 def promotion.reify_one_hot_row
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V) (row_id : id.ConstraintID)
@@ -5415,7 +7894,7 @@ def promotion.reify_one_hot_row
   else ok promotion.OneHotRowReify.PendingNative
 
 /-- [ommx_core::promotion::reify_one_hot_requests]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 667:4-685:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 796:4-814:5 -/
 @[rust_loop]
 def promotion.reify_one_hot_requests_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5479,7 +7958,7 @@ def promotion.reify_one_hot_requests_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::reify_one_hot_requests]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 658:0-687:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 787:0-816:1 -/
 def promotion.reify_one_hot_requests
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -5503,7 +7982,7 @@ def promotion.reify_one_hot_requests
     (collections.OrderedMap id.VariableID N)))
 
 /-- [ommx_core::promotion::allocate_one_hot_ids]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 353:4-372:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 482:4-501:5 -/
 @[rust_loop]
 def promotion.allocate_one_hot_ids_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5557,7 +8036,7 @@ def promotion.allocate_one_hot_ids_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::allocate_one_hot_ids]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 345:0-374:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 474:0-503:1 -/
 def promotion.allocate_one_hot_ids
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (checked : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -5576,7 +8055,7 @@ def promotion.allocate_one_hot_ids
     promotion_count out
 
 /-- [ommx_core::promotion::reject_for_id_exhaustion]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 332:4-341:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 461:4-470:5 -/
 @[rust_loop]
 def promotion.reject_for_id_exhaustion_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -5610,7 +8089,7 @@ def promotion.reject_for_id_exhaustion_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::reject_for_id_exhaustion]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 325:0-343:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 454:0-472:1 -/
 def promotion.reject_for_id_exhaustion
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (checked : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -5629,7 +8108,7 @@ def promotion.reject_for_id_exhaustion
     out
 
 /-- [ommx_core::promotion::collect_binary_support]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 232:4-244:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 361:4-373:1 -/
 @[rust_loop]
 def promotion.collect_binary_support_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5670,7 +8149,7 @@ def promotion.collect_binary_support_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::collect_binary_support]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 226:0-244:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 355:0-373:1 -/
 def promotion.collect_binary_support
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -5701,7 +8180,7 @@ def one_hot.OneHotConstraint.new
   else ok (core.result.Result.Ok { «variables» })
 
 /-- [ommx_core::promotion::build_one_hot_promotion_candidate]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 260:0-302:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 389:0-431:1
     Visibility: public -/
 def promotion.build_one_hot_promotion_candidate
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5786,7 +8265,7 @@ def promotion.build_one_hot_promotion_candidate
             (promotion.OneHotPromotionError N)) residual
 
 /-- [ommx_core::promotion::check_one_hot_candidates]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 315:4-321:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 444:4-450:5 -/
 @[rust_loop]
 def promotion.check_one_hot_candidates_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5819,7 +8298,7 @@ def promotion.check_one_hot_candidates_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::check_one_hot_candidates]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 304:0-323:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 433:0-452:1 -/
 def promotion.check_one_hot_candidates
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -5837,7 +8316,7 @@ def promotion.check_one_hot_candidates
     view checked 0#usize
 
 /-- [ommx_core::promotion::advance_next_id_check]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 214:4-224:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 343:4-353:1 -/
 @[rust_loop]
 def promotion.advance_next_id_check_loop
   (next : Option Std.U64) (count : Std.Usize) (i : Std.Usize) :
@@ -5855,14 +8334,14 @@ def promotion.advance_next_id_check_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::advance_next_id_check]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 212:0-224:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 341:0-353:1 -/
 @[reducible]
 def promotion.advance_next_id_check
   (next : Option Std.U64) (count : Std.Usize) : Result Bool := do
   promotion.advance_next_id_check_loop next count 0#usize
 
 /-- [ommx_core::promotion::plan_promote_one_hot]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 382:0-391:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 511:0-520:1
     Visibility: public -/
 def promotion.plan_promote_one_hot
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5883,7 +8362,7 @@ def promotion.plan_promote_one_hot
     promotion.reject_for_id_exhaustion scalarScalarInst checked promotion_count
 
 /-- [ommx_core::promotion::plan_reify_and_promote_one_hot]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 782:0-796:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 914:0-928:1
     Visibility: public -/
 def promotion.plan_reify_and_promote_one_hot
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5914,7 +8393,7 @@ def promotion.plan_reify_and_promote_one_hot
       (promotion.BatchInfeasibility N)) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::reify_and_promote_one_hot]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1090:4-1118:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1710:4-1738:5
     Visibility: public -/
 def instance.Instance.reify_and_promote_one_hot
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -5985,8 +8464,3550 @@ def instance.Instance.reify_and_promote_one_hot
   | core.result.Result.Err inf =>
     ok (core.result.Result.Err (promotion.ReifyBatchError.Infeasible inf))
 
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::PlannedSos1BigM<N>}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 426:9-426:14
+    Visibility: public -/
+def sos1_promotion.PlannedSos1BigM.Insts.CoreCloneClone.clone
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (self : sos1_promotion.PlannedSos1BigM N) :
+  Result (sos1_promotion.PlannedSos1BigM N)
+  := do
+  let ci ←
+    id.ConstraintID.Insts.CoreCloneClone.clone self.source_constraint_id
+  let sci ←
+    id.Sos1ConstraintID.Insts.CoreCloneClone.clone self.sos1_constraint_id
+  let sc ←
+    sos1.Sos1Constraint.Insts.CoreCloneClone.clone self.sos1_constraint
+  let os ←
+    collections.OrderedSet.Insts.CoreCloneClone.clone
+      id.ConstraintID.Insts.CoreCloneClone self.relaxed_constraint_ids
+  let om ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
+      id.VariableID.Insts.CoreCloneClone id.VariableID.Insts.CoreCloneClone
+      self.fresh_selectors
+  let om1 ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
+      id.VariableID.Insts.CoreCloneClone (bound.Bound.Insts.CoreCloneClone
+      corecloneCloneInst) self.tightened_bounds
+  ok
+    {
+      source_constraint_id := ci,
+      sos1_constraint_id := sci,
+      sos1_constraint := sc,
+      relaxed_constraint_ids := os,
+      fresh_selectors := om,
+      tightened_bounds := om1
+    }
+
+/-- [ommx_core::sos1_promotion::fold_native_sos1_plan]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1921:4-1937:5 -/
+@[rust_loop]
+def sos1_promotion.fold_native_sos1_plan_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.ConstraintID (core.result.Result
+  (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N)))
+  (outcomes : collections.OrderedMap id.ConstraintID
+  (promotion.ReifiedPromotion id.Sos1ConstraintID
+  (sos1_promotion.Sos1ReifyError N)))
+  (promotions : alloc.vec.Vec (sos1_promotion.PlannedSos1BigM N)) :
+  Result ((collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N))) × (alloc.vec.Vec
+    (sos1_promotion.PlannedSos1BigM N)))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (outcomes, promotions)
+  | some p =>
+    let (row_id, res) := p
+    match res with
+    | core.result.Result.Ok planned =>
+      let (_, outcomes1) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          outcomes row_id (promotion.ReifiedPromotion.Promoted
+          planned.sos1_constraint_id)
+      let psbm ←
+        sos1_promotion.PlannedSos1BigM.Insts.CoreCloneClone.clone
+          scalarScalarInst.corecloneCloneInst planned
+      let promotions1 ← alloc.vec.Vec.push promotions psbm
+      sos1_promotion.fold_native_sos1_plan_loop scalarScalarInst it1 outcomes1
+        promotions1
+    | core.result.Result.Err err =>
+      let spe ←
+        sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+          scalarScalarInst.corecloneCloneInst err
+      let (_, outcomes1) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          outcomes row_id (promotion.ReifiedPromotion.Rejected
+          (sos1_promotion.Sos1ReifyError.Promotion spe))
+      sos1_promotion.fold_native_sos1_plan_loop scalarScalarInst it1 outcomes1
+        promotions
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::fold_native_sos1_plan]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1915:0-1939:1 -/
+def sos1_promotion.fold_native_sos1_plan
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (native : sos1_promotion.Sos1BatchPlan N)
+  (outcomes : collections.OrderedMap id.ConstraintID
+  (promotion.ReifiedPromotion id.Sos1ConstraintID
+  (sos1_promotion.Sos1ReifyError N))) :
+  Result ((collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N))) × (alloc.vec.Vec
+    (sos1_promotion.PlannedSos1BigM N)))
+  := do
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      native.entries
+  sos1_promotion.fold_native_sos1_plan_loop scalarScalarInst it outcomes
+    (alloc.vec.Vec.new (sos1_promotion.PlannedSos1BigM N))
+
+/-- [ommx_core::sos1_promotion::selector_lower_is_one]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1726:0-1734:1 -/
+def sos1_promotion.selector_lower_is_one
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (y : id.VariableID) (one : N) :
+  Result Bool
+  := do
+  let o ← promotionPromotionViewInst.decision_variable view y
+  match o with
+  | none => ok false
+  | some dv_y =>
+    let b ←
+      decision_variable.DecisionVariable.impl.bound scalarScalarInst dv_y
+    let o1 ← bound.Bound.impl.lower scalarScalarInst b
+    match o1 with
+    | none => ok false
+    | some lo_y => scalarScalarInst.eq_ref lo_y one
+
+/-- [ommx_core::sos1_promotion::is_fixed_equal_to]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1622:0-1631:1 -/
+def sos1_promotion.is_fixed_equal_to
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (var_id : id.VariableID) (target : N) :
+  Result Bool
+  := do
+  let o ← promotionPromotionViewInst.fixed_value view var_id
+  match o with
+  | none => ok false
+  | some v => scalarScalarInst.eq_ref v target
+
+/-- [ommx_core::sos1_promotion::coeff_or_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1508:0-1513:1 -/
+def sos1_promotion.coeff_or_zero
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (row : linear.Linear N)
+  (var_id : id.VariableID) :
+  Result N
+  := do
+  let om ← linear.Linear.impl.terms scalarScalarInst row
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey om var_id
+  match o with
+  | none => scalarScalarInst.zero
+  | some c =>
+    let t ← coefficient.Coefficient.value scalarScalarInst c
+    scalarScalarInst.corecloneCloneInst.clone t
+
+/-- [ommx_core::sos1_promotion::all_terms_neg_on_var]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1486:4-1492:1 -/
+@[rust_loop]
+def sos1_promotion.all_terms_neg_on_var_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (target : id.VariableID) (zero : N) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok true
+  | some p =>
+    let (v, coeff) := p
+    let b ←
+      core.cmp.PartialEq.ne.trait_default
+        id.VariableID.Insts.CoreCmpPartialEqVariableID v target
+    if b
+    then ok false
+    else
+      let t ← coefficient.Coefficient.value scalarScalarInst coeff
+      let b1 ← scalarScalarInst.lt_ref t zero
+      if b1
+      then
+        sos1_promotion.all_terms_neg_on_var_loop scalarScalarInst it1 target
+          zero
+      else ok false
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::all_terms_neg_on_var]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1480:0-1492:1 -/
+def sos1_promotion.all_terms_neg_on_var
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (target : id.VariableID) :
+  Result Bool
+  := do
+  let zero ← scalarScalarInst.zero
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+  sos1_promotion.all_terms_neg_on_var_loop scalarScalarInst it target zero
+
+/-- [ommx_core::sos1_promotion::check_substituted_link]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1592:0-1620:1 -/
+def sos1_promotion.check_substituted_link
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (link_id : Option id.ConstraintID) (y : id.VariableID)
+  (tol : tolerance.Tolerance N) :
+  Result (sos1_promotion.SubLinkCheck N)
+  := do
+  match link_id with
+  | none => ok (sos1_promotion.SubLinkCheck.Ok false)
+  | some cid =>
+    let rrl ← promotionPromotionViewInst.regular_row view cid
+    match rrl with
+    | promotion.RegularRowLookup.Missing =>
+      ok (sos1_promotion.SubLinkCheck.Rejected
+        (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLeLink cid))
+    | promotion.RegularRowLookup.NonLinear _ =>
+      ok (sos1_promotion.SubLinkCheck.Rejected
+        (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLeLink cid))
+    | promotion.RegularRowLookup.Linear c =>
+      let e ← constraint.Constraint.impl.equality c
+      let b ←
+        core.cmp.PartialEq.ne.trait_default
+          constraint.Equality.Insts.CoreCmpPartialEqEquality e
+          constraint.Equality.LessThanOrEqualToZero
+      if b
+      then
+        ok (sos1_promotion.SubLinkCheck.Rejected
+          (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLeLink cid))
+      else
+        let lin ← constraint.Constraint.impl.function c
+        let om ← linear.Linear.impl.terms scalarScalarInst lin
+        let b1 ← sos1_promotion.all_terms_neg_on_var scalarScalarInst om y
+        if b1
+        then
+          let c1 ← linear.Linear.constant_term scalarScalarInst lin
+          let b2 ← sos1_promotion.coeff_or_zero scalarScalarInst lin y
+          let sum ← scalarScalarInst.add_ref c1 b2
+          let t ← tolerance.Tolerance.impl.eps scalarScalarInst tol
+          let b3 ← scalarScalarInst.lt_ref t sum
+          if b3
+          then ok (sos1_promotion.SubLinkCheck.Infeasible cid)
+          else
+            let b4 ← scalarScalarInst.lt_ref t c1
+            ok (sos1_promotion.SubLinkCheck.Ok b4)
+        else
+          ok (sos1_promotion.SubLinkCheck.Rejected
+            (sos1_promotion.Sos1ReifyError.UnexpectedSubstitutedLink cid))
+
+/-- [ommx_core::sos1_promotion::bound_lower_ge_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1556:0-1561:1 -/
+def sos1_promotion.bound_lower_ge_zero
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
+  (zero : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.lower scalarScalarInst interval
+  match o with
+  | none => ok false
+  | some l => scalarScalarInst.le_ref zero l
+
+/-- [ommx_core::sos1_promotion::bound_upper_le_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1549:0-1554:1 -/
+def sos1_promotion.bound_upper_le_zero
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
+  (zero : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.upper scalarScalarInst interval
+  match o with
+  | none => ok false
+  | some u => scalarScalarInst.le_ref u zero
+
+/-- [ommx_core::sos1_promotion::all_terms_in_pair]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1500:4-1506:1 -/
+@[rust_loop]
+def sos1_promotion.all_terms_in_pair_loop
+  {N : Type}
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (a : id.VariableID) (b : id.VariableID) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok true
+  | some p =>
+    let (v, _) := p
+    let b1 ←
+      core.cmp.PartialEq.ne.trait_default
+        id.VariableID.Insts.CoreCmpPartialEqVariableID v a
+    if b1
+    then
+      let b2 ←
+        core.cmp.PartialEq.ne.trait_default
+          id.VariableID.Insts.CoreCmpPartialEqVariableID v b
+      if b2
+      then ok false
+      else sos1_promotion.all_terms_in_pair_loop it1 a b
+    else sos1_promotion.all_terms_in_pair_loop it1 a b
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::all_terms_in_pair]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1494:0-1506:1 -/
+def sos1_promotion.all_terms_in_pair
+  {N : Type}
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (a : id.VariableID) (b : id.VariableID) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+  sos1_promotion.all_terms_in_pair_loop it a b
+
+/-- [ommx_core::sos1_promotion::check_off_link]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1515:0-1547:1 -/
+def sos1_promotion.check_off_link
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (link_id : Option id.ConstraintID) (x : id.VariableID) (y : id.VariableID)
+  (tol : tolerance.Tolerance N) (positive : Bool) (negative : Bool) :
+  Result (Bool × Bool)
+  := do
+  match link_id with
+  | none => ok (positive, negative)
+  | some cid =>
+    let rrl ← promotionPromotionViewInst.regular_row view cid
+    match rrl with
+    | promotion.RegularRowLookup.Missing => ok (positive, negative)
+    | promotion.RegularRowLookup.NonLinear _ => ok (positive, negative)
+    | promotion.RegularRowLookup.Linear c =>
+      let e ← constraint.Constraint.impl.equality c
+      let b ←
+        core.cmp.PartialEq.ne.trait_default
+          constraint.Equality.Insts.CoreCmpPartialEqEquality e
+          constraint.Equality.LessThanOrEqualToZero
+      if b
+      then ok (positive, negative)
+      else
+        let lin ← constraint.Constraint.impl.function c
+        let t ← linear.Linear.constant_term scalarScalarInst lin
+        let b1 ← scalarScalarInst.is_zero t
+        if b1
+        then
+          let om ← linear.Linear.impl.terms scalarScalarInst lin
+          let b2 ← sos1_promotion.all_terms_in_pair om x y
+          if b2
+          then
+            let residual ←
+              sos1_promotion.coeff_or_zero scalarScalarInst lin x
+            let t1 ← tolerance.Tolerance.impl.eps scalarScalarInst tol
+            let b3 ← scalarScalarInst.lt_ref t1 residual
+            let positive1 ← if b3
+                              then ok true
+                              else ok positive
+            let neg_res ← scalarScalarInst.neg_ref residual
+            let b4 ← scalarScalarInst.lt_ref t1 neg_res
+            if b4
+            then ok (positive1, true)
+            else ok (positive1, negative)
+          else ok (positive, negative)
+        else ok (positive, negative)
+
+/-- [ommx_core::sos1_promotion::off_implies_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1563:0-1584:1 -/
+def sos1_promotion.off_implies_zero
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (x : id.VariableID) (y : id.VariableID) (upper_link : Option id.ConstraintID)
+  (lower_link : Option id.ConstraintID) (tol : tolerance.Tolerance N) :
+  Result Bool
+  := do
+  let o ← promotionPromotionViewInst.decision_variable view x
+  match o with
+  | none => ok false
+  | some v =>
+    let b ← promotionPromotionViewInst.is_dependent view x
+    if b
+    then ok false
+    else
+      let k ← decision_variable.DecisionVariable.impl.kind scalarScalarInst v
+      let b1 ←
+        match k with
+        | decision_variable.Kind.Continuous => ok false
+        | decision_variable.Kind.Integer => ok true
+        | decision_variable.Kind.Binary => ok true
+        | decision_variable.Kind.SemiContinuous => ok false
+        | decision_variable.Kind.SemiInteger => ok false
+        | decision_variable.Kind.FiniteDomain => ok false
+      if b1
+      then
+        let zero ← scalarScalarInst.zero
+        let b2 ←
+          decision_variable.DecisionVariable.impl.bound scalarScalarInst v
+        let positive0 ←
+          sos1_promotion.bound_upper_le_zero scalarScalarInst b2 zero
+        let negative0 ←
+          sos1_promotion.bound_lower_ge_zero scalarScalarInst b2 zero
+        let (positive1, negative1) ←
+          sos1_promotion.check_off_link scalarScalarInst
+            promotionPromotionViewInst view upper_link x y tol positive0
+            negative0
+        let (positive2, negative2) ←
+          sos1_promotion.check_off_link scalarScalarInst
+            promotionPromotionViewInst view lower_link x y tol positive1
+            negative1
+        if positive2
+        then ok negative2
+        else ok false
+      else ok false
+
+/-- [ommx_core::sos1_promotion::scan_sos1_reify_claims]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1749:4-1805:1 -/
+@[rust_loop]
+def sos1_promotion.scan_sos1_reify_claims_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V) (row_id : id.ConstraintID)
+  (live : collections.OrderedSet id.VariableID) (tol : tolerance.Tolerance N)
+  (zero : N) (one : N)
+  (reduced : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim)
+  (forced : collections.OrderedSet id.VariableID)
+  (off_members : alloc.vec.Vec (id.VariableID × id.VariableID)) :
+  Result (sos1_promotion.ScanSos1ClaimsResult N)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none =>
+    ok (sos1_promotion.ScanSos1ClaimsResult.Ok reduced forced off_members)
+  | some p =>
+    let (x, claim) := p
+    let y ← sos1_promotion.Sos1BigMSelectorClaim.selector_id claim x
+    let o1 ← promotionPromotionViewInst.fixed_value view x
+    let x_fixed := core.option.Option.is_some o1
+    let b ←
+      collections.OrderedSet.contains id.VariableID.Insts.Ommx_coreIdIdKey live
+        y
+    if b
+    then
+      let (key, role) ←
+        if x_fixed
+        then ok (y, sos1_promotion.Sos1BigMSelectorClaim.Reused)
+        else ok p
+      let (o2, reduced1) ←
+        collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+          reduced key role
+      let b1 := core.option.Option.is_some o2
+      if b1
+      then
+        ok (sos1_promotion.ScanSos1ClaimsResult.Rejected
+          (sos1_promotion.Sos1ReifyError.DuplicateMember key))
+      else
+        let b2 ←
+          sos1_promotion.selector_lower_is_one scalarScalarInst
+            promotionPromotionViewInst view y one
+        let forced1 ←
+          if b2
+          then
+            do
+            let (_, forced2) ←
+              collections.OrderedSet.insert
+                id.VariableID.Insts.Ommx_coreIdIdKey forced y
+            ok forced2
+          else ok forced
+        let o3 ← sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim
+        match o3 with
+        | none =>
+          sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+            promotionPromotionViewInst it1 view row_id live tol zero one
+            reduced1 forced1 off_members
+        | some parts =>
+          let (_, upper_link, lower_link) := parts
+          if x_fixed
+          then
+            let slc ←
+              sos1_promotion.check_substituted_link scalarScalarInst
+                promotionPromotionViewInst view upper_link y tol
+            match slc with
+            | sos1_promotion.SubLinkCheck.Ok force_y =>
+              let forced2 ←
+                if force_y
+                then
+                  do
+                  let (_, forced3) ←
+                    collections.OrderedSet.insert
+                      id.VariableID.Insts.Ommx_coreIdIdKey forced1 y
+                  ok forced3
+                else ok forced1
+              let slc1 ←
+                sos1_promotion.check_substituted_link scalarScalarInst
+                  promotionPromotionViewInst view lower_link y tol
+              match slc1 with
+              | sos1_promotion.SubLinkCheck.Ok force_y1 =>
+                if force_y1
+                then
+                  let (_, forced3) ←
+                    collections.OrderedSet.insert
+                      id.VariableID.Insts.Ommx_coreIdIdKey forced2 y
+                  sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                    promotionPromotionViewInst it1 view row_id live tol zero
+                    one reduced1 forced3 off_members
+                else
+                  sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                    promotionPromotionViewInst it1 view row_id live tol zero
+                    one reduced1 forced2 off_members
+              | sos1_promotion.SubLinkCheck.Infeasible cid =>
+                ok (sos1_promotion.ScanSos1ClaimsResult.Infeasible cid)
+              | sos1_promotion.SubLinkCheck.Rejected e =>
+                ok (sos1_promotion.ScanSos1ClaimsResult.Rejected e)
+            | sos1_promotion.SubLinkCheck.Infeasible cid =>
+              ok (sos1_promotion.ScanSos1ClaimsResult.Infeasible cid)
+            | sos1_promotion.SubLinkCheck.Rejected e =>
+              ok (sos1_promotion.ScanSos1ClaimsResult.Rejected e)
+          else
+            let b3 ←
+              sos1_promotion.is_fixed_equal_to scalarScalarInst
+                promotionPromotionViewInst view y one
+            if b3
+            then
+              sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                promotionPromotionViewInst it1 view row_id live tol zero one
+                reduced1 forced1 off_members
+            else
+              let b4 ←
+                sos1_promotion.off_implies_zero scalarScalarInst
+                  promotionPromotionViewInst view x y upper_link lower_link tol
+              if b4
+              then
+                let off_members1 ← alloc.vec.Vec.push off_members (x, y)
+                let o4 ← promotionPromotionViewInst.decision_variable view x
+                let zero_ok ←
+                  match o4 with
+                  | none => ok false
+                  | some dv_x =>
+                    decision_variable.DecisionVariable.check_value_consistency
+                      scalarScalarInst dv_x zero tol
+                if zero_ok
+                then
+                  sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                    promotionPromotionViewInst it1 view row_id live tol zero
+                    one reduced1 forced1 off_members1
+                else
+                  let b5 ←
+                    sos1_promotion.is_fixed_equal_to scalarScalarInst
+                      promotionPromotionViewInst view y zero
+                  if b5
+                  then
+                    ok (sos1_promotion.ScanSos1ClaimsResult.Infeasible row_id)
+                  else
+                    let (_, forced2) ←
+                      collections.OrderedSet.insert
+                        id.VariableID.Insts.Ommx_coreIdIdKey forced1 y
+                    sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                      promotionPromotionViewInst it1 view row_id live tol zero
+                      one reduced1 forced2 off_members1
+              else
+                sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                  promotionPromotionViewInst it1 view row_id live tol zero one
+                  reduced1 forced1 off_members
+    else
+      let o2 ← sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim
+      match o2 with
+      | none =>
+        sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+          promotionPromotionViewInst it1 view row_id live tol zero one reduced
+          forced off_members
+      | some parts =>
+        let (_, upper_link, lower_link) := parts
+        if x_fixed
+        then
+          let slc ←
+            sos1_promotion.check_substituted_link scalarScalarInst
+              promotionPromotionViewInst view upper_link y tol
+          match slc with
+          | sos1_promotion.SubLinkCheck.Ok force_y =>
+            let forced1 ←
+              if force_y
+              then
+                do
+                let (_, forced2) ←
+                  collections.OrderedSet.insert
+                    id.VariableID.Insts.Ommx_coreIdIdKey forced y
+                ok forced2
+              else ok forced
+            let slc1 ←
+              sos1_promotion.check_substituted_link scalarScalarInst
+                promotionPromotionViewInst view lower_link y tol
+            match slc1 with
+            | sos1_promotion.SubLinkCheck.Ok force_y1 =>
+              if force_y1
+              then
+                let (_, forced2) ←
+                  collections.OrderedSet.insert
+                    id.VariableID.Insts.Ommx_coreIdIdKey forced1 y
+                sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                  promotionPromotionViewInst it1 view row_id live tol zero one
+                  reduced forced2 off_members
+              else
+                sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                  promotionPromotionViewInst it1 view row_id live tol zero one
+                  reduced forced1 off_members
+            | sos1_promotion.SubLinkCheck.Infeasible cid =>
+              ok (sos1_promotion.ScanSos1ClaimsResult.Infeasible cid)
+            | sos1_promotion.SubLinkCheck.Rejected e =>
+              ok (sos1_promotion.ScanSos1ClaimsResult.Rejected e)
+          | sos1_promotion.SubLinkCheck.Infeasible cid =>
+            ok (sos1_promotion.ScanSos1ClaimsResult.Infeasible cid)
+          | sos1_promotion.SubLinkCheck.Rejected e =>
+            ok (sos1_promotion.ScanSos1ClaimsResult.Rejected e)
+        else
+          let b1 ←
+            sos1_promotion.is_fixed_equal_to scalarScalarInst
+              promotionPromotionViewInst view y one
+          if b1
+          then
+            sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+              promotionPromotionViewInst it1 view row_id live tol zero one
+              reduced forced off_members
+          else
+            let b2 ←
+              sos1_promotion.off_implies_zero scalarScalarInst
+                promotionPromotionViewInst view x y upper_link lower_link tol
+            if b2
+            then
+              let off_members1 ← alloc.vec.Vec.push off_members (x, y)
+              let o3 ← promotionPromotionViewInst.decision_variable view x
+              let zero_ok ←
+                match o3 with
+                | none => ok false
+                | some dv_x =>
+                  decision_variable.DecisionVariable.check_value_consistency
+                    scalarScalarInst dv_x zero tol
+              if zero_ok
+              then
+                sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                  promotionPromotionViewInst it1 view row_id live tol zero one
+                  reduced forced off_members1
+              else
+                let b3 ←
+                  sos1_promotion.is_fixed_equal_to scalarScalarInst
+                    promotionPromotionViewInst view y zero
+                if b3
+                then ok (sos1_promotion.ScanSos1ClaimsResult.Infeasible row_id)
+                else
+                  let (_, forced1) ←
+                    collections.OrderedSet.insert
+                      id.VariableID.Insts.Ommx_coreIdIdKey forced y
+                  sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                    promotionPromotionViewInst it1 view row_id live tol zero
+                    one reduced forced1 off_members1
+            else
+              sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+                promotionPromotionViewInst it1 view row_id live tol zero one
+                reduced forced off_members
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::scan_sos1_reify_claims]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1736:0-1805:1 -/
+def sos1_promotion.scan_sos1_reify_claims
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (row_id : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim)
+  (live : collections.OrderedSet id.VariableID) (tol : tolerance.Tolerance N) :
+  Result (sos1_promotion.ScanSos1ClaimsResult N)
+  := do
+  let zero ← scalarScalarInst.zero
+  let one ← scalarScalarInst.one
+  let reduced ←
+    collections.OrderedMap.new sos1_promotion.Sos1BigMSelectorClaim
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let forced ←
+    collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.scan_sos1_reify_claims_loop scalarScalarInst
+    promotionPromotionViewInst it view row_id live tol zero one reduced forced
+    (alloc.vec.Vec.new (id.VariableID × id.VariableID))
+
+/-- [ommx_core::sos1_promotion::conflicts_with_local]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1633:0-1642:1 -/
+def sos1_promotion.conflicts_with_local
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (fixes : collections.OrderedMap id.VariableID N) (var_id : id.VariableID)
+  (val : N) :
+  Result Bool
+  := do
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey fixes
+      var_id
+  match o with
+  | none => ok false
+  | some old => let b ← scalarScalarInst.eq_ref old val
+                ok (¬ b)
+
+/-- [ommx_core::sos1_promotion::stage_local_fix]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1644:0-1663:1 -/
+def sos1_promotion.stage_local_fix
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (var_id : id.VariableID) (val : N) (tol : tolerance.Tolerance N)
+  (fixes : collections.OrderedMap id.VariableID N) :
+  Result (Bool × (collections.OrderedMap id.VariableID N))
+  := do
+  let o ← promotionPromotionViewInst.decision_variable view var_id
+  let domain_ok ←
+    match o with
+    | none => ok false
+    | some dv =>
+      decision_variable.DecisionVariable.check_value_consistency
+        scalarScalarInst dv val tol
+  if domain_ok
+  then
+    let b ←
+      sos1_promotion.conflicts_with_local scalarScalarInst fixes var_id val
+    if b
+    then ok (false, fixes)
+    else
+      let (_, fixes1) ←
+        collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+          fixes var_id val
+      ok (true, fixes1)
+  else ok (false, fixes)
+
+/-- [ommx_core::sos1_promotion::stage_off_member_fixes]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1696:4-1707:1 -/
+@[rust_loop]
+def sos1_promotion.stage_off_member_fixes_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (zero : N)
+  (view : V) (off_members : Slice (id.VariableID × id.VariableID))
+  (full : Bool) (forced : collections.OrderedSet id.VariableID)
+  (tol : tolerance.Tolerance N)
+  (fixes : collections.OrderedMap id.VariableID N) (zero1 : N) (i : Std.Usize)
+  :
+  Result (Option (collections.OrderedMap id.VariableID N))
+  := do
+  let i1 := Slice.len off_members
+  if i < i1
+  then
+    let p ← Slice.index_usize off_members i
+    let (x, _) := p
+    let (_, y) := p
+    let y_is_zero ←
+      sos1_promotion.is_fixed_equal_to scalarScalarInst
+        promotionPromotionViewInst view y zero1
+    if y_is_zero
+    then
+      let (b, fixes1) ←
+        sos1_promotion.stage_local_fix scalarScalarInst
+          promotionPromotionViewInst view x zero tol fixes
+      if b
+      then
+        let i2 ← i + 1#usize
+        sos1_promotion.stage_off_member_fixes_loop scalarScalarInst
+          promotionPromotionViewInst zero view off_members full forced tol
+          fixes1 zero1 i2
+      else ok none
+    else
+      if full
+      then
+        let b ←
+          collections.OrderedSet.contains id.VariableID.Insts.Ommx_coreIdIdKey
+            forced y
+        if b
+        then
+          let i2 ← i + 1#usize
+          sos1_promotion.stage_off_member_fixes_loop scalarScalarInst
+            promotionPromotionViewInst zero view off_members full forced tol
+            fixes zero1 i2
+        else
+          let (b1, fixes1) ←
+            sos1_promotion.stage_local_fix scalarScalarInst
+              promotionPromotionViewInst view x zero tol fixes
+          if b1
+          then
+            let i2 ← i + 1#usize
+            sos1_promotion.stage_off_member_fixes_loop scalarScalarInst
+              promotionPromotionViewInst zero view off_members full forced tol
+              fixes1 zero1 i2
+          else ok none
+      else
+        let i2 ← i + 1#usize
+        sos1_promotion.stage_off_member_fixes_loop scalarScalarInst
+          promotionPromotionViewInst zero view off_members full forced tol
+          fixes zero1 i2
+  else ok (some fixes)
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::stage_off_member_fixes]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1686:0-1707:1 -/
+def sos1_promotion.stage_off_member_fixes
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (off_members : Slice (id.VariableID × id.VariableID)) (full : Bool)
+  (forced : collections.OrderedSet id.VariableID) (tol : tolerance.Tolerance N)
+  (fixes : collections.OrderedMap id.VariableID N) :
+  Result (Option (collections.OrderedMap id.VariableID N))
+  := do
+  let zero ← scalarScalarInst.zero
+  sos1_promotion.stage_off_member_fixes_loop scalarScalarInst
+    promotionPromotionViewInst zero view off_members full forced tol fixes zero
+    0#usize
+
+/-- [ommx_core::sos1_promotion::stage_live_selector_fixes]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1673:4-1684:1 -/
+@[rust_loop]
+def sos1_promotion.stage_live_selector_fixes_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.SetIter id.VariableID) (view : V)
+  (forced : collections.OrderedSet id.VariableID) (tol : tolerance.Tolerance N)
+  (fixes : collections.OrderedMap id.VariableID N) :
+  Result (Option (collections.OrderedMap id.VariableID N))
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (some fixes)
+  | some y =>
+    let b ←
+      collections.OrderedSet.contains id.VariableID.Insts.Ommx_coreIdIdKey
+        forced y
+    let val ← if b
+                then scalarScalarInst.one
+                else scalarScalarInst.zero
+    let (b1, fixes1) ←
+      sos1_promotion.stage_local_fix scalarScalarInst
+        promotionPromotionViewInst view y val tol fixes
+    if b1
+    then
+      sos1_promotion.stage_live_selector_fixes_loop scalarScalarInst
+        promotionPromotionViewInst it1 view forced tol fixes1
+    else ok none
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::stage_live_selector_fixes]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1665:0-1684:1 -/
+def sos1_promotion.stage_live_selector_fixes
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (live : collections.OrderedSet id.VariableID)
+  (forced : collections.OrderedSet id.VariableID) (tol : tolerance.Tolerance N)
+  (fixes : collections.OrderedMap id.VariableID N) :
+  Result (Option (collections.OrderedMap id.VariableID N))
+  := do
+  let it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey live
+  sos1_promotion.stage_live_selector_fixes_loop scalarScalarInst
+    promotionPromotionViewInst it view forced tol fixes
+
+/-- [ommx_core::sos1_promotion::all_terms_eq_one]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1472:4-1478:1 -/
+@[rust_loop]
+def sos1_promotion.all_terms_eq_one_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (one : N) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok true
+  | some p =>
+    let (_, coeff) := p
+    let t ← coefficient.Coefficient.value scalarScalarInst coeff
+    let b ← scalarScalarInst.eq_ref t one
+    if b
+    then sos1_promotion.all_terms_eq_one_loop scalarScalarInst it1 one
+    else ok false
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::all_terms_eq_one]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1469:0-1478:1 -/
+def sos1_promotion.all_terms_eq_one
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N)) :
+  Result Bool
+  := do
+  let one ← scalarScalarInst.one
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+  sos1_promotion.all_terms_eq_one_loop scalarScalarInst it one
+
+/-- [ommx_core::sos1_promotion::scan_sos1_cardinality_selectors]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1425:4-1449:1 -/
+@[rust_loop]
+def sos1_promotion.scan_sos1_cardinality_selectors_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.SetIter id.VariableID) (view : V)
+  (row_id : id.ConstraintID) (one : N)
+  (live : collections.OrderedSet id.VariableID) (ones : Std.Usize) :
+  Result (core.result.Result ((collections.OrderedSet id.VariableID) ×
+    Std.Usize) (sos1_promotion.Sos1ReifyError N))
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok (live, ones))
+  | some var_id =>
+    let o1 ← promotionPromotionViewInst.decision_variable view var_id
+    let is_bin ←
+      match o1 with
+      | none => ok false
+      | some dv =>
+        do
+        let k ←
+          decision_variable.DecisionVariable.impl.kind scalarScalarInst dv
+        decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq k
+          decision_variable.Kind.Binary
+    if is_bin
+    then
+      let o2 ← promotionPromotionViewInst.fixed_value view var_id
+      match o2 with
+      | none =>
+        let (_, live1) ←
+          collections.OrderedSet.insert id.VariableID.Insts.Ommx_coreIdIdKey
+            live var_id
+        sos1_promotion.scan_sos1_cardinality_selectors_loop scalarScalarInst
+          promotionPromotionViewInst it1 view row_id one live1 ones
+      | some val =>
+        let b ← scalarScalarInst.is_zero val
+        if b
+        then
+          sos1_promotion.scan_sos1_cardinality_selectors_loop scalarScalarInst
+            promotionPromotionViewInst it1 view row_id one live ones
+        else
+          let b1 ← scalarScalarInst.eq_ref val one
+          if b1
+          then
+            let ones1 ← ones + 1#usize
+            sos1_promotion.scan_sos1_cardinality_selectors_loop
+              scalarScalarInst promotionPromotionViewInst it1 view row_id one
+              live ones1
+          else
+            ok (core.result.Result.Err
+              (sos1_promotion.Sos1ReifyError.NonCanonicalFixedValue var_id
+              val))
+    else
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1ReifyError.ExpectedBinarySelector row_id var_id))
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::scan_sos1_cardinality_selectors]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1416:0-1449:1 -/
+def sos1_promotion.scan_sos1_cardinality_selectors
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (row_id : id.ConstraintID) (selectors : collections.OrderedSet id.VariableID)
+  :
+  Result (core.result.Result ((collections.OrderedSet id.VariableID) ×
+    Std.Usize) (sos1_promotion.Sos1ReifyError N))
+  := do
+  let one ← scalarScalarInst.one
+  let live ← collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey selectors
+  sos1_promotion.scan_sos1_cardinality_selectors_loop scalarScalarInst
+    promotionPromotionViewInst it view row_id one live 0#usize
+
+/-- [ommx_core::sos1_promotion::terms_keys_eq_set_sos1]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1403:4-1414:1 -/
+@[rust_loop]
+def sos1_promotion.terms_keys_eq_set_sos1_loop
+  {N : Type}
+  (t_it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (s_it : collections.SetIter id.VariableID) :
+  Result Bool
+  := do
+  let (o, t_it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey t_it
+  let (o1, s_it1) ←
+    collections.SetIter.next id.VariableID.Insts.Ommx_coreIdIdKey s_it
+  match o with
+  | none => match o1 with
+            | none => ok true
+            | some _ => ok false
+  | some p =>
+    let (tk, _) := p
+    match o1 with
+    | none => ok false
+    | some sk =>
+      let b ←
+        core.cmp.PartialEq.ne.trait_default
+          id.VariableID.Insts.CoreCmpPartialEqVariableID tk sk
+      if b
+      then ok false
+      else sos1_promotion.terms_keys_eq_set_sos1_loop t_it1 s_it1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::terms_keys_eq_set_sos1]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1397:0-1414:1 -/
+def sos1_promotion.terms_keys_eq_set_sos1
+  {N : Type}
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (set : collections.OrderedSet id.VariableID) :
+  Result Bool
+  := do
+  let t_it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+  let s_it ←
+    collections.OrderedSet.iter id.VariableID.Insts.Ommx_coreIdIdKey set
+  sos1_promotion.terms_keys_eq_set_sos1_loop t_it s_it
+
+/-- [ommx_core::sos1_promotion::check_sos1_cardinality]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1451:0-1467:1 -/
+def sos1_promotion.check_sos1_cardinality
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (row_id : id.ConstraintID) (row : linear.Linear N)
+  (selectors : collections.OrderedSet id.VariableID)
+  (tol : tolerance.Tolerance N) :
+  Result (core.result.Result ((collections.OrderedSet id.VariableID) ×
+    Std.Usize) (sos1_promotion.Sos1ReifyError N))
+  := do
+  let t ← tolerance.Tolerance.impl.eps scalarScalarInst tol
+  let two_eps ← scalarScalarInst.add_ref t t
+  let t1 ← scalarScalarInst.one
+  let b ← scalarScalarInst.lt_ref two_eps t1
+  if b
+  then
+    let r ←
+      sos1_promotion.scan_sos1_cardinality_selectors scalarScalarInst
+        promotionPromotionViewInst view row_id selectors
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (live, _) := val
+      let om ← linear.Linear.impl.terms scalarScalarInst row
+      let b1 ← sos1_promotion.terms_keys_eq_set_sos1 om live
+      if b1
+      then ok (core.result.Result.Ok val)
+      else
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1ReifyError.UnexpectedRemainingVariables row_id))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        ((collections.OrderedSet id.VariableID) × Std.Usize)
+        (core.convert.FromSame (sos1_promotion.Sos1ReifyError N)) residual
+  else
+    ok (core.result.Result.Err sos1_promotion.Sos1ReifyError.ToleranceTooLarge)
+
+/-- [ommx_core::sos1_promotion::collect_distinct_selectors]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1389:4-1395:1 -/
+@[rust_loop]
+def sos1_promotion.collect_distinct_selectors_loop
+  (N : Type)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (row_id : id.ConstraintID) (selectors : collections.OrderedSet id.VariableID)
+  :
+  Result (core.result.Result (collections.OrderedSet id.VariableID)
+    (sos1_promotion.Sos1ReifyError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok selectors)
+  | some p =>
+    let (member, claim) := p
+    let vi ← sos1_promotion.Sos1BigMSelectorClaim.selector_id claim member
+    let (b, selectors1) ←
+      collections.OrderedSet.insert id.VariableID.Insts.Ommx_coreIdIdKey
+        selectors vi
+    if b
+    then sos1_promotion.collect_distinct_selectors_loop N it1 row_id selectors1
+    else
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1ReifyError.RepeatedSelector row_id))
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::collect_distinct_selectors]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1383:0-1395:1 -/
+def sos1_promotion.collect_distinct_selectors
+  (N : Type) (row_id : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result (collections.OrderedSet id.VariableID)
+    (sos1_promotion.Sos1ReifyError N))
+  := do
+  let selectors ←
+    collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.collect_distinct_selectors_loop N it row_id selectors
+
+/-- [ommx_core::sos1_promotion::any_sos1_member_or_selector_fixed]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1371:4-1381:1 -/
+@[rust_loop]
+def sos1_promotion.any_sos1_member_or_selector_fixed_loop
+  {N : Type} {V : Type} (promotionPromotionViewInst : promotion.PromotionView V
+  N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V) :
+  Result Bool
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok false
+  | some p =>
+    let (member, claim) := p
+    let o1 ← promotionPromotionViewInst.fixed_value view member
+    let b := core.option.Option.is_some o1
+    if b
+    then ok true
+    else
+      let sel ← sos1_promotion.Sos1BigMSelectorClaim.selector_id claim member
+      let o2 ← promotionPromotionViewInst.fixed_value view sel
+      let b1 := core.option.Option.is_some o2
+      if b1
+      then ok true
+      else
+        sos1_promotion.any_sos1_member_or_selector_fixed_loop
+          promotionPromotionViewInst it1 view
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::any_sos1_member_or_selector_fixed]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1366:0-1381:1 -/
+def sos1_promotion.any_sos1_member_or_selector_fixed
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result Bool
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.any_sos1_member_or_selector_fixed_loop
+    promotionPromotionViewInst it view
+
+/-- [ommx_core::sos1_promotion::scalar_from_usize]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 483:4-486:5 -/
+@[rust_loop]
+def sos1_promotion.scalar_from_usize_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (n : Std.Usize) (acc : N)
+  (one : N) (i : Std.Usize) :
+  Result N
+  := do
+  if i < n
+  then
+    let acc1 ← scalarScalarInst.add_ref acc one
+    let i1 ← i + 1#usize
+    sos1_promotion.scalar_from_usize_loop scalarScalarInst n acc1 one i1
+  else ok acc
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::scalar_from_usize]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 479:0-488:1 -/
+def sos1_promotion.scalar_from_usize
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (n : Std.Usize) :
+  Result N
+  := do
+  let acc ← scalarScalarInst.zero
+  let one ← scalarScalarInst.one
+  sos1_promotion.scalar_from_usize_loop scalarScalarInst n acc one 0#usize
+
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1BigMSelectorClaim}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 17:9-17:14
+    Visibility: public -/
+def sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreCloneClone.clone
+  (self : sos1_promotion.Sos1BigMSelectorClaim) :
+  Result sos1_promotion.Sos1BigMSelectorClaim
+  := do
+  ok self
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1BigMSelectorClaim}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 17:9-17:14 -/
+@[reducible]
+def sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreCloneClone :
+  core.clone.Clone sos1_promotion.Sos1BigMSelectorClaim := {
+  clone := sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreCloneClone.clone
+}
+
+/-- [ommx_core::sos1_promotion::reify_sos1_row]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1807:0-1875:1 -/
+def sos1_promotion.reify_sos1_row
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (row_id : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) (tol : tolerance.Tolerance N) :
+  Result (sos1_promotion.Sos1RowReify N)
+  := do
+  let b ←
+    sos1_promotion.any_sos1_member_or_selector_fixed scalarScalarInst
+      promotionPromotionViewInst view claims
+  if b
+  then
+    let rrl ← promotionPromotionViewInst.regular_row view row_id
+    match rrl with
+    | promotion.RegularRowLookup.Missing =>
+      ok (sos1_promotion.Sos1RowReify.Rejected
+        (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLe row_id))
+    | promotion.RegularRowLookup.NonLinear _ =>
+      ok (sos1_promotion.Sos1RowReify.Rejected
+        (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLe row_id))
+    | promotion.RegularRowLookup.Linear c =>
+      let e ← constraint.Constraint.impl.equality c
+      let b1 ←
+        core.cmp.PartialEq.ne.trait_default
+          constraint.Equality.Insts.CoreCmpPartialEqEquality e
+          constraint.Equality.LessThanOrEqualToZero
+      if b1
+      then
+        ok (sos1_promotion.Sos1RowReify.Rejected
+          (sos1_promotion.Sos1ReifyError.ExpectedActiveLinearLe row_id))
+      else
+        let r ← sos1_promotion.collect_distinct_selectors N row_id claims
+        match r with
+        | core.result.Result.Ok s =>
+          let l ← constraint.Constraint.impl.function c
+          let r1 ←
+            sos1_promotion.check_sos1_cardinality scalarScalarInst
+              promotionPromotionViewInst view row_id l s tol
+          match r1 with
+          | core.result.Result.Ok pair =>
+            let (live, ones) := pair
+            let t ← sos1_promotion.scalar_from_usize scalarScalarInst ones
+            let t1 ← scalarScalarInst.one
+            let expected_const ← scalarScalarInst.sub_ref t t1
+            let t2 ← linear.Linear.constant_term scalarScalarInst l
+            let b2 ← scalarScalarInst.eq_ref t2 expected_const
+            if b2
+            then
+              let om ← linear.Linear.impl.terms scalarScalarInst l
+              let b3 ← sos1_promotion.all_terms_eq_one scalarScalarInst om
+              if b3
+              then
+                if ones > 1#usize
+                then ok (sos1_promotion.Sos1RowReify.Infeasible row_id)
+                else
+                  let sscr ←
+                    sos1_promotion.scan_sos1_reify_claims scalarScalarInst
+                      promotionPromotionViewInst view row_id claims live tol
+                  match sscr with
+                  | sos1_promotion.ScanSos1ClaimsResult.Ok r2 f o =>
+                    let i ←
+                      collections.OrderedSet.len
+                        id.VariableID.Insts.Ommx_coreIdIdKey f
+                    let i1 ← ones + i
+                    if i1 > 1#usize
+                    then ok (sos1_promotion.Sos1RowReify.Infeasible row_id)
+                    else
+                      let full ←
+                        if ones = 1#usize
+                        then ok true
+                        else
+                          do
+                          let b4 ←
+                            collections.OrderedSet.is_empty
+                              id.VariableID.Insts.Ommx_coreIdIdKey f
+                          if b4
+                          then ok false
+                          else ok true
+                      let «local» ←
+                        collections.OrderedMap.new N
+                          id.VariableID.Insts.Ommx_coreIdIdKey
+                      if full
+                      then
+                        let o1 ←
+                          sos1_promotion.stage_live_selector_fixes
+                            scalarScalarInst promotionPromotionViewInst view
+                            live f tol «local»
+                        match o1 with
+                        | none =>
+                          ok (sos1_promotion.Sos1RowReify.Infeasible row_id)
+                        | some m =>
+                          let s1 := alloc.vec.Vec.deref o
+                          let o2 ←
+                            sos1_promotion.stage_off_member_fixes
+                              scalarScalarInst promotionPromotionViewInst view
+                              s1 full f tol m
+                          match o2 with
+                          | none =>
+                            ok (sos1_promotion.Sos1RowReify.Infeasible row_id)
+                          | some m1 =>
+                            if full
+                            then
+                              ok (sos1_promotion.Sos1RowReify.LeftRegular m1)
+                            else
+                              let b4 ←
+                                collections.OrderedMap.is_empty
+                                  id.VariableID.Insts.Ommx_coreIdIdKey r2
+                              if b4
+                              then
+                                ok (sos1_promotion.Sos1RowReify.LeftRegular m1)
+                              else
+                                ok (sos1_promotion.Sos1RowReify.PendingNative
+                                  r2 m1)
+                      else
+                        let s1 := alloc.vec.Vec.deref o
+                        let o1 ←
+                          sos1_promotion.stage_off_member_fixes
+                            scalarScalarInst promotionPromotionViewInst view s1
+                            full f tol «local»
+                        match o1 with
+                        | none =>
+                          ok (sos1_promotion.Sos1RowReify.Infeasible row_id)
+                        | some m =>
+                          if full
+                          then ok (sos1_promotion.Sos1RowReify.LeftRegular m)
+                          else
+                            let b4 ←
+                              collections.OrderedMap.is_empty
+                                id.VariableID.Insts.Ommx_coreIdIdKey r2
+                            if b4
+                            then ok (sos1_promotion.Sos1RowReify.LeftRegular m)
+                            else
+                              ok (sos1_promotion.Sos1RowReify.PendingNative r2
+                                m)
+                  | sos1_promotion.ScanSos1ClaimsResult.Infeasible cid =>
+                    ok (sos1_promotion.Sos1RowReify.Infeasible cid)
+                  | sos1_promotion.ScanSos1ClaimsResult.Rejected e1 =>
+                    ok (sos1_promotion.Sos1RowReify.Rejected e1)
+              else
+                ok (sos1_promotion.Sos1RowReify.Rejected
+                  (sos1_promotion.Sos1ReifyError.UnexpectedCardinalityRow
+                  row_id))
+            else
+              ok (sos1_promotion.Sos1RowReify.Rejected
+                (sos1_promotion.Sos1ReifyError.UnexpectedCardinalityRow
+                row_id))
+          | core.result.Result.Err e1 =>
+            ok (sos1_promotion.Sos1RowReify.Rejected e1)
+        | core.result.Result.Err e1 =>
+          ok (sos1_promotion.Sos1RowReify.Rejected e1)
+  else
+    let om ←
+      collections.OrderedMap.Insts.CoreCloneClone.clone
+        id.VariableID.Insts.CoreCloneClone
+        sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreCloneClone claims
+    let om1 ←
+      collections.OrderedMap.new N id.VariableID.Insts.Ommx_coreIdIdKey
+    ok (sos1_promotion.Sos1RowReify.PendingNative om om1)
+
+/-- [ommx_core::sos1_promotion::reify_sos1_requests]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1890:4-1911:5 -/
+@[rust_loop]
+def sos1_promotion.reify_sos1_requests_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim)) (view : V)
+  (tol : tolerance.Tolerance N)
+  (pending : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
+  (outcomes : collections.OrderedMap id.ConstraintID
+  (promotion.ReifiedPromotion id.Sos1ConstraintID
+  (sos1_promotion.Sos1ReifyError N)))
+  (derived : alloc.vec.Vec (id.ConstraintID × (collections.OrderedMap
+  id.VariableID N))) :
+  Result ((collections.OrderedMap id.ConstraintID (collections.OrderedMap
+    id.VariableID sos1_promotion.Sos1BigMSelectorClaim)) ×
+    (collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N))) × (alloc.vec.Vec
+    (id.ConstraintID × (collections.OrderedMap id.VariableID N))))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (pending, outcomes, derived)
+  | some p =>
+    let (row_id, claims) := p
+    let srr ←
+      sos1_promotion.reify_sos1_row scalarScalarInst promotionPromotionViewInst
+        view row_id claims tol
+    match srr with
+    | sos1_promotion.Sos1RowReify.PendingNative reduced «local» =>
+      let (_, pending1) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          pending row_id reduced
+      let b ←
+        collections.OrderedMap.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
+          «local»
+      if b
+      then
+        sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+          promotionPromotionViewInst it1 view tol pending1 outcomes derived
+      else
+        let derived1 ← alloc.vec.Vec.push derived (row_id, «local»)
+        sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+          promotionPromotionViewInst it1 view tol pending1 outcomes derived1
+    | sos1_promotion.Sos1RowReify.LeftRegular «local» =>
+      let (_, outcomes1) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          outcomes row_id promotion.ReifiedPromotion.LeftRegular
+      let b ←
+        collections.OrderedMap.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
+          «local»
+      if b
+      then
+        sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+          promotionPromotionViewInst it1 view tol pending outcomes1 derived
+      else
+        let derived1 ← alloc.vec.Vec.push derived (row_id, «local»)
+        sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+          promotionPromotionViewInst it1 view tol pending outcomes1 derived1
+    | sos1_promotion.Sos1RowReify.Infeasible cid =>
+      let (_, outcomes1) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          outcomes row_id (promotion.ReifiedPromotion.Infeasible cid)
+      sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+        promotionPromotionViewInst it1 view tol pending outcomes1 derived
+    | sos1_promotion.Sos1RowReify.Rejected err =>
+      let (_, outcomes1) ←
+        collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+          outcomes row_id (promotion.ReifiedPromotion.Rejected err)
+      sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+        promotionPromotionViewInst it1 view tol pending outcomes1 derived
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::reify_sos1_requests]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1877:0-1913:1 -/
+def sos1_promotion.reify_sos1_requests
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
+  (tol : tolerance.Tolerance N) :
+  Result ((collections.OrderedMap id.ConstraintID (collections.OrderedMap
+    id.VariableID sos1_promotion.Sos1BigMSelectorClaim)) ×
+    (collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N))) × (alloc.vec.Vec
+    (id.ConstraintID × (collections.OrderedMap id.VariableID N))))
+  := do
+  let pending ←
+    collections.OrderedMap.new (collections.OrderedMap id.VariableID
+      sos1_promotion.Sos1BigMSelectorClaim)
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let outcomes ←
+    collections.OrderedMap.new (promotion.ReifiedPromotion id.Sos1ConstraintID
+      (sos1_promotion.Sos1ReifyError N)) id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey request
+  sos1_promotion.reify_sos1_requests_loop scalarScalarInst
+    promotionPromotionViewInst it view tol pending outcomes (alloc.vec.Vec.new
+    (id.ConstraintID × (collections.OrderedMap id.VariableID N)))
+
+/-- [ommx_core::sos1_promotion::merge_tightened_bounds_one]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1289:4-1298:5 -/
+@[rust_loop]
+def sos1_promotion.merge_tightened_bounds_one_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (bound.Bound N))
+  (acc : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (collections.OrderedMap id.VariableID (bound.Bound N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok acc
+  | some p =>
+    let (var_id, interval) := p
+    let (o1, acc1) ←
+      collections.OrderedMap.remove id.VariableID.Insts.Ommx_coreIdIdKey acc
+        var_id
+    let (acc2, it2, merged) ←
+      match o1 with
+      | none =>
+        do
+        let merged1 ←
+          bound.Bound.Insts.CoreCloneClone.clone
+            scalarScalarInst.corecloneCloneInst interval
+        ok (acc1, it1, merged1)
+      | some prev =>
+        do
+        let o2 ← bound.Bound.intersection scalarScalarInst prev interval
+        let b ←
+          match o2 with
+          | none =>
+            bound.Bound.Insts.CoreCloneClone.clone
+              scalarScalarInst.corecloneCloneInst interval
+          | some inter => ok inter
+        ok (acc1, it1, b)
+    let (_, acc3) ←
+      collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey acc2
+        var_id merged
+    sos1_promotion.merge_tightened_bounds_one_loop scalarScalarInst it2 acc3
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::merge_tightened_bounds_one]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1284:0-1300:1 -/
+def sos1_promotion.merge_tightened_bounds_one
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (acc : collections.OrderedMap id.VariableID (bound.Bound N))
+  (cand_bounds : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (collections.OrderedMap id.VariableID (bound.Bound N))
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      cand_bounds
+  sos1_promotion.merge_tightened_bounds_one_loop scalarScalarInst it acc
+
+/-- [ommx_core::sos1_promotion::allocate_sos1_ids_and_bounds]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1311:4-1335:5 -/
+@[rust_loop]
+def sos1_promotion.allocate_sos1_ids_and_bounds_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (next_id : Option Std.U64) (survivor_count : Std.Usize)
+  (entries : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N)))
+  (tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result ((collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N)))
+    × (collections.OrderedMap id.VariableID (bound.Bound N)))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (entries, tightened_bounds)
+  | some p =>
+    let (cardinality, res) := p
+    let (next_id1, tightened_bounds1, it2, entry) ←
+      match res with
+      | core.result.Result.Ok cand =>
+        do
+        let (o1, om, r) ←
+          match next_id with
+          | none =>
+            ok (none, tightened_bounds, core.result.Result.Err
+              (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted
+              cardinality survivor_count))
+          | some raw =>
+            do
+            let next_id2 ← lift (U64.checked_add raw 1#u64)
+            let tightened_bounds2 ←
+              sos1_promotion.merge_tightened_bounds_one scalarScalarInst
+                tightened_bounds cand.tightened_bounds
+            let sci ← id.Sos1ConstraintID.new raw
+            let sc ←
+              sos1.Sos1Constraint.Insts.CoreCloneClone.clone
+                cand.sos1_constraint
+            let os ←
+              collections.OrderedSet.Insts.CoreCloneClone.clone
+                id.ConstraintID.Insts.CoreCloneClone
+                cand.relaxed_constraint_ids
+            let om1 ←
+              collections.OrderedMap.Insts.CoreCloneClone.clone
+                id.VariableID.Insts.CoreCloneClone
+                id.VariableID.Insts.CoreCloneClone cand.fresh_selectors
+            let om2 ←
+              collections.OrderedMap.Insts.CoreCloneClone.clone
+                id.VariableID.Insts.CoreCloneClone
+                (bound.Bound.Insts.CoreCloneClone
+                scalarScalarInst.corecloneCloneInst) cand.tightened_bounds
+            ok (next_id2, tightened_bounds2, core.result.Result.Ok
+              ({
+                 source_constraint_id := cardinality,
+                 sos1_constraint_id := sci,
+                 sos1_constraint := sc,
+                 relaxed_constraint_ids := os,
+                 fresh_selectors := om1,
+                 tightened_bounds := om2
+               } : sos1_promotion.PlannedSos1BigM N))
+        ok (o1, om, it1, r)
+      | core.result.Result.Err e =>
+        do
+        let spe ←
+          sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+            scalarScalarInst.corecloneCloneInst e
+        ok (next_id, tightened_bounds, it1, core.result.Result.Err spe)
+    let (_, entries1) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+        entries cardinality entry
+    sos1_promotion.allocate_sos1_ids_and_bounds_loop scalarScalarInst it2
+      next_id1 survivor_count entries1 tightened_bounds1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::allocate_sos1_ids_and_bounds]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1302:0-1340:1 -/
+def sos1_promotion.allocate_sos1_ids_and_bounds
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (next_id : Option Std.U64) (survivor_count : Std.Usize) :
+  Result (sos1_promotion.Sos1BatchPlan N)
+  := do
+  let entries ←
+    collections.OrderedMap.new (core.result.Result
+      (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N))
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let tightened_bounds ←
+    collections.OrderedMap.new (bound.Bound N)
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      candidates
+  let (entries1, tightened_bounds1) ←
+    sos1_promotion.allocate_sos1_ids_and_bounds_loop scalarScalarInst it
+      next_id survivor_count entries tightened_bounds
+  ok { entries := entries1, tightened_bounds := tightened_bounds1 }
+
+/-- [ommx_core::sos1_promotion::reject_sos1_for_id_exhaustion]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1271:4-1280:5 -/
+@[rust_loop]
+def sos1_promotion.reject_sos1_for_id_exhaustion_loop
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (it : collections.MapIter id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (survivor_count : Std.Usize)
+  (out : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N))) :
+  Result (collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N)))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok out
+  | some p =>
+    let (cardinality, res) := p
+    let err ←
+      match res with
+      | core.result.Result.Ok _ =>
+        ok (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted cardinality
+          survivor_count)
+      | core.result.Result.Err e =>
+        sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+          corecloneCloneInst e
+    let (_, out1) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey out
+        cardinality (core.result.Result.Err err)
+    sos1_promotion.reject_sos1_for_id_exhaustion_loop corecloneCloneInst it1
+      survivor_count out1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::reject_sos1_for_id_exhaustion]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1264:0-1282:1 -/
+def sos1_promotion.reject_sos1_for_id_exhaustion
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (survivor_count : Std.Usize) :
+  Result (collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N)))
+  := do
+  let out ←
+    collections.OrderedMap.new (core.result.Result
+      (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N))
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      candidates
+  sos1_promotion.reject_sos1_for_id_exhaustion_loop corecloneCloneInst it
+    survivor_count out
+
+/-- [ommx_core::sos1_promotion::lookup_conflict_rows]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1227:0-1235:1 -/
+def sos1_promotion.lookup_conflict_rows
+  (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
+  id.ConstraintID)) (cardinality : id.ConstraintID) :
+  Result (Option (collections.OrderedSet id.ConstraintID))
+  := do
+  let o ←
+    collections.OrderedMap.get id.ConstraintID.Insts.Ommx_coreIdIdKey conflicts
+      cardinality
+  match o with
+  | none => ok none
+  | some rows =>
+    let os ←
+      collections.OrderedSet.Insts.CoreCloneClone.clone
+        id.ConstraintID.Insts.CoreCloneClone rows
+    ok (some os)
+
+/-- [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1Candidate<N>}::clone]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 466:9-466:14
+    Visibility: public -/
+def sos1_promotion.Sos1Candidate.Insts.CoreCloneClone.clone
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (self : sos1_promotion.Sos1Candidate N) :
+  Result (sos1_promotion.Sos1Candidate N)
+  := do
+  let om ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
+      id.VariableID.Insts.CoreCloneClone (bound.Bound.Insts.CoreCloneClone
+      corecloneCloneInst) self.tightened_bounds
+  let om1 ←
+    collections.OrderedMap.Insts.CoreCloneClone.clone
+      id.VariableID.Insts.CoreCloneClone id.VariableID.Insts.CoreCloneClone
+      self.fresh_selectors
+  let os ←
+    collections.OrderedSet.Insts.CoreCloneClone.clone
+      id.ConstraintID.Insts.CoreCloneClone self.relaxed_constraint_ids
+  let sc ←
+    sos1.Sos1Constraint.Insts.CoreCloneClone.clone self.sos1_constraint
+  ok
+    {
+      tightened_bounds := om,
+      fresh_selectors := om1,
+      relaxed_constraint_ids := os,
+      sos1_constraint := sc
+    }
+
+/-- [ommx_core::sos1_promotion::apply_sos1_conflicts]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1245:4-1260:5 -/
+@[rust_loop]
+def sos1_promotion.apply_sos1_conflicts_loop
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (it : collections.MapIter id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
+  id.ConstraintID))
+  (reconciled : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (survivors : Std.Usize) :
+  Result ((collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))) ×
+    Std.Usize)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (reconciled, survivors)
+  | some p =>
+    let (cardinality, res) := p
+    let o1 ← sos1_promotion.lookup_conflict_rows conflicts cardinality
+    let (survivors1, it2, next_res) ←
+      match o1 with
+      | none =>
+        do
+        let (i, r) ←
+          match res with
+          | core.result.Result.Ok cand =>
+            do
+            let survivors2 ← survivors + 1#usize
+            let sc ←
+              sos1_promotion.Sos1Candidate.Insts.CoreCloneClone.clone
+                corecloneCloneInst cand
+            ok (survivors2, core.result.Result.Ok sc)
+          | core.result.Result.Err err =>
+            do
+            let spe ←
+              sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+                corecloneCloneInst err
+            ok (survivors, core.result.Result.Err spe)
+        ok (i, it1, r)
+      | some rows =>
+        ok (survivors, it1, core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.RowConflict cardinality rows))
+    let (_, reconciled1) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+        reconciled cardinality next_res
+    sos1_promotion.apply_sos1_conflicts_loop corecloneCloneInst it2 conflicts
+      reconciled1 survivors1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::apply_sos1_conflicts]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1237:0-1262:1 -/
+def sos1_promotion.apply_sos1_conflicts
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
+  id.ConstraintID)) :
+  Result ((collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))) ×
+    Std.Usize)
+  := do
+  let reconciled ←
+    collections.OrderedMap.new (core.result.Result
+      (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      candidates
+  sos1_promotion.apply_sos1_conflicts_loop corecloneCloneInst it conflicts
+    reconciled 0#usize
+
+/-- [ommx_core::sos1_promotion::insert_conflict_rows]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1196:4-1206:5 -/
+@[rust_loop]
+def sos1_promotion.insert_conflict_rows_loop
+  (claimant_list : Slice id.ConstraintID) (row_id : id.ConstraintID)
+  (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
+  id.ConstraintID)) (i : Std.Usize) :
+  Result (collections.OrderedMap id.ConstraintID (collections.OrderedSet
+    id.ConstraintID))
+  := do
+  let i1 := Slice.len claimant_list
+  if i < i1
+  then
+    let card ← Slice.index_usize claimant_list i
+    let (o, conflicts1) ←
+      collections.OrderedMap.remove id.ConstraintID.Insts.Ommx_coreIdIdKey
+        conflicts card
+    let set ←
+      match o with
+      | none =>
+        collections.OrderedSet.new id.ConstraintID.Insts.Ommx_coreIdIdKey
+      | some s => ok s
+    let (_, set1) ←
+      collections.OrderedSet.insert id.ConstraintID.Insts.Ommx_coreIdIdKey set
+        row_id
+    let (_, conflicts2) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+        conflicts1 card set1
+    let i2 ← i + 1#usize
+    sos1_promotion.insert_conflict_rows_loop claimant_list row_id conflicts2 i2
+  else ok conflicts
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::insert_conflict_rows]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1190:0-1208:1 -/
+@[reducible]
+def sos1_promotion.insert_conflict_rows
+  (claimant_list : Slice id.ConstraintID) (row_id : id.ConstraintID)
+  (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
+  id.ConstraintID)) :
+  Result (collections.OrderedMap id.ConstraintID (collections.OrderedSet
+    id.ConstraintID))
+  := do
+  sos1_promotion.insert_conflict_rows_loop claimant_list row_id conflicts
+    0#usize
+
+/-- [ommx_core::sos1_promotion::record_row_claimants_for_set]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1164:4-1172:5 -/
+@[rust_loop]
+def sos1_promotion.record_row_claimants_for_set_loop
+  (it : collections.SetIter id.ConstraintID) (cardinality : id.ConstraintID)
+  (claimants : collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+  id.ConstraintID)) :
+  Result (collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+    id.ConstraintID))
+  := do
+  let (o, it1) ←
+    collections.SetIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok claimants
+  | some row_id =>
+    let (o1, claimants1) ←
+      collections.OrderedMap.remove id.ConstraintID.Insts.Ommx_coreIdIdKey
+        claimants row_id
+    let list ←
+      match o1 with
+      | none => ok (alloc.vec.Vec.new id.ConstraintID)
+      | some v => ok v
+    let list1 ← alloc.vec.Vec.push list cardinality
+    let (_, claimants2) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+        claimants1 row_id list1
+    sos1_promotion.record_row_claimants_for_set_loop it1 cardinality claimants2
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::record_row_claimants_for_set]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1158:0-1174:1 -/
+def sos1_promotion.record_row_claimants_for_set
+  (rows : collections.OrderedSet id.ConstraintID)
+  (cardinality : id.ConstraintID)
+  (claimants : collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+  id.ConstraintID)) :
+  Result (collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+    id.ConstraintID))
+  := do
+  let it ←
+    collections.OrderedSet.iter id.ConstraintID.Insts.Ommx_coreIdIdKey rows
+  sos1_promotion.record_row_claimants_for_set_loop it cardinality claimants
+
+/-- [ommx_core::sos1_promotion::collect_row_claimants]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1181:4-1186:5 -/
+@[rust_loop]
+def sos1_promotion.collect_row_claimants_loop
+  {N : Type}
+  (it : collections.MapIter id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  (claimants : collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+  id.ConstraintID)) :
+  Result (collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+    id.ConstraintID))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok claimants
+  | some p =>
+    let (cardinality, res) := p
+    match res with
+    | core.result.Result.Ok cand =>
+      let claimants1 ←
+        sos1_promotion.record_row_claimants_for_set cand.relaxed_constraint_ids
+          cardinality claimants
+      sos1_promotion.collect_row_claimants_loop it1 claimants1
+    | core.result.Result.Err _ =>
+      sos1_promotion.collect_row_claimants_loop it1 claimants
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::collect_row_claimants]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1176:0-1188:1 -/
+def sos1_promotion.collect_row_claimants
+  {N : Type}
+  (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))) :
+  Result (collections.OrderedMap id.ConstraintID (alloc.vec.Vec
+    id.ConstraintID))
+  := do
+  let claimants ←
+    collections.OrderedMap.new (alloc.vec.Vec id.ConstraintID)
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      candidates
+  sos1_promotion.collect_row_claimants_loop it claimants
+
+/-- [ommx_core::sos1_promotion::find_sos1_row_conflicts]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1216:4-1220:5 -/
+@[rust_loop]
+def sos1_promotion.find_sos1_row_conflicts_loop
+  (it : collections.MapIter id.ConstraintID (alloc.vec.Vec id.ConstraintID))
+  (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
+  id.ConstraintID)) :
+  Result (collections.OrderedMap id.ConstraintID (collections.OrderedSet
+    id.ConstraintID))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok conflicts
+  | some p =>
+    let (row_id, list) := p
+    let i := alloc.vec.Vec.len list
+    if i > 1#usize
+    then
+      let s := alloc.vec.Vec.deref list
+      let conflicts1 ← sos1_promotion.insert_conflict_rows s row_id conflicts
+      sos1_promotion.find_sos1_row_conflicts_loop it1 conflicts1
+    else sos1_promotion.find_sos1_row_conflicts_loop it1 conflicts
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::find_sos1_row_conflicts]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1210:0-1222:1 -/
+def sos1_promotion.find_sos1_row_conflicts
+  {N : Type}
+  (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))) :
+  Result (collections.OrderedMap id.ConstraintID (collections.OrderedSet
+    id.ConstraintID))
+  := do
+  let claimants ← sos1_promotion.collect_row_claimants candidates
+  let conflicts ←
+    collections.OrderedMap.new (collections.OrderedSet id.ConstraintID)
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey
+      claimants
+  sos1_promotion.find_sos1_row_conflicts_loop it conflicts
+
+/-- [ommx_core::sos1_promotion::bound_excludes_one]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1000:0-1005:1 -/
+def sos1_promotion.bound_excludes_one
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (b : bound.Bound N) 
+  (one : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.upper scalarScalarInst b
+  match o with
+  | none => ok false
+  | some su => scalarScalarInst.lt_ref su one
+
+/-- [ommx_core::sos1_promotion::bound_excludes_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 993:0-998:1 -/
+def sos1_promotion.bound_excludes_zero
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (b : bound.Bound N)
+  (zero : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.lower scalarScalarInst b
+  match o with
+  | none => ok false
+  | some sl => scalarScalarInst.lt_ref zero sl
+
+/-- [ommx_core::sos1_promotion::selector_bound_covers_member]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1007:0-1022:1 -/
+def sos1_promotion.selector_bound_covers_member
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (member_bound : bound.Bound N) (sel_bound : bound.Bound N) (zero : N)
+  (one : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.lower scalarScalarInst member_bound
+  let o1 ← bound.Bound.impl.upper scalarScalarInst member_bound
+  match o with
+  | none => ok false
+  | some l =>
+    match o1 with
+    | none => ok false
+    | some u =>
+      let b ← scalarScalarInst.le_ref l zero
+      let can_be_zero ←
+        if b
+        then scalarScalarInst.le_ref zero u
+        else ok false
+      let b1 ← scalarScalarInst.lt_ref l zero
+      let can_be_nonzero ←
+        if b1
+        then ok true
+        else scalarScalarInst.lt_ref zero u
+      let sel_excludes_zero ←
+        sos1_promotion.bound_excludes_zero scalarScalarInst sel_bound zero
+      let sel_excludes_one ←
+        sos1_promotion.bound_excludes_one scalarScalarInst sel_bound one
+      let sel_excludes_one1 ←
+        if can_be_zero
+        then
+          if sel_excludes_zero
+          then ok true
+          else if can_be_nonzero
+               then ok sel_excludes_one
+               else ok false
+        else if can_be_nonzero
+             then ok sel_excludes_one
+             else ok false
+      ok (¬ sel_excludes_one1)
+
+/-- [ommx_core::sos1_promotion::lookup_effective_bound]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 976:0-985:1 -/
+def sos1_promotion.lookup_effective_bound
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (tightened : collections.OrderedMap id.VariableID (bound.Bound N))
+  (var_id : id.VariableID) (fallback : bound.Bound N) :
+  Result (bound.Bound N)
+  := do
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey tightened
+      var_id
+  match o with
+  | none =>
+    bound.Bound.Insts.CoreCloneClone.clone scalarScalarInst.corecloneCloneInst
+      fallback
+  | some b =>
+    bound.Bound.Insts.CoreCloneClone.clone scalarScalarInst.corecloneCloneInst
+      b
+
+/-- [ommx_core::sos1_promotion::check_corner_residual]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 793:0-798:1 -/
+def sos1_promotion.check_corner_residual
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (a : N) (b : N) (x : N)
+  (y : N) :
+  Result Bool
+  := do
+  let ax ← scalarScalarInst.mul_ref a x
+  let «by» ← scalarScalarInst.mul_ref b y
+  let sum ← scalarScalarInst.add_ref ax «by»
+  scalarScalarInst.is_finite sum
+
+/-- [ommx_core::sos1_promotion::{ommx_core::sos1_promotion::Sos1LinkSide}::member_coefficient_has_expected_sign]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 99:4-105:5 -/
+def sos1_promotion.Sos1LinkSide.member_coefficient_has_expected_sign
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (self : sos1_promotion.Sos1LinkSide) (coeff : N) :
+  Result Bool
+  := do
+  let zero ← scalarScalarInst.zero
+  match self with
+  | sos1_promotion.Sos1LinkSide.Upper => scalarScalarInst.lt_ref zero coeff
+  | sos1_promotion.Sos1LinkSide.Lower => scalarScalarInst.lt_ref coeff zero
+
+/-- [ommx_core::sos1_promotion::sos1_link_coefficients]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 509:0-580:1 -/
+def sos1_promotion.sos1_link_coefficients
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (link_cid : id.ConstraintID) (member : id.VariableID)
+  (selector : id.VariableID) (side : sos1_promotion.Sos1LinkSide) :
+  Result (core.result.Result (N × N) (sos1_promotion.Sos1PromotionError N))
+  := do
+  let rrl ← promotionPromotionViewInst.regular_row view link_cid
+  match rrl with
+  | promotion.RegularRowLookup.Missing =>
+    ok (core.result.Result.Err (sos1_promotion.Sos1PromotionError.LinkNotActive
+      link_cid side))
+  | promotion.RegularRowLookup.NonLinear equality =>
+    let b ←
+      core.cmp.PartialEq.ne.trait_default
+        constraint.Equality.Insts.CoreCmpPartialEqEquality equality
+        constraint.Equality.LessThanOrEqualToZero
+    if b
+    then
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.LinkNotLeZero link_cid side
+        equality))
+    else
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.LinkNotLinear link_cid side))
+  | promotion.RegularRowLookup.Linear c =>
+    let eq ← constraint.Constraint.impl.equality c
+    let b ←
+      core.cmp.PartialEq.ne.trait_default
+        constraint.Equality.Insts.CoreCmpPartialEqEquality eq
+        constraint.Equality.LessThanOrEqualToZero
+    if b
+    then
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.LinkNotLeZero link_cid side eq))
+    else
+      let lin ← constraint.Constraint.impl.function c
+      let terms ← linear.Linear.impl.terms scalarScalarInst lin
+      let o ←
+        collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey terms
+          member
+      match o with
+      | none =>
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.LinkWrongShape link_cid member
+          selector side))
+      | some c1 =>
+        let t ← coefficient.Coefficient.value scalarScalarInst c1
+        let member_coeff ← scalarScalarInst.corecloneCloneInst.clone t
+        let o1 ←
+          collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey terms
+            selector
+        match o1 with
+        | none =>
+          ok (core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.LinkWrongShape link_cid member
+            selector side))
+        | some c2 =>
+          let t1 ← coefficient.Coefficient.value scalarScalarInst c2
+          let selector_coeff ← scalarScalarInst.corecloneCloneInst.clone t1
+          let i ←
+            collections.OrderedMap.len id.VariableID.Insts.Ommx_coreIdIdKey
+              terms
+          if i != 2#usize
+          then
+            ok (core.result.Result.Err
+              (sos1_promotion.Sos1PromotionError.LinkWrongShape link_cid member
+              selector side))
+          else
+            let t2 ← linear.Linear.constant_term scalarScalarInst lin
+            let b1 ← scalarScalarInst.is_zero t2
+            if b1
+            then
+              let b2 ←
+                sos1_promotion.Sos1LinkSide.member_coefficient_has_expected_sign
+                  scalarScalarInst side member_coeff
+              if b2
+              then
+                let zero ← scalarScalarInst.zero
+                let b3 ← scalarScalarInst.lt_ref selector_coeff zero
+                if b3
+                then
+                  let scale ← scalarScalarInst.abs_ref member_coeff
+                  let neg_sel ← scalarScalarInst.neg_ref selector_coeff
+                  let o2 ←
+                    scalarScalarInst.div_outward_upper neg_sel scale false
+                  match o2 with
+                  | none =>
+                    ok (core.result.Result.Err
+                      (sos1_promotion.Sos1PromotionError.LinkNonFiniteBigM
+                      link_cid side))
+                  | some v =>
+                    let b4 ← scalarScalarInst.is_finite v
+                    if b4
+                    then
+                      let b5 ← scalarScalarInst.lt_ref zero v
+                      if b5
+                      then
+                        ok (core.result.Result.Ok (member_coeff,
+                          selector_coeff))
+                      else
+                        ok (core.result.Result.Err
+                          (sos1_promotion.Sos1PromotionError.LinkNonFiniteBigM
+                          link_cid side))
+                    else
+                      ok (core.result.Result.Err
+                        (sos1_promotion.Sos1PromotionError.LinkNonFiniteBigM
+                        link_cid side))
+                else
+                  ok (core.result.Result.Err
+                    (sos1_promotion.Sos1PromotionError.LinkNonNegativeSelectorCoeff
+                    link_cid selector selector_coeff side))
+              else
+                ok (core.result.Result.Err
+                  (sos1_promotion.Sos1PromotionError.LinkWrongMemberSign
+                  link_cid member member_coeff side))
+            else
+              ok (core.result.Result.Err
+                (sos1_promotion.Sos1PromotionError.LinkWrongShape link_cid
+                member selector side))
+
+/-- [ommx_core::sos1_promotion::ensure_sufficient_sos1_link]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 800:0-836:1 -/
+def sos1_promotion.ensure_sufficient_sos1_link
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (link_cid : id.ConstraintID) (member : id.VariableID)
+  (selector : id.VariableID) (interval : bound.Bound N)
+  (side : sos1_promotion.Sos1LinkSide) :
+  Result (core.result.Result Unit (sos1_promotion.Sos1PromotionError N))
+  := do
+  let r ←
+    sos1_promotion.sos1_link_coefficients scalarScalarInst
+      promotionPromotionViewInst view link_cid member selector side
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (a, b) := val
+    let o ← bound.Bound.impl.lower scalarScalarInst interval
+    let o1 ← bound.Bound.impl.upper scalarScalarInst interval
+    match o with
+    | none =>
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.MemberNonFiniteBound member))
+    | some l =>
+      match o1 with
+      | none =>
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.MemberNonFiniteBound member))
+      | some u =>
+        let scale ← scalarScalarInst.abs_ref a
+        let neg_b ← scalarScalarInst.neg_ref b
+        let endpoint ←
+          match side with
+          | sos1_promotion.Sos1LinkSide.Upper =>
+            scalarScalarInst.corecloneCloneInst.clone u
+          | sos1_promotion.Sos1LinkSide.Lower => scalarScalarInst.neg_ref l
+        let b1 ← scalarScalarInst.product_le scale endpoint neg_b
+        if b1
+        then
+          let zero ← scalarScalarInst.zero
+          let one ← scalarScalarInst.one
+          let b2 ←
+            sos1_promotion.check_corner_residual scalarScalarInst a b l zero
+          if b2
+          then
+            let b3 ←
+              sos1_promotion.check_corner_residual scalarScalarInst a b l one
+            if b3
+            then
+              let b4 ←
+                sos1_promotion.check_corner_residual scalarScalarInst a b u
+                  zero
+              if b4
+              then
+                let b5 ←
+                  sos1_promotion.check_corner_residual scalarScalarInst a b u
+                    one
+                if b5
+                then ok (core.result.Result.Ok ())
+                else
+                  ok (core.result.Result.Err
+                    (sos1_promotion.Sos1PromotionError.LinkNonFiniteResidual
+                    link_cid member side))
+              else
+                ok (core.result.Result.Err
+                  (sos1_promotion.Sos1PromotionError.LinkNonFiniteResidual
+                  link_cid member side))
+            else
+              ok (core.result.Result.Err
+                (sos1_promotion.Sos1PromotionError.LinkNonFiniteResidual
+                link_cid member side))
+          else
+            ok (core.result.Result.Err
+              (sos1_promotion.Sos1PromotionError.LinkNonFiniteResidual link_cid
+              member side))
+        else
+          ok (core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.LinkDoesNotCoverDomain link_cid
+            member side))
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      Unit (core.convert.FromSame (sos1_promotion.Sos1PromotionError N))
+      residual
+
+/-- [ommx_core::sos1_promotion::{ommx_core::sos1_promotion::Sos1LinkSide}::is_required]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 85:4-97:5 -/
+def sos1_promotion.Sos1LinkSide.is_required
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (self : sos1_promotion.Sos1LinkSide) (interval : bound.Bound N) :
+  Result Bool
+  := do
+  let zero ← scalarScalarInst.zero
+  match self with
+  | sos1_promotion.Sos1LinkSide.Upper =>
+    let o ← bound.Bound.impl.upper scalarScalarInst interval
+    match o with
+    | none => ok true
+    | some u => scalarScalarInst.lt_ref zero u
+  | sos1_promotion.Sos1LinkSide.Lower =>
+    let o ← bound.Bound.impl.lower scalarScalarInst interval
+    match o with
+    | none => ok true
+    | some l => scalarScalarInst.lt_ref l zero
+
+/-- [ommx_core::sos1_promotion::validate_optional_sos1_link]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 838:0-866:1 -/
+def sos1_promotion.validate_optional_sos1_link
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (member : id.VariableID) (selector : id.VariableID)
+  (actual_id : Option id.ConstraintID) (interval : bound.Bound N)
+  (side : sos1_promotion.Sos1LinkSide)
+  (relaxed : collections.OrderedSet id.ConstraintID) :
+  Result ((core.result.Result Unit (sos1_promotion.Sos1PromotionError N)) ×
+    (collections.OrderedSet id.ConstraintID))
+  := do
+  match actual_id with
+  | none =>
+    let b ←
+      sos1_promotion.Sos1LinkSide.is_required scalarScalarInst side interval
+    if b
+    then
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.MissingRequiredLink member selector
+        side), relaxed)
+    else ok (core.result.Result.Ok (), relaxed)
+  | some link_cid =>
+    let (b, relaxed1) ←
+      collections.OrderedSet.insert id.ConstraintID.Insts.Ommx_coreIdIdKey
+        relaxed link_cid
+    if b
+    then
+      let r ←
+        sos1_promotion.ensure_sufficient_sos1_link scalarScalarInst
+          promotionPromotionViewInst view link_cid member selector interval
+          side
+      ok (r, relaxed1)
+    else
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.DuplicateFormulationRow link_cid
+        member selector side), relaxed1)
+
+/-- [ommx_core::sos1_promotion::validate_sos1_members]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1036:4-1110:1 -/
+@[rust_loop]
+def sos1_promotion.validate_sos1_members_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V)
+  (tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N))
+  (members : collections.OrderedSet id.VariableID)
+  (fresh_selectors : collections.OrderedMap id.VariableID id.VariableID)
+  (relaxed_constraint_ids : collections.OrderedSet id.ConstraintID) (zero : N)
+  (one : N) :
+  Result (core.result.Result ((collections.OrderedSet id.VariableID) ×
+    (collections.OrderedMap id.VariableID id.VariableID) ×
+    (collections.OrderedSet id.ConstraintID))
+    (sos1_promotion.Sos1PromotionError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none =>
+    ok (core.result.Result.Ok (members, fresh_selectors,
+      relaxed_constraint_ids))
+  | some p =>
+    let (member, claim) := p
+    let o1 ← promotionPromotionViewInst.decision_variable view member
+    match o1 with
+    | none =>
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.MemberNotRegistered member))
+    | some dv =>
+      let b ←
+        decision_variable.DecisionVariable.impl.bound scalarScalarInst dv
+      let member_bound ←
+        sos1_promotion.lookup_effective_bound scalarScalarInst tightened_bounds
+          member b
+      let b1 ← bound.Bound.is_finite scalarScalarInst member_bound
+      if b1
+      then
+        let kind ←
+          decision_variable.DecisionVariable.impl.kind scalarScalarInst dv
+        let b2 ←
+          match kind with
+          | decision_variable.Kind.Continuous => ok false
+          | decision_variable.Kind.Integer => ok false
+          | decision_variable.Kind.Binary => ok false
+          | decision_variable.Kind.SemiContinuous => ok true
+          | decision_variable.Kind.SemiInteger => ok true
+          | decision_variable.Kind.FiniteDomain => ok true
+        if b2
+        then
+          ok (core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.MemberUnsupportedKind member
+            kind))
+        else
+          let o2 ← promotionPromotionViewInst.fixed_value view member
+          let b3 := core.option.Option.is_some o2
+          if b3
+          then
+            ok (core.result.Result.Err
+              (sos1_promotion.Sos1PromotionError.MemberIsFixed member))
+          else
+            let b4 ← promotionPromotionViewInst.is_dependent view member
+            if b4
+            then
+              ok (core.result.Result.Err
+                (sos1_promotion.Sos1PromotionError.MemberIsDependent member))
+            else
+              let (_, members1) ←
+                collections.OrderedSet.insert
+                  id.VariableID.Insts.Ommx_coreIdIdKey members member
+              let o3 ←
+                sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim
+              match o3 with
+              | none =>
+                let b5 ←
+                  core.cmp.PartialEq.ne.trait_default
+                    decision_variable.Kind.Insts.CoreCmpPartialEqKind kind
+                    decision_variable.Kind.Binary
+                if b5
+                then
+                  ok (core.result.Result.Err
+                    (sos1_promotion.Sos1PromotionError.ReusedMemberNotBinary
+                    member kind))
+                else
+                  sos1_promotion.validate_sos1_members_loop scalarScalarInst
+                    promotionPromotionViewInst it1 view tightened_bounds
+                    members1 fresh_selectors relaxed_constraint_ids zero one
+              | some t =>
+                let (selector, upper_link, lower_link) := t
+                let b5 ←
+                  decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq kind
+                    decision_variable.Kind.Binary
+                if b5
+                then
+                  ok (core.result.Result.Err
+                    (sos1_promotion.Sos1PromotionError.BinaryMemberMustBeReused
+                    member))
+                else
+                  let o4 ←
+                    promotionPromotionViewInst.decision_variable view selector
+                  match o4 with
+                  | none =>
+                    ok (core.result.Result.Err
+                      (sos1_promotion.Sos1PromotionError.SelectorNotRegistered
+                      selector))
+                  | some dv1 =>
+                    let k ←
+                      decision_variable.DecisionVariable.impl.kind
+                        scalarScalarInst dv1
+                    let b6 ←
+                      core.cmp.PartialEq.ne.trait_default
+                        decision_variable.Kind.Insts.CoreCmpPartialEqKind k
+                        decision_variable.Kind.Binary
+                    if b6
+                    then
+                      ok (core.result.Result.Err
+                        (sos1_promotion.Sos1PromotionError.SelectorNotBinary
+                        selector k))
+                    else
+                      let b7 ←
+                        decision_variable.DecisionVariable.impl.bound
+                          scalarScalarInst dv1
+                      let sel_bound ←
+                        sos1_promotion.lookup_effective_bound scalarScalarInst
+                          tightened_bounds selector b7
+                      let b8 ←
+                        sos1_promotion.selector_bound_covers_member
+                          scalarScalarInst member_bound sel_bound zero one
+                      if b8
+                      then
+                        let (r, relaxed_constraint_ids1) ←
+                          sos1_promotion.validate_optional_sos1_link
+                            scalarScalarInst promotionPromotionViewInst view
+                            member selector upper_link member_bound
+                            sos1_promotion.Sos1LinkSide.Upper
+                            relaxed_constraint_ids
+                        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+                        match cf with
+                        | core.ops.control_flow.ControlFlow.Continue _ =>
+                          let (r1, relaxed_constraint_ids2) ←
+                            sos1_promotion.validate_optional_sos1_link
+                              scalarScalarInst promotionPromotionViewInst view
+                              member selector lower_link member_bound
+                              sos1_promotion.Sos1LinkSide.Lower
+                              relaxed_constraint_ids1
+                          let cf1 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r1
+                          match cf1 with
+                          | core.ops.control_flow.ControlFlow.Continue _ =>
+                            let (_, fresh_selectors1) ←
+                              collections.OrderedMap.insert
+                                id.VariableID.Insts.Ommx_coreIdIdKey
+                                fresh_selectors member selector
+                            sos1_promotion.validate_sos1_members_loop
+                              scalarScalarInst promotionPromotionViewInst it1
+                              view tightened_bounds members1 fresh_selectors1
+                              relaxed_constraint_ids2 zero one
+                          | core.ops.control_flow.ControlFlow.Break residual =>
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              ((collections.OrderedSet id.VariableID) ×
+                              (collections.OrderedMap id.VariableID
+                              id.VariableID) × (collections.OrderedSet
+                              id.ConstraintID)) (core.convert.FromSame
+                              (sos1_promotion.Sos1PromotionError N)) residual
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            ((collections.OrderedSet id.VariableID) ×
+                            (collections.OrderedMap id.VariableID
+                            id.VariableID) × (collections.OrderedSet
+                            id.ConstraintID)) (core.convert.FromSame
+                            (sos1_promotion.Sos1PromotionError N)) residual
+                      else
+                        ok (core.result.Result.Err
+                          (sos1_promotion.Sos1PromotionError.SelectorCannotRepresentIndicator
+                          member selector))
+      else
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.MemberNonFiniteBound member))
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::validate_sos1_members]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1024:0-1110:1 -/
+def sos1_promotion.validate_sos1_members
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (resolved : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim)
+  (tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (core.result.Result ((collections.OrderedSet id.VariableID) ×
+    (collections.OrderedMap id.VariableID id.VariableID) ×
+    (collections.OrderedSet id.ConstraintID))
+    (sos1_promotion.Sos1PromotionError N))
+  := do
+  let members ←
+    collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let fresh_selectors ←
+    collections.OrderedMap.new id.VariableID
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let relaxed_constraint_ids ←
+    collections.OrderedSet.new id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let zero ← scalarScalarInst.zero
+  let one ← scalarScalarInst.one
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey resolved
+  sos1_promotion.validate_sos1_members_loop scalarScalarInst
+    promotionPromotionViewInst it view tightened_bounds members fresh_selectors
+    relaxed_constraint_ids zero one
+
+/-- [ommx_core::sos1_promotion::selector_obstacle]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 490:0-507:1 -/
+def sos1_promotion.selector_obstacle
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (selector : id.VariableID) (cardinality : id.ConstraintID)
+  (upper_link : Option id.ConstraintID) (lower_link : Option id.ConstraintID) :
+  Result (Option sos1_promotion.SelectorObstacle)
+  := do
+  let o ← promotionPromotionViewInst.fixed_value view selector
+  let b := core.option.Option.is_some o
+  if b
+  then ok (some sos1_promotion.SelectorObstacle.Fixed)
+  else
+    let b1 ← promotionPromotionViewInst.is_dependent view selector
+    if b1
+    then ok (some sos1_promotion.SelectorObstacle.Dependent)
+    else
+      let b2 ←
+        promotionPromotionViewInst.selector_used_outside view selector
+          cardinality upper_link lower_link
+      if b2
+      then ok (some sos1_promotion.SelectorObstacle.UsedOutside)
+      else ok none
+
+/-- [ommx_core::sos1_promotion::check_surviving_fresh_obstacles]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 959:4-974:1 -/
+@[rust_loop]
+def sos1_promotion.check_surviving_fresh_obstacles_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V) (cardinality : id.ConstraintID) :
+  Result (core.result.Result Unit (sos1_promotion.Sos1PromotionError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (_, claim) := p
+    match claim with
+    | sos1_promotion.Sos1BigMSelectorClaim.Reused =>
+      sos1_promotion.check_surviving_fresh_obstacles_loop scalarScalarInst
+        promotionPromotionViewInst it1 view cardinality
+    | sos1_promotion.Sos1BigMSelectorClaim.Fresh selector upper_link lower_link
+      =>
+      let o1 ←
+        sos1_promotion.selector_obstacle scalarScalarInst
+          promotionPromotionViewInst view selector cardinality upper_link
+          lower_link
+      match o1 with
+      | none =>
+        sos1_promotion.check_surviving_fresh_obstacles_loop scalarScalarInst
+          promotionPromotionViewInst it1 view cardinality
+      | some cause =>
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.FreshSelectorObstacle selector
+          cause))
+    | sos1_promotion.Sos1BigMSelectorClaim.FreshIfIsolated _ _ _ =>
+      sos1_promotion.check_surviving_fresh_obstacles_loop scalarScalarInst
+        promotionPromotionViewInst it1 view cardinality
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::check_surviving_fresh_obstacles]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 953:0-974:1 -/
+def sos1_promotion.check_surviving_fresh_obstacles
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (cardinality : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result Unit (sos1_promotion.Sos1PromotionError N))
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.check_surviving_fresh_obstacles_loop scalarScalarInst
+    promotionPromotionViewInst it view cardinality
+
+/-- [ommx_core::sos1_promotion::resolve_fresh_if_isolated]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 930:4-951:1 -/
+@[rust_loop]
+def sos1_promotion.resolve_fresh_if_isolated_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V) (cardinality : id.ConstraintID)
+  (resolved : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID
+    sos1_promotion.Sos1BigMSelectorClaim) (sos1_promotion.Sos1PromotionError
+    N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok resolved)
+  | some p =>
+    let (member, claim) := p
+    let (it2, key, role) ←
+      match claim with
+      | sos1_promotion.Sos1BigMSelectorClaim.Reused =>
+        ok (it1, member, sos1_promotion.Sos1BigMSelectorClaim.Reused)
+      | sos1_promotion.Sos1BigMSelectorClaim.Fresh _ _ _ =>
+        ok (it1, member, claim)
+      | sos1_promotion.Sos1BigMSelectorClaim.FreshIfIsolated selector
+        upper_link lower_link =>
+        do
+        let o1 ←
+          sos1_promotion.selector_obstacle scalarScalarInst
+            promotionPromotionViewInst view selector cardinality upper_link
+            lower_link
+        let b := core.option.Option.is_some o1
+        let (vi, sbmc) ←
+          if b
+          then ok (selector, sos1_promotion.Sos1BigMSelectorClaim.Reused)
+          else ok p
+        ok (it1, vi, sbmc)
+    let (o1, resolved1) ←
+      collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+        resolved key role
+    let b := core.option.Option.is_some o1
+    if b
+    then
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.DuplicateResolvedMember key))
+    else
+      sos1_promotion.resolve_fresh_if_isolated_loop scalarScalarInst
+        promotionPromotionViewInst it2 view cardinality resolved1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::resolve_fresh_if_isolated]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 923:0-951:1 -/
+def sos1_promotion.resolve_fresh_if_isolated
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (cardinality : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID
+    sos1_promotion.Sos1BigMSelectorClaim) (sos1_promotion.Sos1PromotionError
+    N))
+  := do
+  let resolved ←
+    collections.OrderedMap.new sos1_promotion.Sos1BigMSelectorClaim
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.resolve_fresh_if_isolated_loop scalarScalarInst
+    promotionPromotionViewInst it view cardinality resolved
+
+/-- [ommx_core::sos1_promotion::terms_match_unit_set]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 886:4-892:1 -/
+@[rust_loop]
+def sos1_promotion.terms_match_unit_set_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (t_it : collections.MapIter id.VariableID (coefficient.Coefficient N))
+  (expected : collections.OrderedSet id.VariableID) (one : N) :
+  Result Bool
+  := do
+  let (o, t_it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey t_it
+  match o with
+  | none => ok true
+  | some p =>
+    let (tk, tc) := p
+    let b ←
+      collections.OrderedSet.contains id.VariableID.Insts.Ommx_coreIdIdKey
+        expected tk
+    if b
+    then
+      let t ← coefficient.Coefficient.value scalarScalarInst tc
+      let b1 ← scalarScalarInst.eq_ref t one
+      if b1
+      then
+        sos1_promotion.terms_match_unit_set_loop scalarScalarInst t_it1
+          expected one
+      else ok false
+    else ok false
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::terms_match_unit_set]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 877:0-892:1 -/
+def sos1_promotion.terms_match_unit_set
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (expected : collections.OrderedSet id.VariableID) :
+  Result Bool
+  := do
+  let i ←
+    collections.OrderedMap.len id.VariableID.Insts.Ommx_coreIdIdKey terms
+  let i1 ←
+    collections.OrderedSet.len id.VariableID.Insts.Ommx_coreIdIdKey expected
+  if i != i1
+  then ok false
+  else
+    let one ← scalarScalarInst.one
+    let t_it ←
+      collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey terms
+    sos1_promotion.terms_match_unit_set_loop scalarScalarInst t_it expected one
+
+/-- [ommx_core::sos1_promotion::collect_expected_selectors]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 871:4-873:5 -/
+@[rust_loop]
+def sos1_promotion.collect_expected_selectors_loop
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (selectors : collections.OrderedSet id.VariableID) :
+  Result (collections.OrderedSet id.VariableID)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok selectors
+  | some p =>
+    let (member, claim) := p
+    let vi ← sos1_promotion.Sos1BigMSelectorClaim.selector_id claim member
+    let (_, selectors1) ←
+      collections.OrderedSet.insert id.VariableID.Insts.Ommx_coreIdIdKey
+        selectors vi
+    sos1_promotion.collect_expected_selectors_loop it1 selectors1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::collect_expected_selectors]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 868:0-875:1 -/
+def sos1_promotion.collect_expected_selectors
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (collections.OrderedSet id.VariableID)
+  := do
+  let selectors ←
+    collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.collect_expected_selectors_loop it selectors
+
+/-- [ommx_core::sos1_promotion::ensure_canonical_sos1_cardinality]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 894:0-921:1 -/
+def sos1_promotion.ensure_canonical_sos1_cardinality
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (cardinality_id : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result Unit (sos1_promotion.Sos1PromotionError N))
+  := do
+  let rrl ← promotionPromotionViewInst.regular_row view cardinality_id
+  match rrl with
+  | promotion.RegularRowLookup.Missing =>
+    ok (core.result.Result.Err
+      (sos1_promotion.Sos1PromotionError.CardinalityNotActive cardinality_id))
+  | promotion.RegularRowLookup.NonLinear _ =>
+    ok (core.result.Result.Err
+      (sos1_promotion.Sos1PromotionError.CardinalityWrongShape cardinality_id))
+  | promotion.RegularRowLookup.Linear c =>
+    let e ← constraint.Constraint.impl.equality c
+    let b ←
+      core.cmp.PartialEq.ne.trait_default
+        constraint.Equality.Insts.CoreCmpPartialEqEquality e
+        constraint.Equality.LessThanOrEqualToZero
+    if b
+    then
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.CardinalityWrongShape
+        cardinality_id))
+    else
+      let lin ← constraint.Constraint.impl.function c
+      let t ← scalarScalarInst.one
+      let neg_one ← scalarScalarInst.neg_ref t
+      let t1 ← linear.Linear.constant_term scalarScalarInst lin
+      let b1 ← scalarScalarInst.eq_ref t1 neg_one
+      if b1
+      then
+        let expected ← sos1_promotion.collect_expected_selectors claims
+        let om ← linear.Linear.impl.terms scalarScalarInst lin
+        let b2 ←
+          sos1_promotion.terms_match_unit_set scalarScalarInst om expected
+        if b2
+        then ok (core.result.Result.Ok ())
+        else
+          ok (core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.CardinalityWrongShape
+            cardinality_id))
+      else
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.CardinalityWrongShape
+          cardinality_id))
+
+/-- [ommx_core::sos1_promotion::bound_upper_ge_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 694:0-699:1 -/
+def sos1_promotion.bound_upper_ge_zero
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
+  (zero : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.upper scalarScalarInst interval
+  match o with
+  | none => ok true
+  | some u => scalarScalarInst.le_ref zero u
+
+/-- [ommx_core::sos1_promotion::bound_lower_le_zero]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 687:0-692:1 -/
+def sos1_promotion.bound_lower_le_zero
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
+  (zero : N) :
+  Result Bool
+  := do
+  let o ← bound.Bound.impl.lower scalarScalarInst interval
+  match o with
+  | none => ok true
+  | some l => scalarScalarInst.le_ref l zero
+
+/-- [ommx_core::sos1_promotion::bound_contains_zero_exact]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 701:0-703:1 -/
+def sos1_promotion.bound_contains_zero_exact
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
+  (zero : N) :
+  Result Bool
+  := do
+  let b ← sos1_promotion.bound_lower_le_zero scalarScalarInst interval zero
+  if b
+  then sos1_promotion.bound_upper_ge_zero scalarScalarInst interval zero
+  else ok false
+
+/-- [ommx_core::sos1_promotion::clone_bound_upper_or]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 680:0-685:1 -/
+def sos1_promotion.clone_bound_upper_or
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
+  (default : N) :
+  Result N
+  := do
+  let o ← bound.Bound.impl.upper scalarScalarInst interval
+  match o with
+  | none => scalarScalarInst.corecloneCloneInst.clone default
+  | some u => scalarScalarInst.corecloneCloneInst.clone u
+
+/-- [ommx_core::sos1_promotion::clone_bound_upper]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 673:0-678:1 -/
+def sos1_promotion.clone_bound_upper
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
+  Result (Option N)
+  := do
+  let o ← bound.Bound.impl.upper scalarScalarInst interval
+  match o with
+  | none => ok none
+  | some u => let t ← scalarScalarInst.corecloneCloneInst.clone u
+              ok (some t)
+
+/-- [ommx_core::sos1_promotion::clone_bound_lower]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 665:0-670:1 -/
+def sos1_promotion.clone_bound_lower
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
+  Result (Option N)
+  := do
+  let o ← bound.Bound.impl.lower scalarScalarInst interval
+  match o with
+  | none => ok none
+  | some l => let t ← scalarScalarInst.corecloneCloneInst.clone l
+              ok (some t)
+
+/-- [ommx_core::sos1_promotion::tighten_one_link_side]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 583:0-640:1 -/
+def sos1_promotion.tighten_one_link_side
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (link_id : Option id.ConstraintID) (member : id.VariableID)
+  (selector : id.VariableID) (member_kind : decision_variable.Kind)
+  (selector_upper : N) (side : sos1_promotion.Sos1LinkSide) (lower : Option N)
+  (upper : Option N) :
+  Result (core.result.Result ((Option N) × (Option N))
+    (sos1_promotion.Sos1PromotionError N))
+  := do
+  match link_id with
+  | none => ok (core.result.Result.Ok (lower, upper))
+  | some cid =>
+    let r ←
+      sos1_promotion.sos1_link_coefficients scalarScalarInst
+        promotionPromotionViewInst view cid member selector side
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (a, b) := val
+      let b1 ← scalarScalarInst.is_zero selector_upper
+      if b1
+      then
+        let outward ← scalarScalarInst.zero
+        match side with
+        | sos1_promotion.Sos1LinkSide.Upper =>
+          match upper with
+          | none => ok (core.result.Result.Ok (lower, some outward))
+          | some cur =>
+            let b2 ← scalarScalarInst.le_ref cur outward
+            if b2
+            then ok (core.result.Result.Ok (lower, upper))
+            else ok (core.result.Result.Ok (lower, some outward))
+        | sos1_promotion.Sos1LinkSide.Lower =>
+          let neg_out ← scalarScalarInst.neg_ref outward
+          match lower with
+          | none => ok (core.result.Result.Ok (some neg_out, upper))
+          | some cur =>
+            let b2 ← scalarScalarInst.le_ref neg_out cur
+            if b2
+            then ok (core.result.Result.Ok (lower, upper))
+            else ok (core.result.Result.Ok (some neg_out, upper))
+      else
+        let neg_b ← scalarScalarInst.neg_ref b
+        let numer ← scalarScalarInst.mul_ref neg_b selector_upper
+        let scale ← scalarScalarInst.abs_ref a
+        let floor_to_int ←
+          decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq member_kind
+            decision_variable.Kind.Integer
+        let o ← scalarScalarInst.div_outward_upper numer scale floor_to_int
+        match o with
+        | none =>
+          ok (core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.LinkNoFiniteRepresentableBound
+            cid))
+        | some v =>
+          match side with
+          | sos1_promotion.Sos1LinkSide.Upper =>
+            match upper with
+            | none => ok (core.result.Result.Ok (lower, o))
+            | some cur =>
+              let b2 ← scalarScalarInst.le_ref cur v
+              if b2
+              then ok (core.result.Result.Ok (lower, upper))
+              else ok (core.result.Result.Ok (lower, o))
+          | sos1_promotion.Sos1LinkSide.Lower =>
+            let neg_out ← scalarScalarInst.neg_ref v
+            match lower with
+            | none => ok (core.result.Result.Ok (some neg_out, upper))
+            | some cur =>
+              let b2 ← scalarScalarInst.le_ref neg_out cur
+              if b2
+              then ok (core.result.Result.Ok (lower, upper))
+              else ok (core.result.Result.Ok (some neg_out, upper))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        ((Option N) × (Option N)) (core.convert.FromSame
+        (sos1_promotion.Sos1PromotionError N)) residual
+
+/-- [ommx_core::sos1_promotion::collect_sos1_link_bounds]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 722:4-791:1 -/
+@[rust_loop]
+def sos1_promotion.collect_sos1_link_bounds_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
+  (view : V)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim)
+  (link_bounds : collections.OrderedMap id.VariableID (bound.Bound N))
+  (selectors : collections.OrderedSet id.VariableID) (zero : N) (one : N) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID (bound.Bound
+    N)) (sos1_promotion.Sos1PromotionError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok link_bounds)
+  | some p =>
+    let (member, claim) := p
+    let o1 ← sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim
+    match o1 with
+    | none =>
+      sos1_promotion.collect_sos1_link_bounds_loop scalarScalarInst
+        promotionPromotionViewInst it1 view claims link_bounds selectors zero
+        one
+    | some parts =>
+      let (selector, upper_link, lower_link) := parts
+      let b ←
+        collections.OrderedMap.contains_key
+          id.VariableID.Insts.Ommx_coreIdIdKey claims selector
+      if b
+      then
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.SelectorCollidesWithMember member
+          selector))
+      else
+        let (b1, selectors1) ←
+          collections.OrderedSet.insert id.VariableID.Insts.Ommx_coreIdIdKey
+            selectors selector
+        if b1
+        then
+          let o2 ← promotionPromotionViewInst.decision_variable view member
+          match o2 with
+          | none =>
+            ok (core.result.Result.Err
+              (sos1_promotion.Sos1PromotionError.MemberNotRegistered member))
+          | some dv =>
+            let o3 ←
+              promotionPromotionViewInst.decision_variable view selector
+            match o3 with
+            | none =>
+              ok (core.result.Result.Err
+                (sos1_promotion.Sos1PromotionError.SelectorNotRegistered
+                selector))
+            | some dv1 =>
+              let k ←
+                decision_variable.DecisionVariable.impl.kind scalarScalarInst
+                  dv1
+              let b2 ←
+                core.cmp.PartialEq.ne.trait_default
+                  decision_variable.Kind.Insts.CoreCmpPartialEqKind k
+                  decision_variable.Kind.Binary
+              if b2
+              then
+                ok (core.result.Result.Err
+                  (sos1_promotion.Sos1PromotionError.SelectorNotBinary selector
+                  k))
+              else
+                let b3 ←
+                  decision_variable.DecisionVariable.impl.bound
+                    scalarScalarInst dv1
+                let sel_upper ←
+                  sos1_promotion.clone_bound_upper_or scalarScalarInst b3 one
+                let b4 ←
+                  decision_variable.DecisionVariable.impl.bound
+                    scalarScalarInst dv
+                let lower0 ←
+                  sos1_promotion.clone_bound_lower scalarScalarInst b4
+                let upper0 ←
+                  sos1_promotion.clone_bound_upper scalarScalarInst b4
+                let k1 ←
+                  decision_variable.DecisionVariable.impl.kind scalarScalarInst
+                    dv
+                let r ←
+                  sos1_promotion.tighten_one_link_side scalarScalarInst
+                    promotionPromotionViewInst view upper_link member selector
+                    k1 sel_upper sos1_promotion.Sos1LinkSide.Upper lower0
+                    upper0
+                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+                match cf with
+                | core.ops.control_flow.ControlFlow.Continue val =>
+                  let (lower1, upper1) := val
+                  let r1 ←
+                    sos1_promotion.tighten_one_link_side scalarScalarInst
+                      promotionPromotionViewInst view lower_link member
+                      selector k1 sel_upper sos1_promotion.Sos1LinkSide.Lower
+                      lower1 upper1
+                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+                  match cf1 with
+                  | core.ops.control_flow.ControlFlow.Continue val1 =>
+                    let (lower2, upper2) := val1
+                    let r2 ← bound.Bound.new scalarScalarInst lower2 upper2
+                    match r2 with
+                    | core.result.Result.Ok b5 =>
+                      let b6 ←
+                        sos1_promotion.bound_contains_zero_exact
+                          scalarScalarInst b5 zero
+                      let sel_lower ←
+                        if b6
+                        then
+                          sos1_promotion.clone_bound_lower scalarScalarInst b3
+                        else
+                          do
+                          let t ←
+                            scalarScalarInst.corecloneCloneInst.clone one
+                          ok (some t)
+                      let r3 ←
+                        bound.Bound.new scalarScalarInst sel_lower (some
+                          sel_upper)
+                      match r3 with
+                      | core.result.Result.Ok b7 =>
+                        let (_, link_bounds1) ←
+                          collections.OrderedMap.insert
+                            id.VariableID.Insts.Ommx_coreIdIdKey link_bounds
+                            member b5
+                        let (_, link_bounds2) ←
+                          collections.OrderedMap.insert
+                            id.VariableID.Insts.Ommx_coreIdIdKey link_bounds1
+                            selector b7
+                        sos1_promotion.collect_sos1_link_bounds_loop
+                          scalarScalarInst promotionPromotionViewInst it1 view
+                          claims link_bounds2 selectors1 zero one
+                      | core.result.Result.Err _ =>
+                        ok (core.result.Result.Err
+                          (sos1_promotion.Sos1PromotionError.InvalidClippedBound
+                          selector))
+                    | core.result.Result.Err _ =>
+                      ok (core.result.Result.Err
+                        (sos1_promotion.Sos1PromotionError.InfeasibleLinkBounds
+                        member))
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (collections.OrderedMap id.VariableID (bound.Bound N))
+                      (core.convert.FromSame (sos1_promotion.Sos1PromotionError
+                      N)) residual
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    (collections.OrderedMap id.VariableID (bound.Bound N))
+                    (core.convert.FromSame (sos1_promotion.Sos1PromotionError
+                    N)) residual
+        else
+          ok (core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.DuplicateFreshSelector member
+            selector))
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::collect_sos1_link_bounds]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 713:0-791:1 -/
+def sos1_promotion.collect_sos1_link_bounds
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID (bound.Bound
+    N)) (sos1_promotion.Sos1PromotionError N))
+  := do
+  let link_bounds ←
+    collections.OrderedMap.new (bound.Bound N)
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let selectors ←
+    collections.OrderedSet.new id.VariableID.Insts.Ommx_coreIdIdKey
+  let zero ← scalarScalarInst.zero
+  let one ← scalarScalarInst.one
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey claims
+  sos1_promotion.collect_sos1_link_bounds_loop scalarScalarInst
+    promotionPromotionViewInst it view claims link_bounds selectors zero one
+
+/-- [ommx_core::sos1_promotion::clip_link_bounds]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 648:4-662:1 -/
+@[rust_loop]
+def sos1_promotion.clip_link_bounds_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.VariableID (bound.Bound N)) (view : V)
+  (prepared : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID (bound.Bound
+    N)) (sos1_promotion.Sos1PromotionError N))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok prepared)
+  | some p =>
+    let (var_id, interval) := p
+    let o1 ← promotionPromotionViewInst.decision_variable view var_id
+    match o1 with
+    | none =>
+      ok (core.result.Result.Err
+        (sos1_promotion.Sos1PromotionError.MemberNotRegistered var_id))
+    | some dv =>
+      let o2 ←
+        decision_variable.DecisionVariable.clip_bound_exact scalarScalarInst dv
+          interval
+      match o2 with
+      | none =>
+        ok (core.result.Result.Err
+          (sos1_promotion.Sos1PromotionError.InvalidClippedBound var_id))
+      | some b =>
+        let b1 ←
+          decision_variable.DecisionVariable.impl.bound scalarScalarInst dv
+        let b2 ← bound.Bound.eq_ref scalarScalarInst b b1
+        if b2
+        then
+          sos1_promotion.clip_link_bounds_loop scalarScalarInst
+            promotionPromotionViewInst it1 view prepared
+        else
+          let (_, prepared1) ←
+            collections.OrderedMap.insert id.VariableID.Insts.Ommx_coreIdIdKey
+              prepared var_id b
+          sos1_promotion.clip_link_bounds_loop scalarScalarInst
+            promotionPromotionViewInst it1 view prepared1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::clip_link_bounds]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 642:0-662:1 -/
+def sos1_promotion.clip_link_bounds
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (link_bounds : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID (bound.Bound
+    N)) (sos1_promotion.Sos1PromotionError N))
+  := do
+  let prepared ←
+    collections.OrderedMap.new (bound.Bound N)
+      id.VariableID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      link_bounds
+  sos1_promotion.clip_link_bounds_loop scalarScalarInst
+    promotionPromotionViewInst it view prepared
+
+/-- [ommx_core::sos1_promotion::prepare_sos1_link_bounds]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 705:0-711:1 -/
+def sos1_promotion.prepare_sos1_link_bounds
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result (collections.OrderedMap id.VariableID (bound.Bound
+    N)) (sos1_promotion.Sos1PromotionError N))
+  := do
+  let r ←
+    sos1_promotion.collect_sos1_link_bounds scalarScalarInst
+      promotionPromotionViewInst view claims
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    sos1_promotion.clip_link_bounds scalarScalarInst promotionPromotionViewInst
+      view val
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (collections.OrderedMap id.VariableID (bound.Bound N))
+      (core.convert.FromSame (sos1_promotion.Sos1PromotionError N)) residual
+
+/-- [ommx_core::sos1::{ommx_core::sos1::Sos1Constraint}::new]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 185:4-190:5
+    Visibility: public -/
+def sos1.Sos1Constraint.new
+  («variables» : collections.OrderedSet id.VariableID) :
+  Result (core.result.Result sos1.Sos1Constraint sos1.Sos1ConstraintError)
+  := do
+  let b ←
+    collections.OrderedSet.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
+      «variables»
+  if b
+  then ok (core.result.Result.Err sos1.Sos1ConstraintError.EmptyVariables)
+  else ok (core.result.Result.Ok { «variables» })
+
+/-- [ommx_core::sos1_promotion::build_sos1_candidate]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1112:0-1142:1 -/
+def sos1_promotion.build_sos1_candidate
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (cardinality : id.ConstraintID)
+  (claims : collections.OrderedMap id.VariableID
+  sos1_promotion.Sos1BigMSelectorClaim) :
+  Result (core.result.Result (sos1_promotion.Sos1Candidate N)
+    (sos1_promotion.Sos1PromotionError N))
+  := do
+  let r ←
+    sos1_promotion.resolve_fresh_if_isolated scalarScalarInst
+      promotionPromotionViewInst view cardinality claims
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let b ←
+      collections.OrderedMap.is_empty id.VariableID.Insts.Ommx_coreIdIdKey val
+    if b
+    then
+      ok (core.result.Result.Err
+        sos1_promotion.Sos1PromotionError.EmptyMembers)
+    else
+      let r1 ←
+        sos1_promotion.prepare_sos1_link_bounds scalarScalarInst
+          promotionPromotionViewInst view val
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let r2 ←
+          sos1_promotion.validate_sos1_members scalarScalarInst
+            promotionPromotionViewInst view val val1
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let (members, fresh_selectors, relaxed_constraint_ids) := val2
+          let (b1, relaxed_constraint_ids1) ←
+            collections.OrderedSet.insert
+              id.ConstraintID.Insts.Ommx_coreIdIdKey relaxed_constraint_ids
+              cardinality
+          if b1
+          then
+            let r3 ←
+              sos1_promotion.ensure_canonical_sos1_cardinality scalarScalarInst
+                promotionPromotionViewInst view cardinality val
+            let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+            match cf3 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let r4 ←
+                sos1_promotion.check_surviving_fresh_obstacles scalarScalarInst
+                  promotionPromotionViewInst view cardinality val
+              let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+              match cf4 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let r5 ← sos1.Sos1Constraint.new members
+                match r5 with
+                | core.result.Result.Ok c =>
+                  ok (core.result.Result.Ok
+                    {
+                      tightened_bounds := val1,
+                      fresh_selectors,
+                      relaxed_constraint_ids := relaxed_constraint_ids1,
+                      sos1_constraint := c
+                    })
+                | core.result.Result.Err _ =>
+                  ok (core.result.Result.Err
+                    sos1_promotion.Sos1PromotionError.EmptyMembers)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (sos1_promotion.Sos1Candidate N) (core.convert.FromSame
+                  (sos1_promotion.Sos1PromotionError N)) residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (sos1_promotion.Sos1Candidate N) (core.convert.FromSame
+                (sos1_promotion.Sos1PromotionError N)) residual
+          else
+            ok (core.result.Result.Err
+              (sos1_promotion.Sos1PromotionError.CardinalityAlsoClaimedAsLink
+              cardinality))
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (sos1_promotion.Sos1Candidate N) (core.convert.FromSame
+            (sos1_promotion.Sos1PromotionError N)) residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (sos1_promotion.Sos1Candidate N) (core.convert.FromSame
+          (sos1_promotion.Sos1PromotionError N)) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (sos1_promotion.Sos1Candidate N) (core.convert.FromSame
+      (sos1_promotion.Sos1PromotionError N)) residual
+
+/-- [ommx_core::sos1_promotion::check_sos1_candidates]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1151:4-1154:5 -/
+@[rust_loop]
+def sos1_promotion.check_sos1_candidates_loop
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N)
+  (it : collections.MapIter id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim)) (view : V)
+  (out : collections.OrderedMap id.ConstraintID (core.result.Result
+  (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))) :
+  Result (collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.ConstraintID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok out
+  | some p =>
+    let (cardinality, claims) := p
+    let res ←
+      sos1_promotion.build_sos1_candidate scalarScalarInst
+        promotionPromotionViewInst view cardinality claims
+    let (_, out1) ←
+      collections.OrderedMap.insert id.ConstraintID.Insts.Ommx_coreIdIdKey out
+        cardinality res
+    sos1_promotion.check_sos1_candidates_loop scalarScalarInst
+      promotionPromotionViewInst it1 view out1
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::check_sos1_candidates]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1144:0-1156:1 -/
+def sos1_promotion.check_sos1_candidates
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim)) :
+  Result (collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N)))
+  := do
+  let out ←
+    collections.OrderedMap.new (core.result.Result
+      (sos1_promotion.Sos1Candidate N) (sos1_promotion.Sos1PromotionError N))
+      id.ConstraintID.Insts.Ommx_coreIdIdKey
+  let it ←
+    collections.OrderedMap.iter id.ConstraintID.Insts.Ommx_coreIdIdKey request
+  sos1_promotion.check_sos1_candidates_loop scalarScalarInst
+    promotionPromotionViewInst it view out
+
+/-- [ommx_core::sos1_promotion::plan_promote_sos1_big_m]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1344:0-1360:1
+    Visibility: public -/
+def sos1_promotion.plan_promote_sos1_big_m
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim)) :
+  Result (sos1_promotion.Sos1BatchPlan N)
+  := do
+  let initial ←
+    sos1_promotion.check_sos1_candidates scalarScalarInst
+      promotionPromotionViewInst view request
+  let conflicts ← sos1_promotion.find_sos1_row_conflicts initial
+  let (reconciled, survivor_count) ←
+    sos1_promotion.apply_sos1_conflicts scalarScalarInst.corecloneCloneInst
+      initial conflicts
+  let next_id ← promotionPromotionViewInst.next_constraint_id view
+  let b ← promotion.advance_next_id_check next_id survivor_count
+  if b
+  then
+    sos1_promotion.allocate_sos1_ids_and_bounds scalarScalarInst reconciled
+      next_id survivor_count
+  else
+    let om ←
+      sos1_promotion.reject_sos1_for_id_exhaustion
+        scalarScalarInst.corecloneCloneInst reconciled survivor_count
+    let om1 ←
+      collections.OrderedMap.new (bound.Bound N)
+        id.VariableID.Insts.Ommx_coreIdIdKey
+    ok { entries := om, tightened_bounds := om1 }
+
+/-- [ommx_core::sos1_promotion::plan_reify_and_promote_sos1_big_m]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1943:0-1958:1
+    Visibility: public -/
+def sos1_promotion.plan_reify_and_promote_sos1_big_m
+  {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
+  (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
+  (tol : tolerance.Tolerance N) :
+  Result (core.result.Result (sos1_promotion.Sos1ReificationPlan N)
+    (promotion.BatchInfeasibility N))
+  := do
+  let (pending, initial_outcomes, derived) ←
+    sos1_promotion.reify_sos1_requests scalarScalarInst
+      promotionPromotionViewInst view request tol
+  let native ←
+    sos1_promotion.plan_promote_sos1_big_m scalarScalarInst
+      promotionPromotionViewInst view pending
+  let (outcomes, promotions) ←
+    sos1_promotion.fold_native_sos1_plan scalarScalarInst native
+      initial_outcomes
+  let r ←
+    promotion.merge_derived_fixes scalarScalarInst promotionPromotionViewInst
+      view outcomes derived tol
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    ok (core.result.Result.Ok
+      {
+        outcomes,
+        promotions,
+        tightened_bounds := native.tightened_bounds,
+        derived_fixes := val
+      })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (sos1_promotion.Sos1ReificationPlan N) (core.convert.FromSame
+      (promotion.BatchInfeasibility N)) residual
+
+/-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::reify_and_promote_sos1_big_m]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1748:4-1781:5
+    Visibility: public -/
+def instance.Instance.reify_and_promote_sos1_big_m
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
+  (request : collections.OrderedMap id.ConstraintID (collections.OrderedMap
+  id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
+  (tol : tolerance.Tolerance N) :
+  Result (core.result.Result ((instance.Instance N) × (collections.OrderedMap
+    id.ConstraintID (promotion.ReifiedPromotion id.Sos1ConstraintID
+    (sos1_promotion.Sos1ReifyError N)))) (promotion.ReifyBatchError N))
+  := do
+  let r ←
+    sos1_promotion.plan_reify_and_promote_sos1_big_m scalarScalarInst
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView
+      scalarScalarInst) self request tol
+  match r with
+  | core.result.Result.Ok p =>
+    let s := alloc.vec.Vec.deref p.promotions
+    let guarded ←
+      instance.sos1_plan_has_sub_tol_source scalarScalarInst self.constraints s
+        tol
+    let s1 := alloc.vec.Vec.deref p.promotions
+    let (next_vars, next_cons, next_sos1s, next_deps, next_nid) ←
+      instance.commit_sos1_promotions scalarScalarInst self.decision_variables
+        self.constraints self.sos1_constraints self.dependencies
+        self.next_constraint_id p.tightened_bounds s1
+    let b ←
+      collections.OrderedMap.is_empty id.VariableID.Insts.Ommx_coreIdIdKey
+        p.derived_fixes
+    if b
+    then
+      let report ←
+        instance.upgrade_determined_sos1_outcomes scalarScalarInst
+          {
+            self
+              with
+              decision_variables := next_vars,
+              dependencies := next_deps,
+              constraints := next_cons,
+              sos1_constraints := next_sos1s,
+              next_constraint_id := next_nid
+          } request p.outcomes
+      ok (core.result.Result.Ok
+        ({
+           self
+             with
+             decision_variables := next_vars,
+             dependencies := next_deps,
+             constraints := next_cons,
+             sos1_constraints := next_sos1s,
+             next_constraint_id := next_nid
+         }, report))
+    else
+      let r1 ←
+        instance.Instance.apply_derived_fixes scalarScalarInst
+          {
+            self
+              with
+              decision_variables := next_vars,
+              dependencies := next_deps,
+              constraints := next_cons,
+              sos1_constraints := next_sos1s,
+              next_constraint_id := next_nid
+          } p.derived_fixes tol guarded
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let report ←
+          instance.upgrade_determined_sos1_outcomes scalarScalarInst val
+            request p.outcomes
+        ok (core.result.Result.Ok (val, report))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          ((instance.Instance N) × (collections.OrderedMap id.ConstraintID
+          (promotion.ReifiedPromotion id.Sos1ConstraintID
+          (sos1_promotion.Sos1ReifyError N)))) (core.convert.FromSame
+          (promotion.ReifyBatchError N)) residual
+  | core.result.Result.Err inf =>
+    ok (core.result.Result.Err (promotion.ReifyBatchError.Infeasible inf))
+
 /-- [ommx_core::linear::scale_term_bound]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 326:0-342:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 338:0-354:1 -/
 def linear.scale_term_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -6016,7 +12037,7 @@ def linear.scale_term_bound
       ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::evaluate_bound_terms]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 350:4-358:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 362:4-370:1 -/
 @[rust_loop]
 def linear.evaluate_bound_terms_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -6048,7 +12069,7 @@ def linear.evaluate_bound_terms_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::evaluate_bound_terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 344:0-358:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 356:0-370:1 -/
 def linear.evaluate_bound_terms
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -6061,7 +12082,7 @@ def linear.evaluate_bound_terms
   linear.evaluate_bound_terms_loop scalarScalarInst it «variables» acc
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate_bound]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 280:4-289:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 292:4-301:5
     Visibility: public -/
 def linear.Linear.evaluate_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -6152,7 +12173,7 @@ def linear.merge_terms
   linear.merge_terms_loop scalarScalarInst it acc
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 175:4-185:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 187:4-197:5
     Visibility: public -/
 def linear.Linear.add_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -6179,7 +12200,7 @@ def linear.Linear.add_ref
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::neg_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 162:8-164:9
+    Source: 'rust/ommx-core/src/linear.rs', lines 174:8-176:9
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.neg_ref_loop
@@ -6203,7 +12224,7 @@ def linear.Linear.neg_ref_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::neg_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 159:4-169:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 171:4-181:5
     Visibility: public -/
 def linear.Linear.neg_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -6219,7 +12240,7 @@ def linear.Linear.neg_ref
   ok { terms := next_terms1, constant := t }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::single_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 116:4-123:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 128:4-135:5
     Visibility: public -/
 def linear.Linear.single_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (var : id.VariableID)
@@ -6252,7 +12273,7 @@ def linear.Linear.impl.constant
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_indicator_conversion]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1125:4-1246:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1788:4-1909:5
     Visibility: public -/
 def instance.Instance.plan_indicator_conversion
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6656,7 +12677,7 @@ def instance.Instance.plan_indicator_conversion
         instance.IndicatorConversionError) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1256:8-1272:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1919:8-1935:5 -/
 @[rust_loop]
 def instance.Instance.apply_indicator_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6668,10 +12689,12 @@ def instance.Instance.apply_indicator_plan_loop
     constraint.Sense × (linear.Linear N) × (collections.OrderedMap
     id.VariableID (decision_variable.DecisionVariable N)) ×
     (collections.OrderedMap id.VariableID N) × (collections.OrderedMap
+    id.VariableID sos1.DependencyExpr) × (collections.OrderedMap
     id.ConstraintID (constraint.Constraint N)) × (collections.OrderedMap
     id.IndicatorConstraintID (indicator.IndicatorConstraint N)) ×
     (collections.OrderedMap id.OneHotConstraintID one_hot.OneHotConstraint) ×
-    (Option Std.U64))
+    (collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint) × (Option
+    Std.U64))
   := do
   let i1 := alloc.vec.Vec.len generated
   if i < i1
@@ -6681,8 +12704,8 @@ def instance.Instance.apply_indicator_plan_loop
       ok (core.result.Result.Err
         instance.IndicatorConversionError.ConstraintIDExhausted, self.sense,
         self.objective, self.decision_variables, self.fixed_values,
-        self.constraints, self.indicator_constraints, self.one_hot_constraints,
-        none)
+        self.dependencies, self.constraints, self.indicator_constraints,
+        self.one_hot_constraints, self.sos1_constraints, none)
     | some v =>
       let o ← lift (U64.checked_add v 1#u64)
       let cid ← id.ConstraintID.new v
@@ -6710,16 +12733,17 @@ def instance.Instance.apply_indicator_plan_loop
       ok (core.result.Result.Err
         (instance.IndicatorConversionError.IndicatorNotFound indicator_id),
         self.sense, self.objective, self.decision_variables, self.fixed_values,
-        self.constraints, om, self.one_hot_constraints,
-        self.next_constraint_id)
+        self.dependencies, self.constraints, om, self.one_hot_constraints,
+        self.sos1_constraints, self.next_constraint_id)
     | some ic =>
       ok (core.result.Result.Ok (ic, new_ids), self.sense, self.objective,
-        self.decision_variables, self.fixed_values, self.constraints, om,
-        self.one_hot_constraints, self.next_constraint_id)
+        self.decision_variables, self.fixed_values, self.dependencies,
+        self.constraints, om, self.one_hot_constraints, self.sos1_constraints,
+        self.next_constraint_id)
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1249:4-1272:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1912:4-1935:5 -/
 def instance.Instance.apply_indicator_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (indicator_id : id.IndicatorConstraintID)
@@ -6730,7 +12754,7 @@ def instance.Instance.apply_indicator_plan
   := do
   let i := alloc.vec.Vec.len generated
   let new_ids := alloc.vec.Vec.with_capacity id.ConstraintID i
-  let (r, s, l, om, om1, om2, om3, om4, o) ←
+  let (r, s, l, om, om1, om2, om3, om4, om5, om6, o) ←
     instance.Instance.apply_indicator_plan_loop scalarScalarInst self
       indicator_id generated new_ids 0#usize
   ok (r,
@@ -6739,14 +12763,16 @@ def instance.Instance.apply_indicator_plan
       objective := l,
       decision_variables := om,
       fixed_values := om1,
-      constraints := om2,
-      indicator_constraints := om3,
-      one_hot_constraints := om4,
+      dependencies := om2,
+      constraints := om3,
+      indicator_constraints := om4,
+      one_hot_constraints := om5,
+      sos1_constraints := om6,
       next_constraint_id := o
     })
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_indicator_to_constraint]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1283:4-1290:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1946:4-1953:5
     Visibility: public -/
 def instance.Instance.convert_indicator_to_constraint
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6783,7 +12809,7 @@ def instance.Instance.convert_indicator_to_constraint
     ok (r1, self)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1297:8-1303:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1960:8-1966:5 -/
 @[rust_loop]
 def instance.Instance.plan_all_indicators_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -6793,10 +12819,12 @@ def instance.Instance.plan_all_indicators_loop
   (om : collections.OrderedMap id.VariableID
   (decision_variable.DecisionVariable N))
   (om1 : collections.OrderedMap id.VariableID N)
-  (om2 : collections.OrderedMap id.ConstraintID (constraint.Constraint N))
-  (om3 : collections.OrderedMap id.IndicatorConstraintID
+  (om2 : collections.OrderedMap id.VariableID sos1.DependencyExpr)
+  (om3 : collections.OrderedMap id.ConstraintID (constraint.Constraint N))
+  (om4 : collections.OrderedMap id.IndicatorConstraintID
   (indicator.IndicatorConstraint N))
-  (om4 : collections.OrderedMap id.OneHotConstraintID one_hot.OneHotConstraint)
+  (om5 : collections.OrderedMap id.OneHotConstraintID one_hot.OneHotConstraint)
+  (om6 : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint)
   (sim_next : Option Std.U64)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
   (constraint.Constraint N)))) (sim_next1 : Option Std.U64) :
@@ -6817,9 +12845,11 @@ def instance.Instance.plan_all_indicators_loop
           objective := l,
           decision_variables := om,
           fixed_values := om1,
-          constraints := om2,
-          indicator_constraints := om3,
-          one_hot_constraints := om4,
+          dependencies := om2,
+          constraints := om3,
+          indicator_constraints := om4,
+          one_hot_constraints := om5,
+          sos1_constraints := om6,
           next_constraint_id := sim_next
         } ic_id
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -6832,7 +12862,7 @@ def instance.Instance.plan_all_indicators_loop
       | core.ops.control_flow.ControlFlow.Continue val1 =>
         let plans1 ← alloc.vec.Vec.push plans (ic_id, val)
         instance.Instance.plan_all_indicators_loop scalarScalarInst it1 s l om
-          om1 om2 om3 om4 sim_next plans1 val1
+          om1 om2 om3 om4 om5 om6 sim_next plans1 val1
       | core.ops.control_flow.ControlFlow.Break residual =>
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           (alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
@@ -6846,7 +12876,7 @@ def instance.Instance.plan_all_indicators_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1292:4-1303:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1955:4-1966:5 -/
 def instance.Instance.plan_all_indicators
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
@@ -6864,12 +12894,12 @@ def instance.Instance.plan_all_indicators
     collections.OrderedMap.iter id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey
       self.indicator_constraints
   instance.Instance.plan_all_indicators_loop scalarScalarInst it self.sense
-    self.objective self.decision_variables self.fixed_values self.constraints
-    self.indicator_constraints self.one_hot_constraints self.next_constraint_id
-    plans self.next_constraint_id
+    self.objective self.decision_variables self.fixed_values self.dependencies
+    self.constraints self.indicator_constraints self.one_hot_constraints
+    self.sos1_constraints self.next_constraint_id plans self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1312:8-1320:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1975:8-1983:5 -/
 @[rust_loop]
 def instance.Instance.apply_all_indicator_plans_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6916,7 +12946,7 @@ def instance.Instance.apply_all_indicator_plans_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1305:4-1320:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1968:4-1983:5 -/
 def instance.Instance.apply_all_indicator_plans
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
@@ -6933,7 +12963,7 @@ def instance.Instance.apply_all_indicator_plans
     results 0#usize
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_all_indicators_to_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1327:4-1333:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1990:4-1996:5
     Visibility: public -/
 def instance.Instance.convert_all_indicators_to_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -7016,8 +13046,22 @@ def linear.Linear.Insts.CoreDefaultDefault {N : Type} (scalarScalarInst :
   default := linear.Linear.Insts.CoreDefaultDefault.default scalarScalarInst
 }
 
+/-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::from_terms_and_constant]:
+    Source: 'rust/ommx-core/src/linear.rs', lines 117:4-125:5
+    Visibility: public -/
+def linear.Linear.from_terms_and_constant
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
+  (constant : N) :
+  Result (core.result.Result (linear.Linear N) linear.LinearError)
+  := do
+  let b ← scalarScalarInst.is_finite constant
+  if b
+  then ok (core.result.Result.Ok { terms, constant })
+  else ok (core.result.Result.Err linear.LinearError.NonFinite)
+
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 130:4-141:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 142:4-153:5
     Visibility: public -/
 def linear.Linear.add_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -7046,7 +13090,7 @@ def linear.Linear.add_term
     ok (r1, self)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::is_zero]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 154:4-156:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 166:4-168:5
     Visibility: public -/
 def linear.Linear.is_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -7060,7 +13104,7 @@ def linear.Linear.is_zero
   else ok false
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::sub_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 188:4-191:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 200:4-203:5
     Visibility: public -/
 def linear.Linear.sub_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -7071,7 +13115,7 @@ def linear.Linear.sub_ref
   linear.Linear.add_ref scalarScalarInst self neg_rhs
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::scale_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 215:8-229:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 227:8-241:5
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.scale_ref_loop
@@ -7106,7 +13150,7 @@ def linear.Linear.scale_ref_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::scale_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 197:4-229:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 209:4-241:5
     Visibility: public -/
 def linear.Linear.scale_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -7143,7 +13187,7 @@ def linear.Linear.scale_ref
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 239:8-262:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 251:8-274:5
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.evaluate_loop
@@ -7189,7 +13233,7 @@ def linear.Linear.evaluate_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 236:4-262:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 248:4-274:5
     Visibility: public -/
 def linear.Linear.evaluate
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -7202,7 +13246,7 @@ def linear.Linear.evaluate
   linear.Linear.evaluate_loop scalarScalarInst it self.constant state acc
 
 /-- [ommx_core::linear::{impl core::ops::arith::Neg<ommx_core::linear::Linear<N>> for ommx_core::linear::Linear<N>}::neg]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 363:4-365:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 375:4-377:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithNegLinear.neg
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -7211,7 +13255,7 @@ def linear.Linear.Insts.CoreOpsArithNegLinear.neg
   linear.Linear.neg_ref scalarScalarInst self
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Neg<ommx_core::linear::Linear<N>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 360:0-366:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 372:0-378:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithNegLinear {N : Type} (scalarScalarInst :
   scalar.Scalar N) : core.ops.arith.Neg (linear.Linear N) (linear.Linear N)
@@ -7220,7 +13264,7 @@ def linear.Linear.Insts.CoreOpsArithNegLinear {N : Type} (scalarScalarInst :
 }
 
 /-- [ommx_core::linear::{impl core::ops::arith::Add<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}::add]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 371:4-373:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 383:4-385:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError.add
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -7230,7 +13274,7 @@ def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError.add
   linear.Linear.add_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Add<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 368:0-374:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 380:0-386:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Add (linear.Linear N)
@@ -7241,7 +13285,7 @@ def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError {N : Type}
 }
 
 /-- [ommx_core::linear::{impl core::ops::arith::Sub<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}::sub]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 379:4-381:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 391:4-393:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError.sub
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -7251,7 +13295,7 @@ def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError.sub
   linear.Linear.sub_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Sub<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 376:0-382:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 388:0-394:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Sub (linear.Linear N)
@@ -7380,7 +13424,7 @@ def promotion.RegularRowLookup.Insts.CoreCloneClone {N : Type}
 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotPromotionError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 49:9-49:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 63:9-63:14 -/
 @[reducible]
 def promotion.OneHotPromotionError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -7390,7 +13434,7 @@ def promotion.OneHotPromotionError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::PlannedOneHot}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 86:9-86:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 145:9-145:14 -/
 @[reducible]
 def promotion.PlannedOneHot.Insts.CoreCloneClone : core.clone.Clone
   promotion.PlannedOneHot := {
@@ -7398,7 +13442,7 @@ def promotion.PlannedOneHot.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifiedPromotion<Id, E>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 98:9-98:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 157:9-157:14 -/
 @[reducible]
 def promotion.ReifiedPromotion.Insts.CoreCloneClone {Id : Type} {E : Type}
   (corecloneCloneInst : core.clone.Clone Id) (corecloneCloneInst1 :
@@ -7407,8 +13451,29 @@ def promotion.ReifiedPromotion.Insts.CoreCloneClone {Id : Type} {E : Type}
     corecloneCloneInst corecloneCloneInst1
 }
 
+/-- [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1PropagateError<N>}::clone]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 41:9-41:14
+    Visibility: public -/
+def sos1.Sos1PropagateError.Insts.CoreCloneClone.clone
+  {N : Type} (corecloneCloneInst : core.clone.Clone N)
+  (self : sos1.Sos1PropagateError N) :
+  Result (sos1.Sos1PropagateError N)
+  := do
+  match self with
+  | sos1.Sos1PropagateError.NonFiniteValue __self_0 __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let t ← corecloneCloneInst.clone __self_1
+    ok (sos1.Sos1PropagateError.NonFiniteValue vi t)
+  | sos1.Sos1PropagateError.MultipleNonzero __self_0 __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let vi1 ← id.VariableID.Insts.CoreCloneClone.clone __self_1
+    ok (sos1.Sos1PropagateError.MultipleNonzero vi vi1)
+  | sos1.Sos1PropagateError.FixedDeviationExceedsTolerance __self_0 =>
+    let t ← corecloneCloneInst.clone __self_0
+    ok (sos1.Sos1PropagateError.FixedDeviationExceedsTolerance t)
+
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchInfeasibility<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 138:9-138:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 228:9-228:14
     Visibility: public -/
 def promotion.BatchInfeasibility.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -7431,6 +13496,11 @@ def promotion.BatchInfeasibility.Insts.CoreCloneClone.clone
       one_hot.OneHotPropagateError.Insts.CoreCloneClone.clone
         corecloneCloneInst __self_0
     ok (promotion.BatchInfeasibility.PropagationConflict ohpe)
+  | promotion.BatchInfeasibility.Sos1PropagationConflict __self_0 =>
+    let spe ←
+      sos1.Sos1PropagateError.Insts.CoreCloneClone.clone corecloneCloneInst
+        __self_0
+    ok (promotion.BatchInfeasibility.Sos1PropagationConflict spe)
   | promotion.BatchInfeasibility.ConflictingFixedValue __self_0 __self_1
     __self_2 =>
     let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
@@ -7439,7 +13509,7 @@ def promotion.BatchInfeasibility.Insts.CoreCloneClone.clone
     ok (promotion.BatchInfeasibility.ConflictingFixedValue vi t t1)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchInfeasibility<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 138:9-138:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 228:9-228:14 -/
 @[reducible]
 def promotion.BatchInfeasibility.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -7449,7 +13519,7 @@ def promotion.BatchInfeasibility.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchOperationalError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 167:9-167:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 291:9-291:14
     Visibility: public -/
 def promotion.BatchOperationalError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -7462,11 +13532,21 @@ def promotion.BatchOperationalError.Insts.CoreCloneClone.clone
       one_hot.OneHotPropagateError.Insts.CoreCloneClone.clone
         corecloneCloneInst __self_0
     ok (promotion.BatchOperationalError.Propagation ohpe)
+  | promotion.BatchOperationalError.Sos1Propagation __self_0 =>
+    let spe ←
+      sos1.Sos1PropagateError.Insts.CoreCloneClone.clone corecloneCloneInst
+        __self_0
+    ok (promotion.BatchOperationalError.Sos1Propagation spe)
   | promotion.BatchOperationalError.IndicatorPropagation __self_0 =>
     let ipe ←
       indicator.IndicatorPropagateError.Insts.CoreCloneClone.clone
         corecloneCloneInst __self_0
     ok (promotion.BatchOperationalError.IndicatorPropagation ipe)
+  | promotion.BatchOperationalError.DependencyValueInconsistent __self_0
+    __self_1 =>
+    let vi ← id.VariableID.Insts.CoreCloneClone.clone __self_0
+    let t ← corecloneCloneInst.clone __self_1
+    ok (promotion.BatchOperationalError.DependencyValueInconsistent vi t)
   | promotion.BatchOperationalError.Linear __self_0 =>
     let le ← linear.LinearError.Insts.CoreCloneClone.clone __self_0
     ok (promotion.BatchOperationalError.Linear le)
@@ -7479,7 +13559,7 @@ def promotion.BatchOperationalError.Insts.CoreCloneClone.clone
     ok promotion.BatchOperationalError.FuelExhausted
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchOperationalError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 167:9-167:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 291:9-291:14 -/
 @[reducible]
 def promotion.BatchOperationalError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -7489,7 +13569,7 @@ def promotion.BatchOperationalError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifyBatchError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 190:9-190:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 319:9-319:14
     Visibility: public -/
 def promotion.ReifyBatchError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -7509,7 +13589,7 @@ def promotion.ReifyBatchError.Insts.CoreCloneClone.clone
     ok (promotion.ReifyBatchError.Operational boe)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifyBatchError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 190:9-190:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 319:9-319:14 -/
 @[reducible]
 def promotion.ReifyBatchError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -7519,7 +13599,7 @@ def promotion.ReifyBatchError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReificationPlan<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 200:9-200:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 329:9-329:14
     Visibility: public -/
 def promotion.OneHotReificationPlan.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -7542,12 +13622,278 @@ def promotion.OneHotReificationPlan.Insts.CoreCloneClone.clone
   ok { outcomes := om, promotions := v, derived_fixes := om1 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReificationPlan<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 200:9-200:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 329:9-329:14 -/
 @[reducible]
 def promotion.OneHotReificationPlan.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
   (promotion.OneHotReificationPlan N) := {
   clone := promotion.OneHotReificationPlan.Insts.CoreCloneClone.clone
+    corecloneCloneInst
+}
+
+/-- [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1ConstraintError}::clone]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 8:9-8:14
+    Visibility: public -/
+def sos1.Sos1ConstraintError.Insts.CoreCloneClone.clone
+  (self : sos1.Sos1ConstraintError) : Result sos1.Sos1ConstraintError := do
+  ok self
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1ConstraintError}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 8:9-8:14 -/
+@[reducible]
+def sos1.Sos1ConstraintError.Insts.CoreCloneClone : core.clone.Clone
+  sos1.Sos1ConstraintError := {
+  clone := sos1.Sos1ConstraintError.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::marker::Copy for ommx_core::sos1::Sos1ConstraintError}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 8:16-8:20 -/
+@[reducible]
+def sos1.Sos1ConstraintError.Insts.CoreMarkerCopy : core.marker.Copy
+  sos1.Sos1ConstraintError := {
+  cloneInst := sos1.Sos1ConstraintError.Insts.CoreCloneClone
+}
+
+/-- [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1PropagateOutcome}::clone]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 31:9-31:14
+    Visibility: public -/
+def sos1.Sos1PropagateOutcome.Insts.CoreCloneClone.clone
+  (self : sos1.Sos1PropagateOutcome) : Result sos1.Sos1PropagateOutcome := do
+  match self with
+  | sos1.Sos1PropagateOutcome.Active __self_0 =>
+    let sc ← sos1.Sos1Constraint.Insts.CoreCloneClone.clone __self_0
+    ok (sos1.Sos1PropagateOutcome.Active sc)
+  | sos1.Sos1PropagateOutcome.Consumed __self_0 =>
+    let sc ← sos1.Sos1Constraint.Insts.CoreCloneClone.clone __self_0
+    ok (sos1.Sos1PropagateOutcome.Consumed sc)
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1PropagateOutcome}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 31:9-31:14 -/
+@[reducible]
+def sos1.Sos1PropagateOutcome.Insts.CoreCloneClone : core.clone.Clone
+  sos1.Sos1PropagateOutcome := {
+  clone := sos1.Sos1PropagateOutcome.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::clone::Clone for ommx_core::sos1::Sos1PropagateError<N>}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 41:9-41:14 -/
+@[reducible]
+def sos1.Sos1PropagateError.Insts.CoreCloneClone {N : Type} (corecloneCloneInst
+  : core.clone.Clone N) : core.clone.Clone (sos1.Sos1PropagateError N) := {
+  clone := sos1.Sos1PropagateError.Insts.CoreCloneClone.clone
+    corecloneCloneInst
+}
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::marker::Copy for ommx_core::sos1::DependencyExpr}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:16-92:20 -/
+@[reducible]
+def sos1.DependencyExpr.Insts.CoreMarkerCopy : core.marker.Copy
+  sos1.DependencyExpr := {
+  cloneInst := sos1.DependencyExpr.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::marker::StructuralPartialEq for ommx_core::sos1::DependencyExpr}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:22-92:31 -/
+@[reducible]
+def sos1.DependencyExpr.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq sos1.DependencyExpr := {
+}
+
+/-- [ommx_core::sos1::{impl core::cmp::PartialEq<ommx_core::sos1::DependencyExpr> for ommx_core::sos1::DependencyExpr}::eq]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:22-92:31
+    Visibility: public -/
+def sos1.DependencyExpr.Insts.CoreCmpPartialEqDependencyExpr.eq
+  (self : sos1.DependencyExpr) (other : sos1.DependencyExpr) :
+  Result Bool
+  := do
+  let ⟨ __self_0 ⟩ := self
+  let ⟨ __arg1_0 ⟩ := other
+  id.VariableID.Insts.CoreCmpPartialEqVariableID.eq __self_0 __arg1_0
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::cmp::PartialEq<ommx_core::sos1::DependencyExpr> for ommx_core::sos1::DependencyExpr}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:22-92:31 -/
+@[reducible]
+impl_def sos1.DependencyExpr.Insts.CoreCmpPartialEqDependencyExpr :
+  core.cmp.PartialEq sos1.DependencyExpr sos1.DependencyExpr := {
+  eq := sos1.DependencyExpr.Insts.CoreCmpPartialEqDependencyExpr.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    sos1.DependencyExpr.Insts.CoreCmpPartialEqDependencyExpr
+}
+
+/-- [ommx_core::sos1::{impl core::cmp::Eq for ommx_core::sos1::DependencyExpr}::assert_fields_are_eq]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:33-92:35
+    Visibility: public -/
+def sos1.DependencyExpr.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : sos1.DependencyExpr) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [ommx_core::sos1::{impl core::cmp::Eq for ommx_core::sos1::DependencyExpr}]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 92:33-92:35 -/
+@[reducible]
+def sos1.DependencyExpr.Insts.CoreCmpEq : core.cmp.Eq sos1.DependencyExpr := {
+  partialEqInst := sos1.DependencyExpr.Insts.CoreCmpPartialEqDependencyExpr
+  assert_fields_are_eq :=
+    sos1.DependencyExpr.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [ommx_core::sos1::{ommx_core::sos1::Sos1Constraint}::into_variables]:
+    Source: 'rust/ommx-core/src/sos1.rs', lines 198:4-200:5
+    Visibility: public -/
+def sos1.Sos1Constraint.into_variables
+  (self : sos1.Sos1Constraint) :
+  Result (collections.OrderedSet id.VariableID)
+  := do
+  ok self.variables
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::marker::Copy for ommx_core::sos1_promotion::Sos1BigMSelectorClaim}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 17:16-17:20 -/
+@[reducible]
+def sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreMarkerCopy :
+  core.marker.Copy sos1_promotion.Sos1BigMSelectorClaim := {
+  cloneInst := sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1LinkSide}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:9-75:14 -/
+@[reducible]
+def sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone : core.clone.Clone
+  sos1_promotion.Sos1LinkSide := {
+  clone := sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::marker::Copy for ommx_core::sos1_promotion::Sos1LinkSide}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:16-75:20 -/
+@[reducible]
+def sos1_promotion.Sos1LinkSide.Insts.CoreMarkerCopy : core.marker.Copy
+  sos1_promotion.Sos1LinkSide := {
+  cloneInst := sos1_promotion.Sos1LinkSide.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::marker::StructuralPartialEq for ommx_core::sos1_promotion::Sos1LinkSide}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:22-75:31 -/
+@[reducible]
+def sos1_promotion.Sos1LinkSide.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq sos1_promotion.Sos1LinkSide := {
+}
+
+/-- [ommx_core::sos1_promotion::{impl core::cmp::PartialEq<ommx_core::sos1_promotion::Sos1LinkSide> for ommx_core::sos1_promotion::Sos1LinkSide}::eq]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:22-75:31
+    Visibility: public -/
+def sos1_promotion.Sos1LinkSide.Insts.CoreCmpPartialEqSos1LinkSide.eq
+  (self : sos1_promotion.Sos1LinkSide) (other : sos1_promotion.Sos1LinkSide) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::cmp::PartialEq<ommx_core::sos1_promotion::Sos1LinkSide> for ommx_core::sos1_promotion::Sos1LinkSide}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:22-75:31 -/
+@[reducible]
+impl_def sos1_promotion.Sos1LinkSide.Insts.CoreCmpPartialEqSos1LinkSide :
+  core.cmp.PartialEq sos1_promotion.Sos1LinkSide sos1_promotion.Sos1LinkSide
+  := {
+  eq := sos1_promotion.Sos1LinkSide.Insts.CoreCmpPartialEqSos1LinkSide.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    sos1_promotion.Sos1LinkSide.Insts.CoreCmpPartialEqSos1LinkSide
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::cmp::Eq for ommx_core::sos1_promotion::Sos1LinkSide}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 75:33-75:35 -/
+@[reducible]
+impl_def sos1_promotion.Sos1LinkSide.Insts.CoreCmpEq : core.cmp.Eq
+  sos1_promotion.Sos1LinkSide := {
+  partialEqInst :=
+    sos1_promotion.Sos1LinkSide.Insts.CoreCmpPartialEqSos1LinkSide
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    sos1_promotion.Sos1LinkSide.Insts.CoreCmpEq
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::SelectorObstacle}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:9-109:14 -/
+@[reducible]
+def sos1_promotion.SelectorObstacle.Insts.CoreCloneClone : core.clone.Clone
+  sos1_promotion.SelectorObstacle := {
+  clone := sos1_promotion.SelectorObstacle.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::marker::Copy for ommx_core::sos1_promotion::SelectorObstacle}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:16-109:20 -/
+@[reducible]
+def sos1_promotion.SelectorObstacle.Insts.CoreMarkerCopy : core.marker.Copy
+  sos1_promotion.SelectorObstacle := {
+  cloneInst := sos1_promotion.SelectorObstacle.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::marker::StructuralPartialEq for ommx_core::sos1_promotion::SelectorObstacle}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:22-109:31 -/
+@[reducible]
+def sos1_promotion.SelectorObstacle.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq sos1_promotion.SelectorObstacle := {
+}
+
+/-- [ommx_core::sos1_promotion::{impl core::cmp::PartialEq<ommx_core::sos1_promotion::SelectorObstacle> for ommx_core::sos1_promotion::SelectorObstacle}::eq]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:22-109:31
+    Visibility: public -/
+def sos1_promotion.SelectorObstacle.Insts.CoreCmpPartialEqSelectorObstacle.eq
+  (self : sos1_promotion.SelectorObstacle)
+  (other : sos1_promotion.SelectorObstacle) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::cmp::PartialEq<ommx_core::sos1_promotion::SelectorObstacle> for ommx_core::sos1_promotion::SelectorObstacle}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:22-109:31 -/
+@[reducible]
+impl_def sos1_promotion.SelectorObstacle.Insts.CoreCmpPartialEqSelectorObstacle
+  : core.cmp.PartialEq sos1_promotion.SelectorObstacle
+  sos1_promotion.SelectorObstacle := {
+  eq :=
+    sos1_promotion.SelectorObstacle.Insts.CoreCmpPartialEqSelectorObstacle.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    sos1_promotion.SelectorObstacle.Insts.CoreCmpPartialEqSelectorObstacle
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::cmp::Eq for ommx_core::sos1_promotion::SelectorObstacle}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 109:33-109:35 -/
+@[reducible]
+impl_def sos1_promotion.SelectorObstacle.Insts.CoreCmpEq : core.cmp.Eq
+  sos1_promotion.SelectorObstacle := {
+  partialEqInst :=
+    sos1_promotion.SelectorObstacle.Insts.CoreCmpPartialEqSelectorObstacle
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    sos1_promotion.SelectorObstacle.Insts.CoreCmpEq
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1PromotionError<N>}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 121:9-121:14 -/
+@[reducible]
+def sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone {N : Type}
+  (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
+  (sos1_promotion.Sos1PromotionError N) := {
+  clone := sos1_promotion.Sos1PromotionError.Insts.CoreCloneClone.clone
+    corecloneCloneInst
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::PlannedSos1BigM<N>}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 426:9-426:14 -/
+@[reducible]
+def sos1_promotion.PlannedSos1BigM.Insts.CoreCloneClone {N : Type}
+  (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
+  (sos1_promotion.PlannedSos1BigM N) := {
+  clone := sos1_promotion.PlannedSos1BigM.Insts.CoreCloneClone.clone
+    corecloneCloneInst
+}
+
+/-- Trait implementation: [ommx_core::sos1_promotion::{impl core::clone::Clone for ommx_core::sos1_promotion::Sos1Candidate<N>}]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 466:9-466:14 -/
+@[reducible]
+def sos1_promotion.Sos1Candidate.Insts.CoreCloneClone {N : Type}
+  (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
+  (sos1_promotion.Sos1Candidate N) := {
+  clone := sos1_promotion.Sos1Candidate.Insts.CoreCloneClone.clone
     corecloneCloneInst
 }
 

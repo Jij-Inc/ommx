@@ -55,6 +55,73 @@ impl Kind {
             Kind::FiniteDomain => None,
         }
     }
+
+    /// Exact mathematical bound normalization for `self` without tolerance expansion.
+    ///
+    /// - For [`Kind::Continuous`] and [`Kind::SemiContinuous`], preserves `interval`.
+    /// - For [`Kind::Integer`], rounds `lower` up (`⌈lower⌉ = -⌊-lower⌋`) and
+    ///   `upper` down (`⌊upper⌋`), returning `None` if empty.
+    /// - For [`Kind::Binary`], intersects with `[0, 1]` and rounds to integers.
+    /// - For [`Kind::SemiInteger`], rounds the interval or falls back to `[0, 0]`.
+    /// - For [`Kind::FiniteDomain`], returns `None`.
+    #[allow(clippy::question_mark)]
+    pub fn consistent_bound_exact<N: Scalar>(self, interval: Bound<N>) -> Option<Bound<N>> {
+        match self {
+            Kind::Continuous | Kind::SemiContinuous => Some(interval),
+            Kind::Integer => integer_bound_exact(&interval),
+            Kind::Binary => {
+                let intersected = match interval.intersection(&Bound::of_binary()) {
+                    Some(b) => b,
+                    None => return None,
+                };
+                integer_bound_exact(&intersected)
+            }
+            Kind::SemiInteger => match integer_bound_exact(&interval) {
+                Some(b) => Some(b),
+                None => Some(Bound::zero()),
+            },
+            Kind::FiniteDomain => None,
+        }
+    }
+}
+
+#[allow(clippy::question_mark)]
+fn integer_bound_exact<N: Scalar>(interval: &Bound<N>) -> Option<Bound<N>> {
+    let lower = match interval.lower() {
+        None => None,
+        Some(l) => {
+            let neg_l = l.neg_ref();
+            let fl = match neg_l.floor_ref() {
+                Some(v) => v,
+                None => return None,
+            };
+            let c = fl.neg_ref();
+            if c.is_zero() {
+                Some(N::zero())
+            } else {
+                Some(c)
+            }
+        }
+    };
+    let upper = match interval.upper() {
+        None => None,
+        Some(u) => {
+            let fl = match u.floor_ref() {
+                Some(v) => v,
+                None => return None,
+            };
+            if fl.is_zero() {
+                Some(N::zero())
+            } else {
+                Some(fl)
+            }
+        }
+    };
+    #[allow(clippy::manual_ok_err)]
+    match Bound::new(lower, upper) {
+        Ok(b) => Some(b),
+        Err(_) => None,
+    }
 }
 
 /// Error returned when constructing a [`DecisionVariable`].
@@ -201,5 +268,24 @@ impl<N: Scalar> DecisionVariable<N> {
     /// Borrow the variable's normalized [`Bound`].
     pub fn bound(&self) -> &Bound<N> {
         &self.bound
+    }
+
+    /// Intersect this variable's bound with `interval` and normalize exactly
+    /// for its [`Kind`], returning `None` if the clipped domain is empty.
+    #[allow(clippy::question_mark)]
+    pub fn clip_bound_exact(&self, interval: &Bound<N>) -> Option<Bound<N>> {
+        let intersected = match self.bound.intersection(interval) {
+            Some(b) => b,
+            None => return None,
+        };
+        self.kind.consistent_bound_exact(intersected)
+    }
+
+    /// Return a copy of this variable carrying the validated clipped `interval`.
+    pub(crate) fn with_bound(&self, interval: Bound<N>) -> Self {
+        Self {
+            kind: self.kind,
+            bound: interval,
+        }
     }
 }

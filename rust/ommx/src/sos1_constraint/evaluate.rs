@@ -1,18 +1,5 @@
 use super::*;
-use crate::EvaluatedConstraintBehavior;
 use crate::{ATol, Evaluate, Propagate, PropagateOutcome, VariableIDSet};
-
-fn ensure_sos1_value_is_finite(var_id: VariableID, value: f64) -> crate::Result<()> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        crate::bail!(
-            "Variable {:?} in SOS1 constraint must be finite (value={})",
-            var_id,
-            value
-        );
-    }
-}
 
 impl Propagate for Sos1Constraint<Created> {
     type Transformed = std::convert::Infallible;
@@ -22,58 +9,56 @@ impl Propagate for Sos1Constraint<Created> {
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
-        let mut fixed_nonzero: Option<VariableID> = None;
-        let mut unfixed = BTreeSet::new();
-        let mut fixed_deviation = 0.0_f64;
-
+        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
+            self.variables.iter().map(|v| v.into_inner()).collect(),
+        );
+        let core_sos = ommx_core::Sos1Constraint::new(core_vars)
+            .expect("valid ommx::Sos1Constraint is non-empty");
+        // Project `state` onto `self.variables` in O(|self.variables|).
+        let mut core_state = ommx_core::OrderedMap::new();
         for &var_id in &self.variables {
-            let Some(&value) = state.entries.get(&var_id.into_inner()) else {
-                unfixed.insert(var_id);
-                continue;
-            };
-
-            ensure_sos1_value_is_finite(var_id, value)?;
-            if atol.approx_is_zero(value) {
-                fixed_deviation = fixed_deviation.max(value.abs());
-            } else {
-                // Variable is non-zero
-                if let Some(first) = fixed_nonzero {
-                    crate::bail!(crate::infeasibility::PropagationConflict(format!(
-                        "Multiple variables fixed to non-zero in SOS1 constraint: {first:?} and {var_id:?}"
-                    )));
-                }
-                fixed_nonzero = Some(var_id);
+            if let Some(&value) = state.entries.get(&var_id.into_inner()) {
+                core_state.insert(ommx_core::VariableID::new(var_id.into_inner()), value);
             }
         }
+        let core_tol = ommx_core::Tolerance::new_positive(*atol)
+            .map_err(|_| crate::error!("SOS1 propagation requires a finite positive tolerance"))?;
 
-        if fixed_nonzero.is_some() {
-            crate::ensure!(
-                crate::constraint_type::violation_is_feasible(fixed_deviation, atol),
-                "Fixed SOS1 values exceed the constraint tolerance: violation={fixed_deviation}"
-            );
-            // One variable is non-zero → constraint satisfied, fix remaining unfixed to 0
-            let mut additional = crate::v1::State::default();
-            for var_id in &unfixed {
-                additional.entries.insert(var_id.into_inner(), 0.0);
+        match core_sos.propagate(&core_state, &core_tol) {
+            Ok((outcome, additional)) => {
+                let extra = crate::v1::State::from_iter(additional.into_raw_btreemap());
+                match outcome {
+                    ommx_core::Sos1PropagateOutcome::Active(rem) => {
+                        self.variables = rem
+                            .variables()
+                            .as_raw_btreeset()
+                            .iter()
+                            .map(|&raw| VariableID::from(raw))
+                            .collect();
+                        Ok((PropagateOutcome::Active(self), extra))
+                    }
+                    ommx_core::Sos1PropagateOutcome::Consumed(_) => {
+                        Ok((PropagateOutcome::Consumed(self), extra))
+                    }
+                }
             }
-            Ok((PropagateOutcome::Consumed(self), additional))
-        } else if unfixed.is_empty() {
-            let evaluated = self.evaluate(state, atol)?;
-            crate::ensure!(
-                evaluated.is_feasible(atol),
-                "Fixed SOS1 values exceed the constraint tolerance: violation={}",
-                evaluated.violation()
-            );
-            Ok((
-                PropagateOutcome::Consumed(self),
-                crate::v1::State::default(),
-            ))
-        } else {
-            // SOS1 feasibility counts members with |value| > atol. Removing the
-            // fixed members here preserves that count, even for a singleton
-            // remainder, though the second-largest magnitude can change.
-            self.variables = unfixed;
-            Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
+            Err(ommx_core::Sos1PropagateError::MultipleNonzero(first, second)) => {
+                crate::bail!(crate::infeasibility::PropagationConflict(format!(
+                    "Multiple variables fixed to non-zero in SOS1 constraint: {:?} and {:?}",
+                    VariableID::from(first.into_inner()),
+                    VariableID::from(second.into_inner())
+                )));
+            }
+            Err(ommx_core::Sos1PropagateError::NonFiniteValue(var_id, value)) => {
+                crate::bail!(
+                    "Variable {:?} in SOS1 constraint must be finite (value={})",
+                    VariableID::from(var_id.into_inner()),
+                    value
+                );
+            }
+            Err(other) => {
+                crate::bail!("SOS1 propagation failed: {other:?}");
+            }
         }
     }
 }

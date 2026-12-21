@@ -8,8 +8,8 @@ license.workspace = true
 [features]
 default = ["std-fmt", "f64", "f32", "rational"]
 std-fmt = []
-f64 = []
-f32 = []
+f64 = ["dep:num"]
+f32 = ["dep:num"]
 rational = ["dep:num"]
 
 [dependencies]

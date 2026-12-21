@@ -1,5 +1,8 @@
 use super::*;
-use crate::{Bound, Coefficient, Constraint, DecisionVariable as Dv, Evaluate, Function, Sense};
+use crate::{
+    Bound, Coefficient, Constraint, DecisionVariable as Dv, Evaluate, Function, Kind, Linear,
+    LinearMonomial, Sense, Sos1BigMSelectorClaim as Claim, VariableID,
+};
 use std::collections::BTreeSet;
 use ReifiedPromotion::*;
 
@@ -815,6 +818,285 @@ proptest::proptest! {
                 let c_cids: BTreeSet<u64> =
                     ci.constraints().as_raw_btreemap().keys().copied().collect();
                 proptest::prop_assert_eq!(o_cids, c_cids);
+            }
+            (Err(oe), Err(ce)) => {
+                proptest::prop_assert_eq!(
+                    oe.is::<InfeasibleDetected>(),
+                    matches!(ce, ommx_core::ReifyBatchError::Infeasible(_))
+                );
+            }
+            (o, c) => {
+                proptest::prop_assert!(
+                    false,
+                    "outer outcome mismatch: ommx={} core={}",
+                    o.is_ok(),
+                    c.is_ok()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn differential_sos1_reification_matches_ommx_core(
+        x1_lo in -2i64..=1,
+        x1_span in 0i64..=3,
+        x2_lo in -2i64..=1,
+        x2_span in 0i64..=3,
+        m1 in 1i64..=4,
+        m2 in 1i64..=4,
+        fix_sel in 0u8..=4,
+        fix_x1 in proptest::option::of(-2i64..=3),
+        use_y1_in_obj in proptest::prelude::any::<bool>(),
+        use_fresh_if_isolated in proptest::prelude::any::<bool>(),
+        has_existing_sos1 in proptest::prelude::any::<bool>(),
+    ) {
+        let atol = ATol::new(1e-6).unwrap();
+        let core_tol = ommx_core::Tolerance::new_positive(1e-6).unwrap();
+        let x1_hi = x1_lo + x1_span;
+        let x2_hi = x2_lo + x2_span;
+
+        let mut ommx_dvs = BTreeMap::new();
+        let mut core_dvs = ommx_core::OrderedMap::new();
+        ommx_dvs.insert(
+            1.into(),
+            Dv::new(Kind::Integer, Bound::new(x1_lo as f64, x1_hi as f64).unwrap(), atol).unwrap(),
+        );
+        core_dvs.insert(
+            ommx_core::VariableID::new(1),
+            ommx_core::DecisionVariable::integer(
+                ommx_core::Bound::new(Some(x1_lo as f64), Some(x1_hi as f64)).unwrap(),
+            ),
+        );
+        ommx_dvs.insert(2.into(), Dv::binary());
+        core_dvs.insert(ommx_core::VariableID::new(2), ommx_core::DecisionVariable::binary());
+        ommx_dvs.insert(
+            3.into(),
+            Dv::new(Kind::Integer, Bound::new(x2_lo as f64, x2_hi as f64).unwrap(), atol).unwrap(),
+        );
+        core_dvs.insert(
+            ommx_core::VariableID::new(3),
+            ommx_core::DecisionVariable::integer(
+                ommx_core::Bound::new(Some(x2_lo as f64), Some(x2_hi as f64)).unwrap(),
+            ),
+        );
+        ommx_dvs.insert(4.into(), Dv::binary());
+        core_dvs.insert(ommx_core::VariableID::new(4), ommx_core::DecisionVariable::binary());
+        ommx_dvs.insert(5.into(), Dv::binary());
+        core_dvs.insert(ommx_core::VariableID::new(5), ommx_core::DecisionVariable::binary());
+
+        let mut user_fix_entries: Vec<(u64, f64)> = Vec::new();
+        let mut core_fixed = ommx_core::OrderedMap::new();
+        match fix_sel {
+            1 => {
+                user_fix_entries.push((2, 0.0));
+                core_fixed.insert(ommx_core::VariableID::new(2), 0.0);
+            }
+            2 => {
+                user_fix_entries.push((2, 1.0));
+                core_fixed.insert(ommx_core::VariableID::new(2), 1.0);
+            }
+            3 => {
+                user_fix_entries.push((2, 1.0));
+                user_fix_entries.push((4, 1.0));
+                core_fixed.insert(ommx_core::VariableID::new(2), 1.0);
+                core_fixed.insert(ommx_core::VariableID::new(4), 1.0);
+            }
+            4 => {
+                user_fix_entries.push((4, 0.0));
+                core_fixed.insert(ommx_core::VariableID::new(4), 0.0);
+            }
+            _ => {}
+        }
+        if let Some(v) = fix_x1 {
+            if v >= x1_lo && v <= x1_hi {
+                user_fix_entries.push((1, v as f64));
+                core_fixed.insert(ommx_core::VariableID::new(1), v as f64);
+            }
+        }
+
+        let mk_core_lin = |terms: &[(u64, f64)], c: f64| {
+            let mut l = ommx_core::Linear::constant(c).unwrap();
+            for &(vid, a) in terms {
+                l.add_term(
+                    ommx_core::VariableID::new(vid),
+                    ommx_core::Coefficient::try_new(a).unwrap(),
+                )
+                .unwrap();
+            }
+            l.partial_evaluate(&core_fixed).unwrap()
+        };
+
+        let mut ommx_rows = BTreeMap::new();
+        let mut core_rows = ommx_core::OrderedMap::new();
+        type RowDef<'a> = (u64, &'a [(u64, f64)], f64);
+        let defs: &[RowDef<'_>] = &[
+            (10, &[(2, 1.0), (4, 1.0)], -1.0),
+            (11, &[(1, 1.0), (2, -(m1 as f64))], 0.0),
+            (12, &[(1, -1.0), (2, -(m1 as f64))], 0.0),
+            (13, &[(3, 1.0), (4, -(m2 as f64))], 0.0),
+            (14, &[(3, -1.0), (4, -(m2 as f64))], 0.0),
+        ];
+        for &(cid, terms, c) in defs {
+            ommx_rows.insert(
+                cid.into(),
+                Constraint::less_than_or_equal_to_zero(linear(terms, c)),
+            );
+            core_rows.insert(
+                ommx_core::ConstraintID::new(cid),
+                ommx_core::Constraint::less_than_or_equal_to_zero(mk_core_lin(terms, c)),
+            );
+        }
+
+        let ommx_obj = if use_y1_in_obj {
+            linear(&[(2, 1.0)], 0.0)
+        } else {
+            Function::Zero
+        };
+        let core_obj = if use_y1_in_obj {
+            mk_core_lin(&[(2, 1.0)], 0.0)
+        } else {
+            ommx_core::Linear::zero()
+        };
+
+        let mut ommx_sos1 = BTreeMap::new();
+        let mut core_sos1 = ommx_core::OrderedMap::new();
+        if has_existing_sos1 && !core_fixed.contains_key(ommx_core::VariableID::new(4)) {
+            ommx_sos1.insert(
+                crate::Sos1ConstraintID::from(20),
+                crate::Sos1Constraint::new(BTreeSet::from([4.into(), 5.into()])).unwrap(),
+            );
+            let mut s = ommx_core::OrderedSet::new();
+            s.insert(ommx_core::VariableID::new(4));
+            s.insert(ommx_core::VariableID::new(5));
+            core_sos1.insert(
+                ommx_core::Sos1ConstraintID::new(20),
+                ommx_core::Sos1Constraint::new(s).unwrap(),
+            );
+        }
+
+        let mut ommx_inst = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(ommx_obj)
+            .decision_variables(ommx_dvs)
+            .active_constraints(ommx_rows)
+            .active_sos1_constraints(ommx_sos1)
+            .build()
+            .unwrap();
+        if !user_fix_entries.is_empty() {
+            ommx_inst = fix(ommx_inst, &user_fix_entries, atol);
+        }
+        let core_inst = ommx_core::Instance::from_full_parts(
+            ommx_core::Sense::Minimize,
+            core_obj,
+            core_dvs,
+            core_fixed,
+            ommx_core::OrderedMap::new(),
+            core_rows,
+            ommx_core::OrderedMap::new(),
+            ommx_core::OrderedMap::new(),
+            core_sos1,
+            None,
+        )
+        .unwrap();
+
+        let mk_ommx_claim = |sel: u64, u: u64, l: u64| {
+            if use_fresh_if_isolated {
+                Claim::FreshIfIsolated {
+                    selector: sel.into(),
+                    upper_link: Some(u.into()),
+                    lower_link: Some(l.into()),
+                }
+            } else {
+                Claim::Fresh {
+                    selector: sel.into(),
+                    upper_link: Some(u.into()),
+                    lower_link: Some(l.into()),
+                }
+            }
+        };
+        let mk_core_claim = |sel: u64, u: u64, l: u64| {
+            if use_fresh_if_isolated {
+                ommx_core::Sos1BigMSelectorClaim::FreshIfIsolated {
+                    selector: ommx_core::VariableID::new(sel),
+                    upper_link: Some(ommx_core::ConstraintID::new(u)),
+                    lower_link: Some(ommx_core::ConstraintID::new(l)),
+                }
+            } else {
+                ommx_core::Sos1BigMSelectorClaim::Fresh {
+                    selector: ommx_core::VariableID::new(sel),
+                    upper_link: Some(ommx_core::ConstraintID::new(u)),
+                    lower_link: Some(ommx_core::ConstraintID::new(l)),
+                }
+            }
+        };
+
+        let ommx_req = BTreeMap::from([(
+            10.into(),
+            BTreeMap::from([
+                (1.into(), mk_ommx_claim(2, 11, 12)),
+                (3.into(), mk_ommx_claim(4, 13, 14)),
+            ]),
+        )]);
+        let mut core_claims = ommx_core::OrderedMap::new();
+        core_claims.insert(ommx_core::VariableID::new(1), mk_core_claim(2, 11, 12));
+        core_claims.insert(ommx_core::VariableID::new(3), mk_core_claim(4, 13, 14));
+        let mut core_req = ommx_core::OrderedMap::new();
+        core_req.insert(ommx_core::ConstraintID::new(10), core_claims);
+
+        let ommx_res = ommx_inst.reify_and_promote_sos1_big_m(&ommx_req, atol);
+        let core_res = core_inst.reify_and_promote_sos1_big_m(&core_req, &core_tol);
+
+        match (ommx_res, core_res) {
+            (Ok((oi, orep)), Ok((ci, crep))) => {
+                let o_tag = match &orep[&ConstraintID::from(10)] {
+                    Promoted(id) => (0u8, Some(id.into_inner())),
+                    Determined => (1, None),
+                    LeftRegular => (2, None),
+                    Infeasible(_) => (3, None),
+                    Rejected(_) => (4, None),
+                };
+                let c_tag = match crep.get(ommx_core::ConstraintID::new(10)).unwrap() {
+                    ommx_core::ReifiedPromotion::Promoted(id) => (0u8, Some(id.into_inner())),
+                    ommx_core::ReifiedPromotion::Determined => (1, None),
+                    ommx_core::ReifiedPromotion::LeftRegular => (2, None),
+                    ommx_core::ReifiedPromotion::Infeasible(_) => (3, None),
+                    ommx_core::ReifiedPromotion::Rejected(_) => (4, None),
+                };
+                proptest::prop_assert_eq!(o_tag, c_tag);
+
+                let o_fixed: BTreeMap<u64, f64> = oi
+                    .fixed_decision_variable_values()
+                    .iter()
+                    .map(|(k, &v)| (k.into_inner(), v))
+                    .collect();
+                proptest::prop_assert_eq!(&o_fixed, ci.fixed_values().as_raw_btreemap());
+
+                let o_sos1: BTreeMap<u64, BTreeSet<u64>> = oi
+                    .active_sos1_constraints()
+                    .iter()
+                    .map(|(k, c)| {
+                        (
+                            k.into_inner(),
+                            c.variables.iter().map(|v| v.into_inner()).collect(),
+                        )
+                    })
+                    .collect();
+                let c_sos1: BTreeMap<u64, BTreeSet<u64>> = ci
+                    .sos1_constraints()
+                    .as_raw_btreemap()
+                    .iter()
+                    .map(|(&k, c)| (k, c.variables().as_raw_btreeset().clone()))
+                    .collect();
+                proptest::prop_assert_eq!(o_sos1, c_sos1);
+
+                let o_deps: BTreeSet<u64> = oi
+                    .decision_variable_dependency()
+                    .iter()
+                    .map(|(k, _)| k.into_inner())
+                    .collect();
+                let c_deps: BTreeSet<u64> =
+                    ci.dependencies().as_raw_btreemap().keys().copied().collect();
+                proptest::prop_assert_eq!(o_deps, c_deps);
             }
             (Err(oe), Err(ce)) => {
                 proptest::prop_assert_eq!(

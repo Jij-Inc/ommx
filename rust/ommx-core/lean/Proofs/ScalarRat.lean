@@ -53,6 +53,13 @@ theorem ok_eq_ok_iff {α : Type} {a b : α} : (ok a = ok b) ↔ a = b :=
     ratScalar.le_ref a b = ok (decide (a ≤ b)) := rfl
 @[simp] theorem ratScalar_lt_ref (a b : ℚ) :
     ratScalar.lt_ref a b = ok (decide (a < b)) := rfl
+@[simp] theorem ratScalar_div_outward_upper (a b : ℚ) (fl : Bool) :
+    ratScalar.div_outward_upper a b fl =
+      ok (if 0 < b then some (if fl then ((⌊a / b⌋ : ℤ) : ℚ) else a / b) else none) := rfl
+@[simp] theorem ratScalar_floor_ref (a : ℚ) :
+    ratScalar.floor_ref a = ok (some ((⌊a⌋ : ℤ) : ℚ)) := rfl
+@[simp] theorem ratScalar_product_le (a b rhs : ℚ) :
+    ratScalar.product_le a b rhs = ok (decide (a * b ≤ rhs)) := rfl
 
 @[simp] theorem variableID_raw_id (k : id.VariableID) :
     id.VariableID.Insts.Ommx_coreIdIdKey.raw_id k = ok k := rfl
@@ -77,6 +84,18 @@ theorem ok_eq_ok_iff {α : Type} {a b : α} : (ok a = ok b) ↔ a = b :=
 
 @[simp] theorem oneHotConstraintID_from_raw (k : Std.U64) :
     id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
+
+@[simp] theorem sos1ConstraintID_raw_id (k : id.Sos1ConstraintID) :
+    id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.raw_id k = ok k := rfl
+
+@[simp] theorem sos1ConstraintID_from_raw (k : Std.U64) :
+    id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
+
+@[simp] theorem sos1Constraint_clone_eq_ok (sos : sos1.Sos1Constraint) :
+    sos1.Sos1Constraint.Insts.CoreCloneClone.clone sos = ok sos := by
+  unfold sos1.Sos1Constraint.Insts.CoreCloneClone.clone
+    collections.OrderedSet.Insts.CoreCloneClone.clone
+  simp
 
 @[simp] theorem oneHotConstraint_clone_eq_ok (oh : one_hot.OneHotConstraint) :
     one_hot.OneHotConstraint.Insts.CoreCloneClone.clone oh = ok oh := by

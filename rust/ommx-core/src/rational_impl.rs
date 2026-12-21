@@ -61,4 +61,23 @@ impl Scalar for BigRational {
     fn lt_ref(&self, rhs: &Self) -> bool {
         self < rhs
     }
+
+    #[inline]
+    fn div_outward_upper(&self, denom_pos: &Self, floor_to_int: bool) -> Option<Self> {
+        if !denom_pos.is_positive() {
+            return None;
+        }
+        let q = self / denom_pos;
+        Some(if floor_to_int { q.floor() } else { q })
+    }
+
+    #[inline]
+    fn floor_ref(&self) -> Option<Self> {
+        Some(self.floor())
+    }
+
+    #[inline]
+    fn product_le(&self, rhs: &Self, bound: &Self) -> bool {
+        (self * rhs) <= *bound
+    }
 }

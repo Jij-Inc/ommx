@@ -69,7 +69,7 @@ structure bound.Bound (N : Type) where
   upper : Option N
 
 /-- Trait declaration: [ommx_core::scalar::Scalar]
-    Source: 'rust/ommx-core/src/scalar.rs', lines 15:0-53:1
+    Source: 'rust/ommx-core/src/scalar.rs', lines 15:0-69:1
     Visibility: public -/
 structure scalar.Scalar (Self : Type) where
   corecloneCloneInst : core.clone.Clone Self
@@ -85,6 +85,9 @@ structure scalar.Scalar (Self : Type) where
   eq_ref : Self → Self → Result Bool
   le_ref : Self → Self → Result Bool
   lt_ref : Self → Self → Result Bool
+  div_outward_upper : Self → Self → Bool → Result (Option Self)
+  floor_ref : Self → Result (Option Self)
+  product_le : Self → Self → Self → Result Bool
 
 /-- [ommx_core::tolerance::Tolerance]
     Source: 'rust/ommx-core/src/tolerance.rs', lines 44:0-46:1
@@ -163,14 +166,14 @@ inductive decision_variable.Kind where
 | FiniteDomain : decision_variable.Kind
 
 /-- [ommx_core::decision_variable::DecisionVariableError]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 64:0-68:1
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 131:0-135:1
     Visibility: public -/
 @[discriminant isize]
 inductive decision_variable.DecisionVariableError where
 | BoundInconsistentWithKind : decision_variable.DecisionVariableError
 
 /-- [ommx_core::decision_variable::DecisionVariable]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 96:0-99:1
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 163:0-166:1
     Visibility: public -/
 structure decision_variable.DecisionVariable (N : Type) where
   kind : decision_variable.Kind
@@ -193,6 +196,12 @@ def id.IndicatorConstraintID := Std.U64
     Visibility: public -/
 @[reducible]
 def id.OneHotConstraintID := Std.U64
+
+/-- [ommx_core::id::Sos1ConstraintID]
+    Source: 'rust/ommx-core/src/id.rs', lines 203:0-203:33
+    Visibility: public -/
+@[reducible]
+def id.Sos1ConstraintID := Std.U64
 
 /-- [ommx_core::indicator::IndicatorTriggerValue]
     Source: 'rust/ommx-core/src/indicator.rs', lines 8:0-13:1
@@ -244,7 +253,7 @@ inductive linear.LinearError where
 | MissingVariable : id.VariableID → linear.LinearError
 
 /-- [ommx_core::instance::InstanceError]
-    Source: 'rust/ommx-core/src/instance.rs', lines 17:0-31:1
+    Source: 'rust/ommx-core/src/instance.rs', lines 19:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive instance.InstanceError where
@@ -259,10 +268,14 @@ inductive instance.InstanceError where
   instance.InstanceError
 | NonFiniteFixedValue : id.VariableID → instance.InstanceError
 | FixedVariableInActiveFormulation : id.VariableID → instance.InstanceError
+| InvalidDependency : id.VariableID → instance.InstanceError
+| DependentVariableInActiveFormulation :
+  id.VariableID →
+  instance.InstanceError
 | DuplicateConstraintID : Std.U64 → instance.InstanceError
 
 /-- [ommx_core::instance::IndicatorConversionError]
-    Source: 'rust/ommx-core/src/instance.rs', lines 78:0-97:1
+    Source: 'rust/ommx-core/src/instance.rs', lines 93:0-112:1
     Visibility: public -/
 @[discriminant isize]
 inductive instance.IndicatorConversionError where
@@ -284,7 +297,7 @@ inductive instance.IndicatorConversionError where
 | ConstraintIDExhausted : instance.IndicatorConversionError
 
 /-- [ommx_core::promotion::OneHotPromotionError]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 52:0-83:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 66:0-97:1
     Visibility: public -/
 @[discriminant isize]
 inductive promotion.OneHotPromotionError (N : Type) where
@@ -309,7 +322,7 @@ inductive promotion.OneHotPromotionError (N : Type) where
   promotion.OneHotPromotionError N
 
 /-- [ommx_core::promotion::OneHotReifyError]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 117:0-134:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 176:0-193:1
     Visibility: public -/
 @[discriminant isize]
 inductive promotion.OneHotReifyError (N : Type) where
@@ -330,7 +343,7 @@ inductive promotion.OneHotReifyError (N : Type) where
 | UnexpectedConstant : id.ConstraintID → promotion.OneHotReifyError N
 
 /-- [ommx_core::promotion::ReifiedPromotion]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 100:0-111:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 159:0-170:1
     Visibility: public -/
 @[discriminant isize]
 inductive promotion.ReifiedPromotion (Id : Type) (E : Type) where
@@ -340,6 +353,193 @@ inductive promotion.ReifiedPromotion (Id : Type) (E : Type) where
 | Infeasible : id.ConstraintID → promotion.ReifiedPromotion Id E
 | Rejected : E → promotion.ReifiedPromotion Id E
 
+/-- [ommx_core::sos1_promotion::SelectorObstacle]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 111:0-118:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1_promotion.SelectorObstacle where
+| Fixed : sos1_promotion.SelectorObstacle
+| Dependent : sos1_promotion.SelectorObstacle
+| UsedOutside : sos1_promotion.SelectorObstacle
+
+/-- [ommx_core::sos1_promotion::Sos1LinkSide]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 77:0-82:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1_promotion.Sos1LinkSide where
+| Upper : sos1_promotion.Sos1LinkSide
+| Lower : sos1_promotion.Sos1LinkSide
+
+/-- [ommx_core::sos1_promotion::Sos1PromotionError]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 124:0-203:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1_promotion.Sos1PromotionError (N : Type) where
+| DuplicateResolvedMember :
+  id.VariableID →
+  sos1_promotion.Sos1PromotionError N
+| EmptyMembers : sos1_promotion.Sos1PromotionError N
+| SelectorCollidesWithMember :
+  id.VariableID →
+  id.VariableID →
+  sos1_promotion.Sos1PromotionError N
+| DuplicateFreshSelector :
+  id.VariableID →
+  id.VariableID →
+  sos1_promotion.Sos1PromotionError N
+| MemberNotRegistered : id.VariableID → sos1_promotion.Sos1PromotionError N
+| SelectorNotRegistered : id.VariableID → sos1_promotion.Sos1PromotionError N
+| SelectorNotBinary :
+  id.VariableID →
+  decision_variable.Kind →
+  sos1_promotion.Sos1PromotionError N
+| LinkNotActive :
+  id.ConstraintID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkNotLeZero :
+  id.ConstraintID →
+  sos1_promotion.Sos1LinkSide →
+  constraint.Equality →
+  sos1_promotion.Sos1PromotionError N
+| LinkNotLinear :
+  id.ConstraintID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkWrongShape :
+  id.ConstraintID →
+  id.VariableID →
+  id.VariableID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkWrongMemberSign :
+  id.ConstraintID →
+  id.VariableID →
+  N →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkNonNegativeSelectorCoeff :
+  id.ConstraintID →
+  id.VariableID →
+  N →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkNonFiniteBigM :
+  id.ConstraintID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkNoFiniteRepresentableBound :
+  id.ConstraintID →
+  sos1_promotion.Sos1PromotionError N
+| InfeasibleLinkBounds : id.VariableID → sos1_promotion.Sos1PromotionError N
+| InvalidClippedBound : id.VariableID → sos1_promotion.Sos1PromotionError N
+| MemberNonFiniteBound : id.VariableID → sos1_promotion.Sos1PromotionError N
+| MemberUnsupportedKind :
+  id.VariableID →
+  decision_variable.Kind →
+  sos1_promotion.Sos1PromotionError N
+| MemberIsFixed : id.VariableID → sos1_promotion.Sos1PromotionError N
+| MemberIsDependent : id.VariableID → sos1_promotion.Sos1PromotionError N
+| ReusedMemberNotBinary :
+  id.VariableID →
+  decision_variable.Kind →
+  sos1_promotion.Sos1PromotionError N
+| BinaryMemberMustBeReused :
+  id.VariableID →
+  sos1_promotion.Sos1PromotionError N
+| SelectorCannotRepresentIndicator :
+  id.VariableID →
+  id.VariableID →
+  sos1_promotion.Sos1PromotionError N
+| MissingRequiredLink :
+  id.VariableID →
+  id.VariableID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| DuplicateFormulationRow :
+  id.ConstraintID →
+  id.VariableID →
+  id.VariableID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkDoesNotCoverDomain :
+  id.ConstraintID →
+  id.VariableID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| LinkNonFiniteResidual :
+  id.ConstraintID →
+  id.VariableID →
+  sos1_promotion.Sos1LinkSide →
+  sos1_promotion.Sos1PromotionError N
+| CardinalityAlsoClaimedAsLink :
+  id.ConstraintID →
+  sos1_promotion.Sos1PromotionError N
+| CardinalityNotActive :
+  id.ConstraintID →
+  sos1_promotion.Sos1PromotionError N
+| CardinalityWrongShape :
+  id.ConstraintID →
+  sos1_promotion.Sos1PromotionError N
+| FreshSelectorObstacle :
+  id.VariableID →
+  sos1_promotion.SelectorObstacle →
+  sos1_promotion.Sos1PromotionError N
+| RowConflict :
+  id.ConstraintID →
+  collections.OrderedSet id.ConstraintID →
+  sos1_promotion.Sos1PromotionError N
+| ConstraintIDExhausted :
+  id.ConstraintID →
+  Std.Usize →
+  sos1_promotion.Sos1PromotionError N
+
+/-- [ommx_core::sos1_promotion::Sos1ReifyError]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 364:0-387:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1_promotion.Sos1ReifyError (N : Type) where
+| Promotion :
+  sos1_promotion.Sos1PromotionError N →
+  sos1_promotion.Sos1ReifyError N
+| ExpectedActiveLinearLe : id.ConstraintID → sos1_promotion.Sos1ReifyError N
+| RepeatedSelector : id.ConstraintID → sos1_promotion.Sos1ReifyError N
+| ToleranceTooLarge : sos1_promotion.Sos1ReifyError N
+| ExpectedBinarySelector :
+  id.ConstraintID →
+  id.VariableID →
+  sos1_promotion.Sos1ReifyError N
+| NonCanonicalFixedValue :
+  id.VariableID →
+  N →
+  sos1_promotion.Sos1ReifyError N
+| UnexpectedRemainingVariables :
+  id.ConstraintID →
+  sos1_promotion.Sos1ReifyError N
+| UnexpectedCardinalityRow :
+  id.ConstraintID →
+  sos1_promotion.Sos1ReifyError N
+| DuplicateMember : id.VariableID → sos1_promotion.Sos1ReifyError N
+| ExpectedActiveLinearLeLink :
+  id.ConstraintID →
+  sos1_promotion.Sos1ReifyError N
+| UnexpectedSubstitutedLink :
+  id.ConstraintID →
+  sos1_promotion.Sos1ReifyError N
+
+/-- [ommx_core::sos1::Sos1Constraint]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 131:0-133:1
+    Visibility: public -/
+structure sos1.Sos1Constraint where
+  «variables» : collections.OrderedSet id.VariableID
+
+/-- [ommx_core::sos1::DependencyExpr]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 95:0-99:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1.DependencyExpr where
+| NonzeroIndicator : id.VariableID → sos1.DependencyExpr
+
 /-- [ommx_core::one_hot::OneHotConstraint]
     Source: 'rust/ommx-core/src/one_hot.rs', lines 106:0-108:1
     Visibility: public -/
@@ -347,7 +547,7 @@ structure one_hot.OneHotConstraint where
   «variables» : collections.OrderedSet id.VariableID
 
 /-- [ommx_core::instance::Instance]
-    Source: 'rust/ommx-core/src/instance.rs', lines 168:0-177:1
+    Source: 'rust/ommx-core/src/instance.rs', lines 191:0-202:1
     Visibility: public -/
 structure instance.Instance (N : Type) where
   sense : constraint.Sense
@@ -355,19 +555,23 @@ structure instance.Instance (N : Type) where
   decision_variables : collections.OrderedMap id.VariableID
     (decision_variable.DecisionVariable N)
   fixed_values : collections.OrderedMap id.VariableID N
+  dependencies : collections.OrderedMap id.VariableID sos1.DependencyExpr
   constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
     N)
   indicator_constraints : collections.OrderedMap id.IndicatorConstraintID
     (indicator.IndicatorConstraint N)
   one_hot_constraints : collections.OrderedMap id.OneHotConstraintID
     one_hot.OneHotConstraint
+  sos1_constraints : collections.OrderedMap id.Sos1ConstraintID
+    sos1.Sos1Constraint
   next_constraint_id : Option Std.U64
 
 /-- [ommx_core::instance::PropagationState]
-    Source: 'rust/ommx-core/src/instance.rs', lines 470:0-476:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 674:0-681:1 -/
 structure instance.PropagationState (N : Type) where
   one_hots : collections.OrderedMap id.OneHotConstraintID
     one_hot.OneHotConstraint
+  sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint
   indicators : collections.OrderedMap id.IndicatorConstraintID
     (indicator.IndicatorConstraint N)
   constraints : collections.OrderedMap id.ConstraintID (constraint.Constraint
@@ -375,13 +579,36 @@ structure instance.PropagationState (N : Type) where
   next_id : Option Std.U64
   expanded : collections.OrderedMap id.VariableID N
 
+/-- [ommx_core::sos1_promotion::PlannedSos1BigM]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 428:0-441:1
+    Visibility: public -/
+structure sos1_promotion.PlannedSos1BigM (N : Type) where
+  source_constraint_id : id.ConstraintID
+  sos1_constraint_id : id.Sos1ConstraintID
+  sos1_constraint : sos1.Sos1Constraint
+  relaxed_constraint_ids : collections.OrderedSet id.ConstraintID
+  fresh_selectors : collections.OrderedMap id.VariableID id.VariableID
+  tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)
+
 /-- [ommx_core::promotion::PlannedOneHot]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 88:0-95:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 147:0-154:1
     Visibility: public -/
 structure promotion.PlannedOneHot where
   source_constraint_id : id.ConstraintID
   one_hot_constraint_id : id.OneHotConstraintID
   one_hot_constraint : one_hot.OneHotConstraint
+
+/-- [ommx_core::sos1::Sos1PropagateError]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 44:0-51:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1.Sos1PropagateError (N : Type) where
+| NonFiniteValue : id.VariableID → N → sos1.Sos1PropagateError N
+| MultipleNonzero :
+  id.VariableID →
+  id.VariableID →
+  sos1.Sos1PropagateError N
+| FixedDeviationExceedsTolerance : N → sos1.Sos1PropagateError N
 
 /-- [ommx_core::one_hot::OneHotPropagateError]
     Source: 'rust/ommx-core/src/one_hot.rs', lines 44:0-54:1
@@ -397,7 +624,7 @@ inductive one_hot.OneHotPropagateError (N : Type) where
 | InvalidFixedValue : id.VariableID → N → one_hot.OneHotPropagateError N
 
 /-- [ommx_core::promotion::BatchInfeasibility]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 141:0-164:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 231:0-256:1
     Visibility: public -/
 @[discriminant isize]
 inductive promotion.BatchInfeasibility (N : Type) where
@@ -410,6 +637,9 @@ inductive promotion.BatchInfeasibility (N : Type) where
 | PropagationConflict :
   one_hot.OneHotPropagateError N →
   promotion.BatchInfeasibility N
+| Sos1PropagationConflict :
+  sos1.Sos1PropagateError N →
+  promotion.BatchInfeasibility N
 | ConflictingFixedValue :
   id.VariableID →
   N →
@@ -417,15 +647,22 @@ inductive promotion.BatchInfeasibility (N : Type) where
   promotion.BatchInfeasibility N
 
 /-- [ommx_core::promotion::BatchOperationalError]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 170:0-184:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 294:0-313:1
     Visibility: public -/
 @[discriminant isize]
 inductive promotion.BatchOperationalError (N : Type) where
 | Propagation :
   one_hot.OneHotPropagateError N →
   promotion.BatchOperationalError N
+| Sos1Propagation :
+  sos1.Sos1PropagateError N →
+  promotion.BatchOperationalError N
 | IndicatorPropagation :
   indicator.IndicatorPropagateError N →
+  promotion.BatchOperationalError N
+| DependencyValueInconsistent :
+  id.VariableID →
+  N →
   promotion.BatchOperationalError N
 | Linear : linear.LinearError → promotion.BatchOperationalError N
 | ConstraintIDExhausted : promotion.BatchOperationalError N
@@ -435,7 +672,7 @@ inductive promotion.BatchOperationalError (N : Type) where
 | FuelExhausted : promotion.BatchOperationalError N
 
 /-- [ommx_core::promotion::ReifyBatchError]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 192:0-197:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 321:0-326:1
     Visibility: public -/
 @[discriminant isize]
 inductive promotion.ReifyBatchError (N : Type) where
@@ -452,6 +689,14 @@ inductive one_hot.OneHotPropagateOutcome where
 | Active : one_hot.OneHotConstraint → one_hot.OneHotPropagateOutcome
 | Consumed : one_hot.OneHotConstraint → one_hot.OneHotPropagateOutcome
 
+/-- [ommx_core::sos1::Sos1PropagateOutcome]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 33:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1.Sos1PropagateOutcome where
+| Active : sos1.Sos1Constraint → sos1.Sos1PropagateOutcome
+| Consumed : sos1.Sos1Constraint → sos1.Sos1PropagateOutcome
+
 /-- [ommx_core::promotion::RegularRowLookup]
     Source: 'rust/ommx-core/src/promotion.rs', lines 18:0-28:1
     Visibility: public -/
@@ -462,18 +707,38 @@ inductive promotion.RegularRowLookup (N : Type) where
 | Linear : constraint.Constraint N → promotion.RegularRowLookup N
 
 /-- Trait declaration: [ommx_core::promotion::PromotionView]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 33:0-46:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 33:0-60:1
     Visibility: public -/
 structure promotion.PromotionView (Self : Type) (N : Type) where
   decision_variable : Self → id.VariableID → Result (Option
     (decision_variable.DecisionVariable N))
   fixed_value : Self → id.VariableID → Result (Option N)
+  is_dependent : Self → id.VariableID → Result Bool
   regular_row : Self → id.ConstraintID → Result (promotion.RegularRowLookup
     N)
+  selector_used_outside : Self → id.VariableID → id.ConstraintID → Option
+    id.ConstraintID → Option id.ConstraintID → Result Bool
   next_constraint_id : Self → Result (Option Std.U64)
 
+/-- [ommx_core::sos1_promotion::Sos1BigMSelectorClaim]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 19:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1_promotion.Sos1BigMSelectorClaim where
+| Reused : sos1_promotion.Sos1BigMSelectorClaim
+| Fresh :
+  id.VariableID →
+  Option id.ConstraintID →
+  Option id.ConstraintID →
+  sos1_promotion.Sos1BigMSelectorClaim
+| FreshIfIsolated :
+  id.VariableID →
+  Option id.ConstraintID →
+  Option id.ConstraintID →
+  sos1_promotion.Sos1BigMSelectorClaim
+
 /-- [ommx_core::promotion::OneHotRowReify]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 575:0-580:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 704:0-709:1 -/
 @[discriminant isize]
 inductive promotion.OneHotRowReify (N : Type) where
 | PendingNative : promotion.OneHotRowReify N
@@ -491,12 +756,81 @@ inductive one_hot.OneHotConstraintError where
 | EmptyVariables : one_hot.OneHotConstraintError
 
 /-- [ommx_core::promotion::OneHotReificationPlan]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 202:0-210:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 331:0-339:1
     Visibility: public -/
 structure promotion.OneHotReificationPlan (N : Type) where
   outcomes : collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
     id.OneHotConstraintID (promotion.OneHotReifyError N))
   promotions : alloc.vec.Vec promotion.PlannedOneHot
+  derived_fixes : collections.OrderedMap id.VariableID N
+
+/-- [ommx_core::sos1_promotion::Sos1BatchPlan]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 445:0-450:1
+    Visibility: public -/
+structure sos1_promotion.Sos1BatchPlan (N : Type) where
+  entries : collections.OrderedMap id.ConstraintID (core.result.Result
+    (sos1_promotion.PlannedSos1BigM N) (sos1_promotion.Sos1PromotionError N))
+  tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)
+
+/-- [ommx_core::sos1_promotion::ScanSos1ClaimsResult]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1716:0-1724:1 -/
+@[discriminant isize]
+inductive sos1_promotion.ScanSos1ClaimsResult (N : Type) where
+| Ok :
+  collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim →
+  collections.OrderedSet id.VariableID →
+  alloc.vec.Vec (id.VariableID × id.VariableID) →
+  sos1_promotion.ScanSos1ClaimsResult N
+| Infeasible : id.ConstraintID → sos1_promotion.ScanSos1ClaimsResult N
+| Rejected :
+  sos1_promotion.Sos1ReifyError N →
+  sos1_promotion.ScanSos1ClaimsResult N
+
+/-- [ommx_core::sos1_promotion::SubLinkCheck]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1586:0-1590:1 -/
+@[discriminant isize]
+inductive sos1_promotion.SubLinkCheck (N : Type) where
+| Ok : Bool → sos1_promotion.SubLinkCheck N
+| Infeasible : id.ConstraintID → sos1_promotion.SubLinkCheck N
+| Rejected : sos1_promotion.Sos1ReifyError N → sos1_promotion.SubLinkCheck N
+
+/-- [ommx_core::sos1_promotion::Sos1RowReify]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1709:0-1714:1 -/
+@[discriminant isize]
+inductive sos1_promotion.Sos1RowReify (N : Type) where
+| PendingNative :
+  collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim →
+  collections.OrderedMap id.VariableID N →
+  sos1_promotion.Sos1RowReify N
+| LeftRegular :
+  collections.OrderedMap id.VariableID N →
+  sos1_promotion.Sos1RowReify N
+| Infeasible : id.ConstraintID → sos1_promotion.Sos1RowReify N
+| Rejected : sos1_promotion.Sos1ReifyError N → sos1_promotion.Sos1RowReify N
+
+/-- [ommx_core::sos1_promotion::Sos1Candidate]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 467:0-472:1 -/
+structure sos1_promotion.Sos1Candidate (N : Type) where
+  tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)
+  fresh_selectors : collections.OrderedMap id.VariableID id.VariableID
+  relaxed_constraint_ids : collections.OrderedSet id.ConstraintID
+  sos1_constraint : sos1.Sos1Constraint
+
+/-- [ommx_core::sos1::Sos1ConstraintError]
+    Source: 'rust/ommx-core/src/sos1.rs', lines 11:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sos1.Sos1ConstraintError where
+| EmptyVariables : sos1.Sos1ConstraintError
+
+/-- [ommx_core::sos1_promotion::Sos1ReificationPlan]
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 454:0-463:1
+    Visibility: public -/
+structure sos1_promotion.Sos1ReificationPlan (N : Type) where
+  outcomes : collections.OrderedMap id.ConstraintID (promotion.ReifiedPromotion
+    id.Sos1ConstraintID (sos1_promotion.Sos1ReifyError N))
+  promotions : alloc.vec.Vec (sos1_promotion.PlannedSos1BigM N)
+  tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)
   derived_fixes : collections.OrderedMap id.VariableID N
 
 /-- [ommx_core::tolerance::ToleranceError]

@@ -50,4 +50,20 @@ pub trait Scalar: Clone {
 
     /// Strict less-than comparison (`self < rhs`).
     fn lt_ref(&self, rhs: &Self) -> bool;
+
+    /// Outward-rounded upper quotient `self / denom_pos` for strictly positive
+    /// `denom_pos`, optionally taking the exact mathematical integer floor
+    /// before outward rounding (`floor_to_int == true`).
+    ///
+    /// Returns `None` if either operand is non-finite, `denom_pos <= 0`, or the
+    /// result cannot be represented as a finite value (or underflows to zero
+    /// when `self > 0` and `!floor_to_int`).
+    fn div_outward_upper(&self, denom_pos: &Self, floor_to_int: bool) -> Option<Self>;
+
+    /// Exact mathematical floor `⌊self⌋`, returning `None` if `self` is non-finite.
+    fn floor_ref(&self) -> Option<Self>;
+
+    /// Exact product comparison `self * rhs <= bound` without intermediate
+    /// rounding artifacts. Returns `false` if any operand is non-finite.
+    fn product_le(&self, rhs: &Self, bound: &Self) -> bool;
 }

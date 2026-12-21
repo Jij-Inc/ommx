@@ -1,27 +1,42 @@
 //! Lightweight read-only [`ommx_core::PromotionView`] adapter over [`Instance`].
 //!
 //! Converts only the queried regular rows and variables on demand without
-//! cloning untouched rows or the fixed-value table.
+//! cloning untouched rows or the fixed-value table. Error formatting lives in
+//! `ommx-core`'s `Display` implementations (`std-fmt` feature), keeping this
+//! trusted adapter strictly limited to read-only queries and type conversions.
 
-use super::Instance;
+use super::{
+    analysis::{used_outside, SolverUseExcept},
+    DecisionVariableUsage, Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim,
+};
 use crate::{
-    ATol, Bound, ConstraintID, DecisionVariable, Equality, InfeasibleDetected, Kind, Linear,
-    VariableID, VariableIDSet,
+    ATol, Bound, Bounds, ConstraintID, DecisionVariable, Equality, InfeasibleDetected, Kind,
+    Linear, VariableID, VariableIDSet,
 };
 use ommx_core::{
-    BatchInfeasibility, OneHotPromotionError, OneHotReifyError, OrderedSet, PromotionView,
-    RegularRowLookup,
+    BatchInfeasibility, OneHotPromotionError, OneHotReifyError, OrderedMap, OrderedSet,
+    PromotionView, RegularRowLookup, Sos1PromotionError, Sos1ReifyError,
 };
-use std::collections::BTreeSet;
+use std::{
+    cell::OnceCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// Zero-copy read-only [`PromotionView`] over `&Instance`.
+///
+/// Builds [`DecisionVariableUsage`] lazily at most once per view (and never
+/// for One-Hot requests or empty SOS1 promotion batches).
 pub(super) struct OmmxPromotionView<'a> {
     instance: &'a Instance,
+    usage: OnceCell<DecisionVariableUsage<'a>>,
 }
 
 impl<'a> OmmxPromotionView<'a> {
     pub(super) fn new(instance: &'a Instance) -> Self {
-        Self { instance }
+        Self {
+            instance,
+            usage: OnceCell::new(),
+        }
     }
 }
 
@@ -36,6 +51,22 @@ pub(super) fn to_core_bound(bound: Bound) -> ommx_core::Bound<f64> {
     let lo = bound.lower().is_finite().then_some(bound.lower());
     let hi = bound.upper().is_finite().then_some(bound.upper());
     ommx_core::Bound::new(lo, hi).expect("valid ommx::Bound converts to valid ommx_core::Bound")
+}
+
+pub(super) fn from_core_bound(bound: &ommx_core::Bound<f64>) -> Bound {
+    let lo = bound.lower().copied().unwrap_or(f64::NEG_INFINITY);
+    let hi = bound.upper().copied().unwrap_or(f64::INFINITY);
+    Bound::new(lo, hi).expect("valid ommx_core::Bound converts to valid ommx::Bound")
+}
+
+pub(super) fn from_core_bounds(
+    bounds: &OrderedMap<ommx_core::VariableID, ommx_core::Bound<f64>>,
+) -> Bounds {
+    bounds
+        .as_raw_btreemap()
+        .iter()
+        .map(|(&raw_vid, bound)| (VariableID::from(raw_vid), from_core_bound(bound)))
+        .collect()
 }
 
 pub(super) fn to_core_decision_variable(dv: &DecisionVariable) -> ommx_core::DecisionVariable<f64> {
@@ -56,15 +87,19 @@ pub(super) fn to_core_decision_variable(dv: &DecisionVariable) -> ommx_core::Dec
 }
 
 pub(super) fn to_core_linear(linear: &Linear) -> ommx_core::Linear<f64> {
-    let mut out = ommx_core::Linear::constant(linear.constant_term())
-        .expect("ommx::Linear constant term is finite");
-    for (var_id, coeff) in linear.linear_terms() {
-        let core_coeff = ommx_core::Coefficient::try_new(coeff.into_inner())
-            .expect("ommx::Coefficient is finite and non-zero");
-        out.add_term(ommx_core::VariableID::new(var_id.into_inner()), core_coeff)
-            .expect("ommx::Linear has distinct finite variable terms");
-    }
-    out
+    let raw_terms: BTreeMap<u64, ommx_core::Coefficient<f64>> = linear
+        .linear_terms()
+        .map(|(var_id, coeff)| {
+            let core_coeff = ommx_core::Coefficient::try_new(coeff.into_inner())
+                .expect("ommx::Coefficient is finite and non-zero");
+            (var_id.into_inner(), core_coeff)
+        })
+        .collect();
+    ommx_core::Linear::from_terms_and_constant(
+        OrderedMap::from_raw_btreemap(raw_terms),
+        linear.constant_term(),
+    )
+    .expect("ommx::Linear constant term is finite")
 }
 
 pub(super) fn to_core_tolerance_for_reify(atol: ATol) -> ommx_core::Tolerance<f64> {
@@ -87,6 +122,50 @@ pub(super) fn from_core_var_set(vars: &OrderedSet<ommx_core::VariableID>) -> Var
         .collect()
 }
 
+pub(super) fn to_core_sos1_claim(claim: Sos1BigMSelectorClaim) -> ommx_core::Sos1BigMSelectorClaim {
+    match claim {
+        Sos1BigMSelectorClaim::Reused => ommx_core::Sos1BigMSelectorClaim::Reused,
+        Sos1BigMSelectorClaim::Fresh {
+            selector,
+            upper_link,
+            lower_link,
+        } => ommx_core::Sos1BigMSelectorClaim::Fresh {
+            selector: ommx_core::VariableID::new(selector.into_inner()),
+            upper_link: upper_link.map(|id| ommx_core::ConstraintID::new(id.into_inner())),
+            lower_link: lower_link.map(|id| ommx_core::ConstraintID::new(id.into_inner())),
+        },
+        Sos1BigMSelectorClaim::FreshIfIsolated {
+            selector,
+            upper_link,
+            lower_link,
+        } => ommx_core::Sos1BigMSelectorClaim::FreshIfIsolated {
+            selector: ommx_core::VariableID::new(selector.into_inner()),
+            upper_link: upper_link.map(|id| ommx_core::ConstraintID::new(id.into_inner())),
+            lower_link: lower_link.map(|id| ommx_core::ConstraintID::new(id.into_inner())),
+        },
+    }
+}
+
+pub(super) fn to_core_sos1_request(
+    request: &Sos1BigMPromotionRequest,
+) -> OrderedMap<
+    ommx_core::ConstraintID,
+    OrderedMap<ommx_core::VariableID, ommx_core::Sos1BigMSelectorClaim>,
+> {
+    OrderedMap::from_raw_btreemap(
+        request
+            .iter()
+            .map(|(cid, claims)| {
+                let raw_claims: BTreeMap<u64, ommx_core::Sos1BigMSelectorClaim> = claims
+                    .iter()
+                    .map(|(vid, &claim)| (vid.into_inner(), to_core_sos1_claim(claim)))
+                    .collect();
+                (cid.into_inner(), OrderedMap::from_raw_btreemap(raw_claims))
+            })
+            .collect(),
+    )
+}
+
 impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
     fn decision_variable(
         &self,
@@ -103,6 +182,13 @@ impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
             .fixed_decision_variable_value(VariableID::from(var_id.into_inner()))
     }
 
+    fn is_dependent(&self, var_id: ommx_core::VariableID) -> bool {
+        self.instance
+            .decision_variable_dependency
+            .get(&VariableID::from(var_id.into_inner()))
+            .is_some()
+    }
+
     fn regular_row(&self, row_id: ommx_core::ConstraintID) -> RegularRowLookup<f64> {
         let cid = ConstraintID::from(row_id.into_inner());
         let Some(row) = self.instance.constraint_collection.active().get(&cid) else {
@@ -117,166 +203,53 @@ impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
         }
     }
 
+    fn selector_used_outside(
+        &self,
+        selector: ommx_core::VariableID,
+        cardinality: ommx_core::ConstraintID,
+        upper_link: Option<ommx_core::ConstraintID>,
+        lower_link: Option<ommx_core::ConstraintID>,
+    ) -> bool {
+        let usage = self
+            .usage
+            .get_or_init(|| self.instance.decision_variable_usage());
+        let Some(entry) = usage.get(VariableID::from(selector.into_inner())) else {
+            return false;
+        };
+        used_outside(
+            entry,
+            &SolverUseExcept {
+                regular_constraints: [Some(cardinality), upper_link, lower_link]
+                    .into_iter()
+                    .flatten()
+                    .map(|id| ConstraintID::from(id.into_inner()))
+                    .collect(),
+                ..Default::default()
+            },
+        )
+    }
+
     fn next_constraint_id(&self) -> Option<u64> {
         self.instance.next_constraint_number().ok()
     }
 }
 
 pub(super) fn format_one_hot_promotion_error(err: OneHotPromotionError<f64>) -> crate::Error {
-    match err {
-        OneHotPromotionError::ConstraintNotFound(id) => {
-            let source_constraint_id = ConstraintID::from(id.into_inner());
-            crate::error!(
-                { ?source_constraint_id },
-                "Active regular constraint {:?} was not found",
-                source_constraint_id
-            )
-        }
-        OneHotPromotionError::NotEqualityToZero(id) => {
-            let source_constraint_id = ConstraintID::from(id.into_inner());
-            crate::error!(
-                { ?source_constraint_id },
-                "Regular constraint {:?} is not an equality-to-zero constraint",
-                source_constraint_id
-            )
-        }
-        OneHotPromotionError::NotLinear(id) => {
-            let source_constraint_id = ConstraintID::from(id.into_inner());
-            crate::error!(
-                { ?source_constraint_id },
-                "Regular constraint {:?} is not exactly linear",
-                source_constraint_id
-            )
-        }
-        OneHotPromotionError::EmptySupport(id) => {
-            let source_constraint_id = ConstraintID::from(id.into_inner());
-            crate::error!(
-                { ?source_constraint_id },
-                "Regular constraint {source_constraint_id:?} has no one-hot members"
-            )
-        }
-        OneHotPromotionError::MissingVariable(id) => {
-            let variable_id = VariableID::from(id.into_inner());
-            crate::error!(
-                { ?variable_id },
-                "One-hot promotion member {variable_id:?} is not a decision variable"
-            )
-        }
-        OneHotPromotionError::NonBinaryMember(id, kind) => {
-            let variable_id = VariableID::from(id.into_inner());
-            crate::error!(
-                { ?variable_id, ?kind },
-                "One-hot promotion member {variable_id:?} must be binary"
-            )
-        }
-        OneHotPromotionError::UnequalCoefficients(id) => {
-            let source_constraint_id = ConstraintID::from(id.into_inner());
-            crate::error!(
-                { ?source_constraint_id },
-                "Regular constraint {:?} does not use one common coefficient for all one-hot members",
-                source_constraint_id
-            )
-        }
-        OneHotPromotionError::UnexpectedConstant {
-            source_constraint_id,
-            actual,
-            expected,
-        } => {
-            let source_constraint_id = ConstraintID::from(source_constraint_id.into_inner());
-            let constant = crate::Coefficient::try_from(actual).ok();
-            let expected_coeff = crate::Coefficient::try_from(expected).ok();
-            crate::error!(
-                { ?source_constraint_id, ?constant, expected = ?expected_coeff },
-                "Regular constraint {:?} has constant coefficient {constant:?}, expected {:?}",
-                source_constraint_id,
-                expected_coeff
-            )
-        }
-        OneHotPromotionError::ConstraintIDExhausted {
-            source_constraint_id,
-            promotion_count,
-        } => {
-            let source_constraint_id = ConstraintID::from(source_constraint_id.into_inner());
-            crate::error!(
-                { ?source_constraint_id, promotion_count },
-                "Cannot allocate OneHot constraint IDs for the compatible promotion batch: constraint ID space exhausted"
-            )
-        }
-        other => crate::error!("One-hot promotion rejected: {other:?}"),
-    }
+    crate::error!("{err}")
 }
 
 pub(super) fn format_one_hot_reify_error(err: OneHotReifyError<f64>) -> crate::Error {
-    match err {
-        OneHotReifyError::Promotion(e) => format_one_hot_promotion_error(e),
-        OneHotReifyError::ExpectedActiveLinearEquality(id) => {
-            let id = ConstraintID::from(id.into_inner());
-            crate::error!(
-                { ?id },
-                "Expected an active linear {:?} row at {id:?}",
-                Equality::EqualToZero
-            )
-        }
-        OneHotReifyError::ToleranceTooLarge => {
-            crate::error!("Binary reification requires atol < 0.5")
-        }
-        OneHotReifyError::ExpectedBinaryMember(cid, vid) => {
-            let id = ConstraintID::from(cid.into_inner());
-            let v = VariableID::from(vid.into_inner());
-            crate::error!("Expected binary {v:?} in {id:?}")
-        }
-        OneHotReifyError::NonCanonicalFixedValue(vid, _) => {
-            let v = VariableID::from(vid.into_inner());
-            crate::error!("Noncanonical fixed value for {v:?}")
-        }
-        OneHotReifyError::UnexpectedRemainingVariables(cid) => {
-            let id = ConstraintID::from(cid.into_inner());
-            crate::error!("Unexpected remaining variables in {id:?}")
-        }
-        OneHotReifyError::UnequalCoefficients(cid) => {
-            let id = ConstraintID::from(cid.into_inner());
-            crate::error!("Unequal OneHot coefficients in {id:?}")
-        }
-        OneHotReifyError::UnexpectedConstant(cid) => {
-            let id = ConstraintID::from(cid.into_inner());
-            crate::error!("Unexpected OneHot constant in {id:?}")
-        }
-        other => crate::error!("One-hot reification rejected: {other:?}"),
-    }
+    crate::error!("{err}")
+}
+
+pub(super) fn format_sos1_promotion_error(err: Sos1PromotionError<f64>) -> crate::Error {
+    crate::error!("{err}")
+}
+
+pub(super) fn format_sos1_reify_error(err: Sos1ReifyError<f64>) -> crate::Error {
+    crate::error!("{err}")
 }
 
 pub(super) fn format_batch_infeasibility(err: BatchInfeasibility<f64>) -> crate::Error {
-    match err {
-        BatchInfeasibility::ValueOutsideDomain(vid, value) => {
-            let var = VariableID::from(vid.into_inner());
-            InfeasibleDetected::fixed_values(format!("{var:?} = {value} is outside its domain"))
-                .into()
-        }
-        BatchInfeasibility::ConflictingDerivedFixes {
-            variable_id,
-            first,
-            second,
-        } => {
-            let var = VariableID::from(variable_id.into_inner());
-            InfeasibleDetected::fixed_values(format!(
-                "Requests derive both {first} and {second} for {var:?}"
-            ))
-            .into()
-        }
-        BatchInfeasibility::PropagationConflict(e) => {
-            InfeasibleDetected::fixed_values(e.to_string()).into()
-        }
-        BatchInfeasibility::ConflictingFixedValue {
-            variable_id,
-            existing,
-            derived,
-        } => {
-            let var = VariableID::from(variable_id.into_inner());
-            InfeasibleDetected::fixed_values(format!(
-                "Conflicting variable fixings for {var:?}: existing={existing}, new={derived}"
-            ))
-            .into()
-        }
-        other => InfeasibleDetected::fixed_values(format!("{other:?}")).into(),
-    }
+    InfeasibleDetected::fixed_values(err.to_string()).into()
 }

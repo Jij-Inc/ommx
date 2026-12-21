@@ -112,6 +112,18 @@ impl<N: Scalar> Linear<N> {
         })
     }
 
+    /// Construct an affine function from a pre-validated map of non-zero finite
+    /// coefficients and a constant term.
+    pub fn from_terms_and_constant(
+        terms: OrderedMap<VariableID, Coefficient<N>>,
+        constant: N,
+    ) -> Result<Self, LinearError> {
+        if !constant.is_finite() {
+            return Err(LinearError::NonFinite);
+        }
+        Ok(Self { terms, constant })
+    }
+
     /// Construct a single-variable linear term (`coeff * var`).
     pub fn single_term(var: VariableID, coeff: Coefficient<N>) -> Self {
         let mut terms = OrderedMap::new();

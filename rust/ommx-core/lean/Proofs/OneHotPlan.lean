@@ -28,9 +28,146 @@ theorem from_residual_err_eq {α β : Type} (e : β) :
   simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
     core.convert.FromSame.from]
 
+private theorem is_allowed_row_false (cid card : id.ConstraintID)
+    (u l : Option id.ConstraintID)
+    (hne_c : cid ≠ card) (hne_u : u ≠ some cid) (hne_l : l ≠ some cid) :
+    instance.is_allowed_row cid card u l = ok false := by
+  unfold instance.is_allowed_row
+  have hc : id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq cid card = ok false := by
+    simp [id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq, hne_c]
+  rw [hc, bind_ok, if_neg (by decide)]
+  cases u with
+  | none =>
+    cases l with
+    | none => rfl
+    | some lid =>
+      have hl : cid ≠ lid := fun h => hne_l (by rw [h])
+      simp [id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq, hl]
+  | some uid =>
+    have hu : cid ≠ uid := fun h => hne_u (by rw [h])
+    simp only [id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq, hu, decide_false,
+      bind_ok, Bool.false_eq_true, ↓reduceIte]
+    cases l with
+    | none => rfl
+    | some lid =>
+      have hl : cid ≠ lid := fun h => hne_l (by rw [h])
+      simp [hl]
+
+private theorem selector_in_other_constraints_false
+    (it : List (Std.U64 × constraint.Constraint ℚ)) (s : id.VariableID)
+    (card : id.ConstraintID) (u l : Option id.ConstraintID)
+    (h : instance.selector_in_other_constraints_loop ratScalar it s card u l = ok false) :
+    ∀ p ∈ it, p.1 ≠ card → u ≠ some p.1 → l ≠ some p.1 →
+      ∀ q ∈ p.2.function.terms.entries, q.1 ≠ s := by
+  induction it with
+  | nil => intro _ hp; cases hp
+  | cons hd tl ih =>
+    rcases hd with ⟨cid, c⟩
+    unfold instance.selector_in_other_constraints_loop collections.MapIter.next at h
+    simp only [constraintID_from_raw, bind_ok, uncurry_apply_pair] at h
+    rcases bind_eq_ok h with ⟨ballow, hallow, h⟩
+    cases ballow with
+    | true =>
+      rw [if_pos rfl] at h
+      intro p hp hnc hnu hnl q hq
+      rcases List.mem_cons.mp hp with rfl | hp'
+      · rw [is_allowed_row_false cid card u l hnc hnu hnl] at hallow
+        exact absurd (ok_eq_ok_iff.mp hallow) (by decide)
+      · exact ih h p hp' hnc hnu hnl q hq
+    | false =>
+      rw [if_neg (by decide)] at h
+      unfold constraint.Constraint.impl.function linear.Linear.impl.terms
+        collections.OrderedMap.contains_key at h
+      simp only [variableID_raw_id, bind_ok] at h
+      cases hlu : mapLookup s c.function.terms.entries with
+      | some _ =>
+        rw [hlu] at h; simp at h
+      | none =>
+        rw [hlu] at h; simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h
+        intro p hp hnc hnu hnl q hq
+        rcases List.mem_cons.mp hp with rfl | hp'
+        · intro heq
+          have hmem : (s, q.2) ∈ c.function.terms.entries := by rw [← heq]; exact hq
+          have := (mapLookup_eq_some_iff c.function.terms.sorted s q.2).mpr hmem
+          rw [hlu] at this; cases this
+        · exact ih h p hp' hnc hnu hnl q hq
+
+private theorem selector_in_indicators_false
+    (it : List (Std.U64 × indicator.IndicatorConstraint ℚ)) (s : id.VariableID)
+    (h : instance.selector_in_indicators_loop ratScalar it s = ok false) :
+    ∀ p ∈ it, p.2.indicator_variable ≠ s ∧ ∀ q ∈ p.2.function.terms.entries, q.1 ≠ s := by
+  induction it with
+  | nil => intro _ hp; cases hp
+  | cons hd tl ih =>
+    rcases hd with ⟨iid, ic⟩
+    unfold instance.selector_in_indicators_loop collections.MapIter.next
+      indicator.IndicatorConstraint.impl.indicator_variable at h
+    simp only [indicatorConstraintID_from_raw, bind_ok, uncurry_apply_pair,
+      id.VariableID.Insts.CoreCmpPartialEqVariableID.eq] at h
+    by_cases heq : ic.indicator_variable = s
+    · rw [heq] at h; simp at h
+    · simp only [heq, decide_false, Bool.false_eq_true, ↓reduceIte] at h
+      unfold indicator.IndicatorConstraint.impl.function linear.Linear.impl.terms
+        collections.OrderedMap.contains_key at h
+      simp only [variableID_raw_id, bind_ok] at h
+      cases hlu : mapLookup s ic.function.terms.entries with
+      | some _ => rw [hlu] at h; simp at h
+      | none =>
+        rw [hlu] at h; simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h
+        intro p hp
+        rcases List.mem_cons.mp hp with rfl | hp'
+        · refine ⟨heq, fun q hq hqs => ?_⟩
+          have := (mapLookup_eq_some_iff ic.function.terms.sorted s q.2).mpr (by rw [← hqs]; exact hq)
+          rw [hlu] at this; cases this
+        · exact ih h p hp'
+
+private theorem selector_in_one_hots_false
+    (it : List (Std.U64 × one_hot.OneHotConstraint)) (s : id.VariableID)
+    (h : instance.selector_in_one_hots_loop it s = ok false) :
+    ∀ p ∈ it, s ∉ p.2.variables.entries := by
+  induction it with
+  | nil => intro _ hp; cases hp
+  | cons hd tl ih =>
+    rcases hd with ⟨oid, oh⟩
+    unfold instance.selector_in_one_hots_loop collections.MapIter.next
+      one_hot.OneHotConstraint.impl.variables collections.OrderedSet.contains at h
+    simp only [oneHotConstraintID_from_raw, variableID_raw_id, bind_ok, uncurry_apply_pair] at h
+    by_cases hmem : s ∈ oh.variables.entries
+    · have hc : oh.variables.entries.contains s = true := List.contains_iff_mem.mpr hmem
+      rw [hc] at h; simp at h
+    · have hc : oh.variables.entries.contains s = false :=
+        Bool.eq_false_iff.mpr fun ht => hmem (List.contains_iff_mem.mp ht)
+      rw [hc] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      intro p hp
+      rcases List.mem_cons.mp hp with rfl | hp'
+      · exact hmem
+      · exact ih h p hp'
+
+private theorem selector_in_sos1s_false
+    (it : List (Std.U64 × sos1.Sos1Constraint)) (s : id.VariableID)
+    (h : instance.selector_in_sos1s_loop it s = ok false) :
+    ∀ p ∈ it, s ∉ p.2.variables.entries := by
+  induction it with
+  | nil => intro _ hp; cases hp
+  | cons hd tl ih =>
+    rcases hd with ⟨sid, sos⟩
+    unfold instance.selector_in_sos1s_loop collections.MapIter.next
+      sos1.Sos1Constraint.impl.variables collections.OrderedSet.contains at h
+    simp only [sos1ConstraintID_from_raw, variableID_raw_id, bind_ok, uncurry_apply_pair] at h
+    by_cases hmem : s ∈ sos.variables.entries
+    · have hc : sos.variables.entries.contains s = true := List.contains_iff_mem.mpr hmem
+      rw [hc] at h; simp at h
+    · have hc : sos.variables.entries.contains s = false :=
+        Bool.eq_false_iff.mpr fun ht => hmem (List.contains_iff_mem.mp ht)
+      rw [hc] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      intro p hp
+      rcases List.mem_cons.mp hp with rfl | hp'
+      · exact hmem
+      · exact ih h p hp'
+
 theorem instance_view_consistent (inst : instance.Instance ℚ) :
     ViewConsistent (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar) inst inst := by
-  refine ⟨?_, ?_, ?_, rfl⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, rfl⟩
   · intro v
     unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
       instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
@@ -52,6 +189,11 @@ theorem instance_view_consistent (inst : instance.Instance ℚ) :
       collections.OrderedMap.get
     simp only [variableID_raw_id, bind_ok]
     cases mapLookup v inst.fixed_values.entries <;> simp
+  · intro v
+    unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+      instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
+      collections.OrderedMap.contains_key
+    simp only [variableID_raw_id, bind_ok]
   · intro cid
     unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
       instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
@@ -63,6 +205,46 @@ theorem instance_view_consistent (inst : instance.Instance ℚ) :
       have hcl : constraint.Constraint.Insts.CoreCloneClone.clone ratScalar.corecloneCloneInst c =
           ok c := constraint_clone_eq_ok c
       simp [hcl]
+  · intro s card u l h
+    unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+      instance.Instance.Insts.Ommx_corePromotionPromotionView.selector_used_outside
+      linear.Linear.impl.terms collections.OrderedMap.contains_key at h
+    simp only [variableID_raw_id, bind_ok] at h
+    cases hlu : mapLookup s inst.objective.terms.entries with
+    | some _ => rw [hlu] at h; simp at h
+    | none =>
+      rw [hlu] at h; simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h
+      rcases bind_eq_ok h with ⟨b1, hb1, h⟩
+      cases b1 with
+      | true => rw [if_pos rfl] at h; simp at h
+      | false =>
+        rw [if_neg (by decide)] at h
+        rcases bind_eq_ok h with ⟨b2, hb2, h⟩
+        cases b2 with
+        | true => rw [if_pos rfl] at h; simp at h
+        | false =>
+          rw [if_neg (by decide)] at h
+          rcases bind_eq_ok h with ⟨b3, hb3, h⟩
+          cases b3 with
+          | true => rw [if_pos rfl] at h; simp at h
+          | false =>
+            rw [if_neg (by decide)] at h
+            unfold instance.selector_in_other_constraints collections.OrderedMap.iter at hb1
+            rw [bind_ok] at hb1
+            unfold instance.selector_in_indicators collections.OrderedMap.iter at hb2
+            rw [bind_ok] at hb2
+            unfold instance.selector_in_one_hots collections.OrderedMap.iter at hb3
+            rw [bind_ok] at hb3
+            unfold instance.selector_in_sos1s collections.OrderedMap.iter at h
+            rw [bind_ok] at h
+            refine ⟨fun p hp hps => ?_,
+              selector_in_other_constraints_false inst.constraints.entries s card u l hb1,
+              selector_in_indicators_false inst.indicator_constraints.entries s hb2,
+              selector_in_one_hots_false inst.one_hot_constraints.entries s hb3,
+              selector_in_sos1s_false inst.sos1_constraints.entries s h⟩
+            have := (mapLookup_eq_some_iff inst.objective.terms.sorted s p.2).mpr
+              (by rw [← hps]; exact hp)
+            rw [hlu] at this; cases this
 
 theorem domain_holds_of_feasible {inst : instance.Instance ℚ} {x : Assignment}
     (hf : FullFeasible inst x) {v : id.VariableID} {dv : decision_variable.DecisionVariable ℚ}
@@ -644,7 +826,7 @@ theorem build_one_hot_promotion_candidate_spec {V : Type}
           match DomainHolds? p.2 (x p.1) with | some P => P | none => False) →
         OneHotHolds oh x → ConstraintHolds c x) := by
   unfold promotion.build_one_hot_promotion_candidate at hok
-  have hrow := hvc.2.2.1 source_id
+  have hrow := hvc.2.2.2.1 source_id
   cases hlu : mapLookup source_id inst.constraints.entries with
   | none =>
     rw [hlu] at hrow
@@ -738,7 +920,7 @@ theorem build_one_hot_promotion_candidate_spec {V : Type}
                     rcases hbin_all p hp with ⟨dv, hdv_mem, hdv_bin⟩
                     exact (binary_val_of_feasible hf hdv_mem hdv_bin).1
                   have hch : evalLinear c.function x = 0 := by
-                    have h := hf.2.2.1 (source_id, c) hc_mem
+                    have h := hf.2.2.2.1 (source_id, c) hc_mem
                     simpa [ConstraintHolds, EqualityHolds, hce] using h
                   have hiff := common_coeff_one_hot_iff c.function fc hfc_ne hcommon hconst x hxb
                   simpa [OneHotHolds, hsup_eq] using hiff.mp hch
@@ -1099,7 +1281,7 @@ theorem reify_one_hot_row_spec {V : Type}
     have hr := ok_eq_ok_iff.mp hok; subst hr; trivial
   | true =>
     rw [if_pos rfl] at hok
-    have hrow := hvc.2.2.1 row_id
+    have hrow := hvc.2.2.2.1 row_id
     cases hlu : mapLookup row_id inst.constraints.entries with
     | none =>
       rw [hlu] at hrow
@@ -1206,7 +1388,7 @@ theorem reify_one_hot_row_spec {V : Type}
             · simp only [hc0, decide_false, Bool.false_eq_true, ↓reduceIte] at hok
               have hr := ok_eq_ok_iff.mp hok; subst hr
               intro x hf
-              have hch := hf.2.2.1 (row_id, c) hc_mem
+              have hch := hf.2.2.2.1 (row_id, c) hc_mem
               simp [ConstraintHolds, EqualityHolds, hce, evalLinear_eq, hterms] at hch
               exact hc0 hch
           | cons first rest =>
@@ -1263,7 +1445,7 @@ theorem reify_one_hot_row_spec {V : Type}
                   rw [hb_ok, bind_ok] at hok
                   have hforce_one : ∀ x, FullFeasible inst x → x fk = 1 := by
                     intro x hf
-                    have hch := hf.2.2.1 (row_id, c) hc_mem
+                    have hch := hf.2.2.2.1 (row_id, c) hc_mem
                     simp only [ConstraintHolds, EqualityHolds, hce, evalLinear_eq, hterms,
                       hrest_nil, evalTerms_cons, evalTerms_nil, add_zero, hconst] at hch
                     have hmul : fc * (x fk - 1) = 0 := by linarith
@@ -1315,7 +1497,7 @@ theorem reify_one_hot_row_spec {V : Type}
                     have hno := may_satisfy_binary_sum_false_spec fc c.function.constant len_u hb_ms
                     intro x hf
                     have hch : evalLinear c.function x = 0 := by
-                      have h := hf.2.2.1 (row_id, c) hc_mem
+                      have h := hf.2.2.2.1 (row_id, c) hc_mem
                       simpa [ConstraintHolds, EqualityHolds, hce] using h
                     rw [evalLinear_eq, evalTerms_common_binary c.function.terms.entries fc x hcommon
                       (hbin_terms x hf)] at hch
@@ -1341,7 +1523,7 @@ theorem reify_one_hot_row_spec {V : Type}
                     have hall_zero : ∀ x, FullFeasible inst x → ∀ v ∈ live.entries, x v = 0 := by
                       intro x hf v hv
                       have hch : evalLinear c.function x = 0 := by
-                        have h := hf.2.2.1 (row_id, c) hc_mem
+                        have h := hf.2.2.2.1 (row_id, c) hc_mem
                         simpa [ConstraintHolds, EqualityHolds, hce] using h
                       rw [evalLinear_eq, evalTerms_common_binary c.function.terms.entries fc x hcommon
                         (hbin_terms x hf), hc0, add_zero] at hch
@@ -1824,7 +2006,7 @@ theorem plan_reify_one_hot_view_internal {V : Type}
     simp only [bind_ok] at hchk
     have hchk_spec := check_one_hot_candidates_loop_spec pvInst view inst hvc hwf pend.entries
       ⟨[], List.Pairwise.nil⟩ 0#usize (fun p hp => by cases hp) hchk
-    rw [hvc.2.2.2, bind_ok] at hnative
+    rw [hvc.2.2.2.2.2, bind_ok] at hnative
     rcases bind_eq_ok hnative with ⟨b_cap, _, hnative⟩
     cases b_cap with
     | true =>

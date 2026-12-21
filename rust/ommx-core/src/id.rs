@@ -196,3 +196,49 @@ impl core::fmt::Display for OneHotConstraintID {
         write!(f, "OneHotConstraintID({})", self.0)
     }
 }
+
+/// Unique numeric identifier of an SOS1 constraint within an instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialOrd, Ord, Hash))]
+pub struct Sos1ConstraintID(u64);
+
+impl Sos1ConstraintID {
+    /// Construct a `Sos1ConstraintID` from a raw `u64`.
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// Return the underlying raw `u64`.
+    pub fn into_inner(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<u64> for Sos1ConstraintID {
+    fn from(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+impl From<Sos1ConstraintID> for u64 {
+    fn from(value: Sos1ConstraintID) -> Self {
+        value.0
+    }
+}
+
+impl IdKey for Sos1ConstraintID {
+    fn raw_id(self) -> u64 {
+        self.0
+    }
+
+    fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl core::fmt::Display for Sos1ConstraintID {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Sos1ConstraintID({})", self.0)
+    }
+}

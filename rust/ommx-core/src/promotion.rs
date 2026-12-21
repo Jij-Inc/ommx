@@ -9,7 +9,7 @@
 use crate::{
     Coefficient, Constraint, ConstraintID, DecisionVariable, Equality, IndicatorPropagateError,
     Kind, Linear, LinearError, OneHotConstraint, OneHotConstraintID, OneHotPropagateError,
-    OrderedMap, OrderedSet, Scalar, Tolerance, VariableID,
+    OrderedMap, OrderedSet, Scalar, Sos1PropagateError, Tolerance, VariableID,
 };
 
 /// Result of looking up a regular constraint row in a [`PromotionView`].
@@ -37,8 +37,22 @@ pub trait PromotionView<N> {
     /// Look up a decision variable's current fixed value, if any.
     fn fixed_value(&self, var_id: VariableID) -> Option<N>;
 
+    /// Returns `true` iff `var_id` is currently a dependent variable target.
+    fn is_dependent(&self, var_id: VariableID) -> bool;
+
     /// Look up an active regular constraint row.
     fn regular_row(&self, row_id: ConstraintID) -> RegularRowLookup<N>;
+
+    /// Returns `true` iff `selector` appears in any active solver input
+    /// (objective, regular constraints other than `cardinality`/`upper_link`/`lower_link`,
+    /// or any active indicator, one-hot, or SOS1 constraint).
+    fn selector_used_outside(
+        &self,
+        selector: VariableID,
+        cardinality: ConstraintID,
+        upper_link: Option<ConstraintID>,
+        lower_link: Option<ConstraintID>,
+    ) -> bool;
 
     /// Return the next numeric constraint ID available for allocation, or `None`
     /// if `u64::MAX` is already used or reserved.
@@ -81,6 +95,51 @@ pub enum OneHotPromotionError<N> {
         promotion_count: usize,
     },
 }
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl<N: core::fmt::Debug> core::fmt::Display for OneHotPromotionError<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ConstraintNotFound(id) => {
+                write!(f, "Active regular constraint {id:?} was not found")
+            }
+            Self::NotEqualityToZero(id) => {
+                write!(f, "Regular constraint {id:?} is not an equality-to-zero constraint")
+            }
+            Self::NotLinear(id) => {
+                write!(f, "Regular constraint {id:?} is not exactly linear")
+            }
+            Self::EmptySupport(id) => {
+                write!(f, "Regular constraint {id:?} has no one-hot members")
+            }
+            Self::MissingVariable(id) => {
+                write!(f, "One-hot promotion member {id:?} is not a decision variable")
+            }
+            Self::NonBinaryMember(id, _) => {
+                write!(f, "One-hot promotion member {id:?} must be binary")
+            }
+            Self::UnequalCoefficients(id) => write!(
+                f,
+                "Regular constraint {id:?} does not use one common coefficient for all one-hot members"
+            ),
+            Self::UnexpectedConstant {
+                source_constraint_id,
+                actual,
+                expected,
+            } => write!(
+                f,
+                "Regular constraint {source_constraint_id:?} has constant coefficient {actual:?}, expected {expected:?}"
+            ),
+            Self::ConstraintIDExhausted { .. } => write!(
+                f,
+                "Cannot allocate OneHot constraint IDs for the compatible promotion batch: constraint ID space exhausted"
+            ),
+        }
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl<N: core::fmt::Debug> std::error::Error for OneHotPromotionError<N> {}
 
 /// Planned One-Hot promotion for one validated regular source row.
 #[derive(Clone)]
@@ -133,6 +192,37 @@ pub enum OneHotReifyError<N> {
     UnexpectedConstant(ConstraintID),
 }
 
+#[cfg(any(test, feature = "std-fmt"))]
+impl<N: core::fmt::Debug> core::fmt::Display for OneHotReifyError<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Promotion(e) => write!(f, "{e}"),
+            Self::ExpectedActiveLinearEquality(id) => {
+                write!(f, "Expected an active linear EqualToZero row at {id:?}")
+            }
+            Self::ToleranceTooLarge => write!(f, "Binary reification requires atol < 0.5"),
+            Self::ExpectedBinaryMember(cid, vid) => {
+                write!(f, "Expected binary {vid:?} in {cid:?}")
+            }
+            Self::NonCanonicalFixedValue(vid, _) => {
+                write!(f, "Noncanonical fixed value for {vid:?}")
+            }
+            Self::UnexpectedRemainingVariables(cid) => {
+                write!(f, "Unexpected remaining variables in {cid:?}")
+            }
+            Self::UnequalCoefficients(cid) => {
+                write!(f, "Unequal OneHot coefficients in {cid:?}")
+            }
+            Self::UnexpectedConstant(cid) => {
+                write!(f, "Unexpected OneHot constant in {cid:?}")
+            }
+        }
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl<N: core::fmt::Debug> std::error::Error for OneHotReifyError<N> {}
+
 /// Typed infeasibility certificate returned when combining or propagating
 /// derived fixes across a reification batch proves a contradiction.
 #[derive(Clone)]
@@ -150,8 +240,10 @@ pub enum BatchInfeasibility<N> {
         /// Conflicting derived value.
         second: N,
     },
-    /// Unit propagation through active special constraints reached a conflict.
+    /// Unit propagation through active one-hot constraints reached a conflict.
     PropagationConflict(OneHotPropagateError<N>),
+    /// Unit propagation through active SOS1 constraints reached a conflict.
+    Sos1PropagationConflict(Sos1PropagateError<N>),
     /// A derived fixing conflicted with an already-stored fixed value.
     ConflictingFixedValue {
         /// Variable with conflicting values.
@@ -163,16 +255,53 @@ pub enum BatchInfeasibility<N> {
     },
 }
 
+#[cfg(any(test, feature = "std-fmt"))]
+impl<N: core::fmt::Display + core::fmt::Debug> core::fmt::Display for BatchInfeasibility<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ValueOutsideDomain(var, value) => {
+                write!(f, "{var:?} = {value} is outside its domain")
+            }
+            Self::ConflictingDerivedFixes {
+                variable_id,
+                first,
+                second,
+            } => write!(
+                f,
+                "Requests derive both {first} and {second} for {variable_id:?}"
+            ),
+            Self::PropagationConflict(e) => write!(f, "{e}"),
+            Self::Sos1PropagationConflict(e) => write!(f, "{e}"),
+            Self::ConflictingFixedValue {
+                variable_id,
+                existing,
+                derived,
+            } => write!(
+                f,
+                "Conflicting variable fixings for {variable_id:?}: existing={existing}, new={derived}"
+            ),
+        }
+    }
+}
+
+#[cfg(any(test, feature = "std-fmt"))]
+impl<N: core::fmt::Display + core::fmt::Debug> std::error::Error for BatchInfeasibility<N> {}
+
 /// Operational (non-infeasibility) error during batch fix application.
 #[derive(Clone)]
 #[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialEq, Eq))]
 #[non_exhaustive]
 pub enum BatchOperationalError<N> {
-    /// Non-certifying propagation error (e.g. tolerance too large, invalid value,
-    /// or H1 sub-tolerance promotion safeguard).
+    /// Non-certifying one-hot propagation error (e.g. tolerance too large,
+    /// invalid value, or H1 sub-tolerance promotion safeguard).
     Propagation(OneHotPropagateError<N>),
+    /// Non-certifying SOS1 propagation error.
+    Sos1Propagation(Sos1PropagateError<N>),
     /// Indicator propagation error during derived-fix application.
     IndicatorPropagation(IndicatorPropagateError<N>),
+    /// Evaluating a constant dependency produced a value inconsistent with the
+    /// dependent variable's domain.
+    DependencyValueInconsistent(VariableID, N),
     /// Linear partial-evaluation error (non-finite overflow).
     Linear(LinearError),
     /// Constraint ID space was exhausted while promoting an active indicator.
@@ -209,7 +338,7 @@ pub struct OneHotReificationPlan<N> {
     pub derived_fixes: OrderedMap<VariableID, N>,
 }
 
-fn advance_next_id_check(mut next: Option<u64>, count: usize) -> bool {
+pub(crate) fn advance_next_id_check(mut next: Option<u64>, count: usize) -> bool {
     let mut i: usize = 0;
     while i < count {
         match next {
@@ -750,13 +879,16 @@ fn merge_one_local_map<N: Scalar, V: PromotionView<N>>(
     Ok(fixes)
 }
 
-fn is_outcome_rejected<N>(outcomes: &OneHotOutcomes<N>, row_id: ConstraintID) -> bool {
+fn is_outcome_rejected<Id, E>(
+    outcomes: &OrderedMap<ConstraintID, ReifiedPromotion<Id, E>>,
+    row_id: ConstraintID,
+) -> bool {
     matches!(outcomes.get(row_id), Some(ReifiedPromotion::Rejected(_)))
 }
 
-fn merge_derived_fixes<N: Scalar, V: PromotionView<N>>(
+pub(crate) fn merge_derived_fixes<N: Scalar, V: PromotionView<N>, Id, E>(
     view: &V,
-    outcomes: &OneHotOutcomes<N>,
+    outcomes: &OrderedMap<ConstraintID, ReifiedPromotion<Id, E>>,
     derived: &StagedFixes<N>,
     tol: &Tolerance<N>,
 ) -> Result<OrderedMap<VariableID, N>, BatchInfeasibility<N>> {

@@ -30,15 +30,16 @@
 //! or mutates first and rolls back later.
 
 use super::{
-    analysis::{used_outside, SolverUseExcept},
-    DecisionVariableUsage, Instance,
+    promotion_view::{
+        format_sos1_promotion_error, from_core_bounds, from_core_var_set, to_core_sos1_request,
+        OmmxPromotionView,
+    },
+    Instance,
 };
 use crate::{
-    Bound, Bounds, Constraint, ConstraintContext, ConstraintID, Equality, Evaluate, Function,
-    InactiveConstraintMetadata, Kind, Linear, LinearMonomial, Sos1Constraint, Sos1ConstraintID,
-    VariableID, VariableIDSet,
+    Bounds, ConstraintContext, ConstraintID, Evaluate, Function, InactiveConstraintMetadata, Kind,
+    LinearMonomial, Sos1Constraint, Sos1ConstraintID, VariableID, VariableIDSet,
 };
-use num::ToPrimitive;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const PROMOTION_REASON: &str = "promoted validated SOS1 Big-M formulation";
@@ -72,29 +73,6 @@ pub enum Sos1BigMSelectorClaim {
         upper_link: Option<ConstraintID>,
         lower_link: Option<ConstraintID>,
     },
-}
-
-pub(super) fn linked_selector(
-    claim: Sos1BigMSelectorClaim,
-) -> Option<(VariableID, [Option<ConstraintID>; 2])> {
-    use Sos1BigMSelectorClaim::*;
-    match claim {
-        Reused => None,
-        Fresh {
-            selector,
-            upper_link,
-            lower_link,
-        }
-        | FreshIfIsolated {
-            selector,
-            upper_link,
-            lower_link,
-        } => Some((selector, [upper_link, lower_link])),
-    }
-}
-
-pub(super) fn selector_id(member: VariableID, claim: Sos1BigMSelectorClaim) -> VariableID {
-    linked_selector(claim).map_or(member, |(selector, _)| selector)
 }
 
 /// Untrusted stable-ID request for a batch of SOS1 Big-M promotions.
@@ -188,61 +166,6 @@ impl std::fmt::Display for Sos1BigMPromotionBatchRejected {
 
 impl std::error::Error for Sos1BigMPromotionBatchRejected {}
 
-/// Instance-validated SOS1 Big-M promotion candidate before batch reconciliation.
-///
-/// This value is deliberately incomplete. Multiple candidates may consume the
-/// same regular row, and target SOS1 IDs have not yet been allocated. Only
-/// [`Sos1BigMPromotionPlan::new`] reconciles candidates and finalizes the
-/// survivors into [`PlannedSos1BigMPromotion`] values.
-///
-/// # Invariants
-///
-/// Only [`Instance::build_sos1_big_m_promotion_candidate`] constructs this
-/// value. Its SOS1 has a non-empty set of registered, finite-domain members
-/// that are neither fixed nor existing assignment targets. Each fresh selector
-/// is a registered, unfixed binary variable whose domain contains every
-/// canonical nonzero indicator of its member. It is not an existing
-/// assignment target, and is distinct from every member and other fresh
-/// selector in this candidate. The consumed rows are active, have the verified
-/// link/cardinality shapes, and contain every active solver use of its fresh
-/// selectors. These facts hold for the source instance at construction time;
-/// the enclosing plan supplies the exclusive borrow and cross-candidate checks.
-#[derive(Debug)]
-struct Sos1BigMPromotionCandidate {
-    tightened_bounds: Bounds,
-    fresh_selectors: BTreeMap<VariableID, VariableID>,
-    relaxed_constraint_ids: BTreeSet<ConstraintID>,
-    sos1_constraint: Sos1Constraint,
-}
-
-/// Fully validated effect for one SOS1 Big-M promotion.
-///
-/// # Invariants
-///
-/// This value is constructed only by [`Sos1BigMPromotionPlan::new`] and
-/// can be applied only through that instance-bound aggregate plan.
-/// For every `(member, selector)` in `candidate.fresh_selectors`:
-///
-/// - `selector` is distinct from every promoted member and every other fresh
-///   selector;
-/// - neither `member` nor `selector` is a target in the existing
-///   `decision_variable_dependency` table;
-/// - the only assignment added during commit is
-///   `selector <- abs(signum(member))`.
-///
-/// Consequently, every new dependency edge starts at a fresh assignment target
-/// and ends at a variable with no outgoing assignment edge. Existing assignment
-/// right-hand sides may reference members or selectors, but those incoming edges
-/// cannot close a cycle. Rebuilding `decision_variable_dependency` from the
-/// existing and prepared assignments during commit therefore cannot fail; an
-/// error there means this aggregate invariant was broken and is handled as a
-/// panic rather than an invalid-request result.
-#[derive(Debug)]
-struct PlannedSos1BigMPromotion {
-    sos1_constraint_id: Sos1ConstraintID,
-    candidate: Sos1BigMPromotionCandidate,
-}
-
 /// Checked SOS1 Big-M batch promotion bound to its source [`Instance`].
 ///
 /// Construct this value with [`Instance::plan_promote_sos1_big_m`]. Planning
@@ -269,216 +192,40 @@ struct PlannedSos1BigMPromotion {
 ///
 /// # Invariants
 ///
-/// - `instance` is the exact [`Instance`] against which `entries` was prepared;
-/// - the exclusive borrow prevents that instance from changing before Apply;
-/// - `entries` has exactly the same cardinality-constraint keys as the request;
-/// - every successful effect consumes active regular rows disjoint from those
-///   of every other successful effect;
-/// - successful target SOS1 IDs are pairwise distinct and absent from both
-///   the active and inactive SOS1 collections;
-/// - every successful SOS1 member and fresh selector is registered;
-/// - no successful SOS1 member is an existing assignment target;
-/// - the existing assignments are acyclic, and every new assignment has the
-///   exact form `selector <- abs(signum(member))`;
-/// - successful fresh-selector assignment targets are pairwise distinct,
-///   absent from the existing assignment targets, and never a member of any
-///   successful promotion; therefore the combined assignments preserve an
-///   acyclic dependency graph; and
-/// - rejected entries have no storage effect.
-/// - prepared bounds preserve the mathematical projection of the claimed links,
-///   and their joint intersection has been validated against the source domains.
-///
-/// Apply consumes the plan and cannot introduce a new recoverable rejection
-/// under these invariants. An `expect` reached while applying a successful
-/// entry therefore identifies an internal invariant violation.
+/// All planning validation, bound tightening, cross-candidate row-conflict
+/// reconciliation, and target ID allocation are delegated to
+/// [`ommx_core::plan_promote_sos1_big_m`]. Apply consumes the plan and cannot
+/// introduce a new recoverable rejection under these invariants. An `expect`
+/// reached while applying a successful entry therefore identifies an internal
+/// invariant violation.
 #[must_use = "inspect the plan and either apply it or deliberately drop it"]
 #[derive(Debug)]
 pub struct Sos1BigMPromotionPlan<'a> {
     instance: &'a mut Instance,
-    entries: BTreeMap<ConstraintID, crate::Result<PlannedSos1BigMPromotion>>,
+    entries: BTreeMap<ConstraintID, crate::Result<ommx_core::PlannedSos1BigM<f64>>>,
     tightened_bounds: Bounds,
-}
-
-fn find_sos1_big_m_promotion_conflicts(
-    candidates: &BTreeMap<ConstraintID, crate::Result<Sos1BigMPromotionCandidate>>,
-) -> BTreeMap<ConstraintID, BTreeSet<ConstraintID>> {
-    // Each candidate's selector-isolation check rejects a fresh selector used
-    // by any active solver row outside that candidate's claimed formulation.
-    // Consequently, two individually valid candidates can share a fresh
-    // selector, or use another candidate's fresh selector as a member, only if
-    // they also share at least one claimed regular row. Rejecting every
-    // claimant of an overlapping row therefore establishes the complete
-    // cross-candidate selector and dependency invariant.
-    let mut regular_claimants = BTreeMap::<ConstraintID, Vec<ConstraintID>>::new();
-    for (&cardinality, candidate) in candidates {
-        let Ok(candidate) = candidate else {
-            continue;
-        };
-        for &id in &candidate.relaxed_constraint_ids {
-            regular_claimants.entry(id).or_default().push(cardinality);
-        }
-    }
-
-    let mut conflicts = BTreeMap::<ConstraintID, BTreeSet<ConstraintID>>::new();
-    for (id, claimants) in regular_claimants {
-        if claimants.len() > 1 {
-            for cardinality in claimants {
-                conflicts.entry(cardinality).or_default().insert(id);
-            }
-        }
-    }
-    conflicts
-}
-
-fn sos1_big_m_promotion_conflict_error(
-    cardinality: ConstraintID,
-    regular_constraint_ids: BTreeSet<ConstraintID>,
-) -> crate::Error {
-    crate::error!(
-        {
-            ?cardinality,
-            ?regular_constraint_ids
-        },
-        "SOS1 Big-M formulation with cardinality constraint {cardinality} conflicts with another individually valid request: consumed regular rows {regular_constraint_ids:?}"
-    )
-}
-
-#[derive(Debug, Clone, Copy)]
-enum Sos1LinkSide {
-    Upper,
-    Lower,
-}
-
-impl Sos1LinkSide {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Upper => "upper",
-            Self::Lower => "lower",
-        }
-    }
-
-    fn is_required(self, bound: Bound) -> bool {
-        match self {
-            Self::Upper => bound.upper() > 0.0,
-            Self::Lower => bound.lower() < 0.0,
-        }
-    }
-
-    fn member_coefficient_has_expected_sign(self, coefficient: f64) -> bool {
-        match self {
-            Self::Upper => coefficient > 0.0,
-            Self::Lower => coefficient < 0.0,
-        }
-    }
-}
-
-fn canonical_sos1_big_m_cardinality(
-    selectors: impl IntoIterator<Item = VariableID>,
-) -> crate::Result<Constraint> {
-    let function =
-        selectors
-            .into_iter()
-            .try_fold(Linear::from(crate::coeff!(-1.0)), |sum, selector| {
-                sum + Linear::single_term(LinearMonomial::Variable(selector), crate::coeff!(1.0))
-            })?;
-    Ok(Constraint::less_than_or_equal_to_zero(Function::from(
-        function,
-    )))
 }
 
 impl<'a> Sos1BigMPromotionPlan<'a> {
     fn new(instance: &'a mut Instance, request: &Sos1BigMPromotionRequest) -> Self {
-        let usage = instance.decision_variable_usage();
-        let mut candidates = request
-            .iter()
-            .map(|(&cardinality, claims)| {
-                (
-                    cardinality,
-                    instance.build_sos1_big_m_promotion_candidate(cardinality, claims, &usage),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
-
-        // Only individually valid formulations participate in compatibility
-        // checks. Invalid requests must not make a valid request look
-        // conflicting.
-        for (cardinality, regular_constraint_ids) in
-            find_sos1_big_m_promotion_conflicts(&candidates)
-        {
-            candidates.insert(
-                cardinality,
-                Err(sos1_big_m_promotion_conflict_error(
-                    cardinality,
-                    regular_constraint_ids,
-                )),
-            );
-        }
-
-        let survivor_count = candidates.values().filter(|entry| entry.is_ok()).count();
-        if let Err(error) = instance.ensure_constraint_id_capacity(survivor_count) {
-            let message = error.to_string();
-            let entries = candidates
-                .into_iter()
-                .map(|(cardinality, candidate)| (cardinality, match candidate {
-                    Ok(_) => Err(crate::error!(
-                        { ?cardinality, survivor_count },
-                        "Cannot allocate SOS1 constraint IDs for the compatible promotion batch: {message}"
-                    )),
-                    Err(error) => Err(error),
-                }))
-                .collect();
-            return Self {
-                instance,
-                entries,
-                tightened_bounds: Bounds::new(),
-            };
-        }
-
-        // Valid positive-M links only cut member domains towards zero. Each
-        // candidate retains the original domain point nearest zero, so shared
-        // members have a nonempty intersection. Fresh selectors are disjoint
-        // after row-conflict reconciliation and cannot be another member.
-        // Candidate bounds have already been clipped to their variable kinds;
-        // a nonempty intersection preserves that consistency as well.
-        let mut tightened_bounds = Bounds::new();
-        for candidate in candidates.values().filter_map(|entry| entry.as_ref().ok()) {
-            tightened_bounds
-                .intersect_with(&candidate.tightened_bounds)
-                .expect("validated SOS1 bound intersections are nonempty");
-        }
-
-        let first_id = (survivor_count > 0).then(|| {
-            instance
-                .next_constraint_number()
-                .expect("batch ID capacity was validated")
-        });
-        let mut offset = 0_u64;
-        let entries = candidates
+        let core_request = to_core_sos1_request(request);
+        let core_plan =
+            ommx_core::plan_promote_sos1_big_m(&OmmxPromotionView::new(&*instance), &core_request);
+        let entries = core_plan
+            .entries
+            .into_raw_btreemap()
             .into_iter()
-            .map(|(cardinality, candidate)| {
+            .map(|(raw_id, res)| {
                 (
-                    cardinality,
-                    candidate.map(|candidate| {
-                        let sos1_constraint_id = Sos1ConstraintID::from(
-                            first_id
-                                .expect("a non-empty compatible batch has a first SOS1 ID")
-                                .checked_add(offset)
-                                .expect("batch ID capacity was validated before allocation"),
-                        );
-                        offset += 1;
-                        PlannedSos1BigMPromotion {
-                            sos1_constraint_id,
-                            candidate,
-                        }
-                    }),
+                    ConstraintID::from(raw_id),
+                    res.map_err(format_sos1_promotion_error),
                 )
             })
             .collect();
-
         Self {
             instance,
             entries,
-            tightened_bounds,
+            tightened_bounds: from_core_bounds(&core_plan.tightened_bounds),
         }
     }
 
@@ -613,27 +360,28 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
             .into_iter()
             .map(|(cardinality, planned)| {
                 let outcome = planned.and_then(|planned| {
-                    let candidate = planned.candidate;
                     let hint = crate::v1::Sos1 {
                         binary_constraint_id: cardinality.into_inner(),
-                        big_m_constraint_ids: candidate
+                        big_m_constraint_ids: planned
                             .relaxed_constraint_ids
-                            .into_iter()
-                            .filter(|id| *id != cardinality)
-                            .map(|id| id.into_inner())
+                            .as_raw_btreeset()
+                            .iter()
+                            .copied()
+                            .filter(|&id| id != cardinality.into_inner())
                             .collect(),
-                        decision_variables: candidate
+                        decision_variables: planned
                             .sos1_constraint
-                            .variables
-                            .into_iter()
-                            .map(|id| id.into_inner())
+                            .variables()
+                            .as_raw_btreeset()
+                            .iter()
+                            .copied()
                             .collect(),
                     };
                     // V1 omits selector-role mappings. Ensure the wire form retains
                     // enough information to reconstruct the checked formulation.
                     instance.sos1_big_m_promotion_request_from_v1_hint(&hint)?;
                     tightened_bounds
-                        .intersect_with(&candidate.tightened_bounds)
+                        .intersect_with(&from_core_bounds(&planned.tightened_bounds))
                         .expect("a subset of validated SOS1 bound intersections is nonempty");
                     Ok(hint)
                 });
@@ -664,85 +412,18 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
             entries,
             tightened_bounds,
         } = self;
-        instance
-            .clip_bounds_exact(&tightened_bounds)
-            .expect("bound updates were validated against the exclusively borrowed instance");
-        if entries.values().any(Result::is_ok) {
-            let inactive_metadata = entries
-                .values()
-                .filter_map(|entry| entry.as_ref().ok())
-                .flat_map(|planned| {
-                    planned.candidate.relaxed_constraint_ids.iter().map(|&id| {
-                        (
-                            id,
-                            InactiveConstraintMetadata {
-                                skip_feasibility_check: false,
-                                reason: PROMOTION_REASON.to_string(),
-                                parameters: [(
-                                    "sos1_constraint_id".to_string(),
-                                    planned.sos1_constraint_id.to_string(),
-                                )]
-                                .into_iter()
-                                .collect(),
-                            },
-                        )
-                    })
-                })
-                .collect();
-
-            // The prepared effects prove that every row is active and claimed
-            // once, so this storage-level validation cannot reject a valid plan.
-            instance
-                .constraint_collection
-                .move_active_rows_to_inactive_with_reasons(inactive_metadata)
-                .expect("regular row availability is a Sos1BigMPromotionPlan invariant");
-
-            let dependencies =
-                std::mem::take(&mut instance.decision_variable_dependency)
-                    .into_iter()
-                    .chain(
-                        entries
-                            .values()
-                            .filter_map(|entry| entry.as_ref().ok())
-                            .flat_map(|planned| {
-                                planned.candidate.fresh_selectors.iter().map(
-                                    |(&member, &selector)| {
-                                        (
-                                            selector,
-                                            Function::from(crate::linear!(member.into_inner()))
-                                                .signum()
-                                                .abs(),
-                                        )
-                                    },
-                                )
-                            }),
-                    );
-            instance.decision_variable_dependency = crate::AcyclicAssignments::new(dependencies)
-                .expect("acyclic dependencies are a Sos1BigMPromotionPlan invariant");
-        }
-
+        let promotions: Vec<ommx_core::PlannedSos1BigM<f64>> = entries
+            .values()
+            .filter_map(|entry| entry.as_ref().ok().cloned())
+            .collect();
+        instance.commit_core_sos1_promotions(&promotions, &tightened_bounds);
         entries
             .into_iter()
             .map(|(cardinality, entry)| {
                 (
                     cardinality,
                     entry.map(|planned| {
-                        let PlannedSos1BigMPromotion {
-                            sos1_constraint_id,
-                            candidate,
-                        } = planned;
-                        let Sos1BigMPromotionCandidate {
-                            sos1_constraint, ..
-                        } = candidate;
-                        instance
-                            .sos1_constraint_collection
-                            .insert_active_with_context(
-                                sos1_constraint_id,
-                                sos1_constraint,
-                                ConstraintContext::default(),
-                            )
-                            .expect("fresh SOS1 IDs are a Sos1BigMPromotionPlan invariant");
-                        sos1_constraint_id
+                        Sos1ConstraintID::from(planned.sos1_constraint_id.into_inner())
                     }),
                 )
             })
@@ -1099,479 +780,101 @@ impl Instance {
         self.plan_promote_sos1_big_m(request).apply_if_fully_valid()
     }
 
-    /// Derive the mathematical domain projection of the claimed links without
-    /// changing the source instance. This SOS1-specific inference shares the
-    /// validated link shape and exact coefficient semantics with promotion.
-    fn prepare_sos1_link_bounds(
-        &self,
-        claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
-    ) -> crate::Result<Bounds> {
-        let mut link_bounds = Bounds::new();
-        let mut selectors = VariableIDSet::new();
-        for (&member, &claim) in claims {
-            let Some((selector, [upper_link, lower_link])) = linked_selector(claim) else {
-                continue;
-            };
-            if claims.contains_key(&selector) {
-                crate::bail!({ ?member, ?selector }, "Fresh SOS1 selector {selector:?} collides with a promoted member");
-            }
-            if !selectors.insert(selector) {
-                crate::bail!({ ?member, ?selector }, "Fresh SOS1 selector {selector:?} is assigned to more than one member");
-            }
-            let variable = self.decision_variables().get(&member).ok_or_else(||
-                crate::error!({ ?member }, "SOS1 Big-M promotion member {member:?} is not registered"))?;
-            let selector_variable = self.decision_variables().get(&selector).ok_or_else(||
-                crate::error!({ ?selector }, "Fresh SOS1 selector {selector:?} is not registered"))?;
-            if selector_variable.kind() != Kind::Binary {
-                crate::bail!({ ?selector }, "Fresh SOS1 selector {selector:?} is not binary");
-            }
-            let mut lower = variable.bound().lower();
-            let mut upper = variable.bound().upper();
-            for (id, side) in [
-                (upper_link, Sos1LinkSide::Upper),
-                (lower_link, Sos1LinkSide::Lower),
-            ] {
-                let Some(id) = id else { continue };
-                let (a, b) = self.sos1_link_coefficients(id, member, selector, side)?;
-                let rational =
-                    |value| num::BigRational::from_float(value).expect("finite link data");
-                let mut endpoint =
-                    rational(-b) * rational(selector_variable.bound().upper()) / rational(a.abs());
-                if variable.kind() == Kind::Integer {
-                    endpoint = endpoint.floor();
-                }
-                let mut outward = endpoint
-                    .to_f64()
-                    .filter(|value| value.is_finite())
-                    .ok_or_else(
-                        || crate::error!({ ?id }, "SOS1 link has no finite representable bound"),
-                    )?;
-                if rational(outward) < endpoint {
-                    outward = outward.next_up();
-                }
-                match side {
-                    Sos1LinkSide::Upper => upper = upper.min(outward),
-                    Sos1LinkSide::Lower => lower = lower.max(-outward),
-                }
-            }
-            let bound = Bound::new(lower, upper).map_err(|error|
-                crate::error!({ ?member, %error }, "SOS1 links are infeasible over member {member:?}'s domain: {error}"))?;
-            link_bounds.insert(member, bound);
-            // A member that cannot be zero requires selector=1. Otherwise
-            // either selector value is possible, subject to its original domain.
-            let selector_lower = if lower <= 0.0 && upper >= 0.0 {
-                selector_variable.bound().lower()
-            } else {
-                1.0
-            };
-            link_bounds.insert(
-                selector,
-                Bound::new(selector_lower, selector_variable.bound().upper())?,
-            );
-        }
-        let mut prepared = Bounds::new();
-        for (id, bound) in link_bounds {
-            let original = &self.decision_variables()[&id];
-            let mut updated = original.clone();
-            updated.clip_bound_exact(id, bound)?;
-            if updated.bound() != original.bound() {
-                prepared.insert(id, updated.bound());
-            }
-        }
-        Ok(prepared)
-    }
-
-    fn build_sos1_big_m_promotion_candidate(
-        &self,
-        cardinality_constraint: ConstraintID,
-        claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
-        usage: &DecisionVariableUsage<'_>,
-    ) -> crate::Result<Sos1BigMPromotionCandidate> {
-        let obstacle = |claim| {
-            let (selector, links) = linked_selector(claim)?;
-            self.selector_obstacle(usage, selector, cardinality_constraint, links)
-        };
-        let mut resolved = BTreeMap::new();
-        for (&member, &claim) in claims {
-            let (key, role) = match claim {
-                Sos1BigMSelectorClaim::FreshIfIsolated { selector, .. }
-                    if obstacle(claim).is_some() =>
-                {
-                    (selector, Sos1BigMSelectorClaim::Reused)
-                }
-                _ => (member, claim),
-            };
-            crate::ensure!(
-                resolved.insert(key, role).is_none(),
-                "Duplicate resolved SOS1 member {key:?}"
-            );
-        }
-        let selector_claims = &resolved;
-        if selector_claims.is_empty() {
-            crate::bail!("SOS1 Big-M promotion request must contain at least one member");
+    /// Commit a batch of [`ommx_core::PlannedSos1BigM`] promotions validated
+    /// against this instance.
+    pub(super) fn commit_core_sos1_promotions(
+        &mut self,
+        promotions: &[ommx_core::PlannedSos1BigM<f64>],
+        tightened_bounds: &Bounds,
+    ) {
+        self.clip_bounds_exact(tightened_bounds)
+            .expect("bound updates were validated against the exclusively borrowed instance");
+        if promotions.is_empty() {
+            return;
         }
 
-        let tightened_bounds = self.prepare_sos1_link_bounds(selector_claims)?;
-        let members = selector_claims.keys().copied().collect::<VariableIDSet>();
-        let mut fresh_selectors = BTreeMap::new();
-        let mut relaxed_constraint_ids = BTreeSet::new();
-
-        for (&member, &claim) in selector_claims {
-            let variable = self.decision_variables().get(&member).ok_or_else(|| {
-                crate::error!(
-                    { ?member },
-                    "SOS1 Big-M promotion member {member:?} is not registered"
-                )
-            })?;
-            let bound = tightened_bounds
-                .get(&member)
-                .copied()
-                .unwrap_or(variable.bound());
-            if !bound.is_finite() {
-                crate::bail!(
-                    { ?member, ?bound },
-                    "SOS1 Big-M promotion member {member:?} does not have finite bounds"
-                );
-            }
-            if matches!(variable.kind(), Kind::SemiContinuous | Kind::SemiInteger) {
-                crate::bail!(
-                    { ?member, kind = ?variable.kind() },
-                    "SOS1 Big-M promotion member {member:?} has an unsupported semi-variable kind"
-                );
-            }
-            if self.fixed_decision_variable_values().contains_key(&member) {
-                crate::bail!(
-                    { ?member },
-                    "SOS1 Big-M promotion member {member:?} is fixed"
-                );
-            }
-            if self.decision_variable_dependency.get(&member).is_some() {
-                crate::bail!(
-                    { ?member },
-                    "SOS1 Big-M promotion member {member:?} is a dependency target"
-                );
-            }
-
-            let is_binary = variable.kind() == Kind::Binary;
-            match linked_selector(claim) {
-                None => {
-                    if !is_binary {
-                        crate::bail!(
-                            { ?member, kind = ?variable.kind(), ?bound },
-                            "Reused SOS1 selector {member:?} is not binary"
-                        );
-                    }
-                }
-                Some((selector, [upper_link, lower_link])) => {
-                    if variable.kind() == Kind::Binary {
-                        crate::bail!(
-                            { ?member, ?bound },
-                            "Binary SOS1 member {member:?} must be reused"
-                        );
-                    }
-                    let selector_variable =
-                        self.decision_variables().get(&selector).ok_or_else(|| {
-                            crate::error!(
-                                { ?member, ?selector },
-                                "Fresh SOS1 selector {selector:?} is not registered"
-                            )
-                        })?;
-                    if selector_variable.kind() != Kind::Binary {
-                        crate::bail!(
-                            {
-                                ?member,
-                                ?selector,
-                                kind = ?selector_variable.kind(),
-                                bound = ?selector_variable.bound()
-                            },
-                            "Fresh SOS1 selector {selector:?} is not binary"
-                        );
-                    }
-                    let selector_bound = tightened_bounds
-                        .get(&selector)
-                        .copied()
-                        .unwrap_or(selector_variable.bound());
-                    let can_be_zero = bound.lower() <= 0.0 && bound.upper() >= 0.0;
-                    let can_be_nonzero = bound.lower() < 0.0 || bound.upper() > 0.0;
-                    if (can_be_zero && selector_bound.lower() > 0.0)
-                        || (can_be_nonzero && selector_bound.upper() < 1.0)
-                    {
-                        crate::bail!({ ?member, ?selector, ?bound, ?selector_bound },
-                            "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator");
-                    }
-                    self.validate_optional_sos1_link(
-                        member,
-                        selector,
-                        upper_link,
-                        bound,
-                        Sos1LinkSide::Upper,
-                        &mut relaxed_constraint_ids,
-                    )?;
-                    self.validate_optional_sos1_link(
-                        member,
-                        selector,
-                        lower_link,
-                        bound,
-                        Sos1LinkSide::Lower,
-                        &mut relaxed_constraint_ids,
-                    )?;
-                    fresh_selectors.insert(member, selector);
-                }
-            }
-        }
-
-        if !relaxed_constraint_ids.insert(cardinality_constraint) {
-            crate::bail!(
-                { ?cardinality_constraint },
-                "SOS1 cardinality constraint is also claimed as a member link"
-            );
-        }
-        let selector_ids = selector_claims
+        let inactive_metadata = promotions
             .iter()
-            .map(|(&member, &claim)| selector_id(member, claim));
-        let expected_cardinality = canonical_sos1_big_m_cardinality(selector_ids)?;
-        self.ensure_exact_sos1_formulation_row(
-            cardinality_constraint,
-            &expected_cardinality,
-            "cardinality",
-        )?;
+            .flat_map(|planned| {
+                let target = Sos1ConstraintID::from(planned.sos1_constraint_id.into_inner());
+                planned
+                    .relaxed_constraint_ids
+                    .as_raw_btreeset()
+                    .iter()
+                    .map(move |&raw_id| {
+                        (
+                            ConstraintID::from(raw_id),
+                            InactiveConstraintMetadata {
+                                skip_feasibility_check: false,
+                                reason: PROMOTION_REASON.to_string(),
+                                parameters: [(
+                                    "sos1_constraint_id".to_string(),
+                                    target.to_string(),
+                                )]
+                                .into_iter()
+                                .collect(),
+                            },
+                        )
+                    })
+            })
+            .collect();
 
-        for &claim in selector_claims.values() {
-            if let Sos1BigMSelectorClaim::Fresh { selector, .. } = claim {
-                if let Some(cause) = obstacle(claim) {
-                    crate::bail!({ ?selector }, "Fresh SOS1 selector {selector:?} is {cause}");
-                }
-            }
+        // The prepared effects prove that every row is active and claimed
+        // once, so this storage-level validation cannot reject a valid plan.
+        self.constraint_collection
+            .move_active_rows_to_inactive_with_reasons(inactive_metadata)
+            .expect("regular row availability is a Sos1BigMPromotionPlan invariant");
+
+        let dependencies =
+            std::mem::take(&mut self.decision_variable_dependency)
+                .into_iter()
+                .chain(promotions.iter().flat_map(|planned| {
+                    planned.fresh_selectors.as_raw_btreemap().iter().map(
+                        |(&raw_member, &selector)| {
+                            (
+                                VariableID::from(selector.into_inner()),
+                                Function::from(crate::linear!(raw_member)).signum().abs(),
+                            )
+                        },
+                    )
+                }));
+        self.decision_variable_dependency = crate::AcyclicAssignments::new(dependencies)
+            .expect("acyclic dependencies are a Sos1BigMPromotionPlan invariant");
+
+        for planned in promotions {
+            let target = Sos1ConstraintID::from(planned.sos1_constraint_id.into_inner());
+            let sos1 = Sos1Constraint::new(from_core_var_set(planned.sos1_constraint.variables()))
+                .expect("validated SOS1 members are non-empty");
+            self.sos1_constraint_collection
+                .insert_active_with_context(target, sos1, ConstraintContext::default())
+                .expect("fresh SOS1 IDs are a Sos1BigMPromotionPlan invariant");
         }
-        let sos1_constraint = Sos1Constraint::new(members)?;
-
-        Ok(Sos1BigMPromotionCandidate {
-            tightened_bounds,
-            fresh_selectors,
-            relaxed_constraint_ids,
-            sos1_constraint,
-        })
     }
-
-    #[allow(clippy::too_many_arguments)]
-    fn validate_optional_sos1_link(
-        &self,
-        member: VariableID,
-        selector: VariableID,
-        actual_id: Option<ConstraintID>,
-        bound: Bound,
-        side: Sos1LinkSide,
-        relaxed: &mut BTreeSet<ConstraintID>,
-    ) -> crate::Result<()> {
-        let side_name = side.name();
-        match actual_id {
-            None if !side.is_required(bound) => Ok(()),
-            None => crate::bail!(
-                { ?member, ?selector, side = side_name },
-                "SOS1 member {member:?} is missing its required {side_name} link"
-            ),
-            Some(id) => {
-                if !relaxed.insert(id) {
-                    crate::bail!(
-                        { ?member, ?selector, ?id, side = side_name },
-                        "Regular constraint {id:?} is claimed for more than one SOS1 formulation role"
-                    );
-                }
-                self.ensure_sufficient_sos1_link(id, member, selector, bound, side)
-            }
-        }
-    }
-
-    fn sos1_link_coefficients(
-        &self,
-        id: ConstraintID,
-        member: VariableID,
-        selector: VariableID,
-        side: Sos1LinkSide,
-    ) -> crate::Result<(f64, f64)> {
-        let side_name = side.name();
-        let actual = self.active_constraints().get(&id).ok_or_else(|| {
-            crate::error!(
-                { ?id, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} is not active"
-            )
-        })?;
-        if actual.equality != Equality::LessThanOrEqualToZero {
-            crate::bail!(
-                { ?id, side = side_name, equality = ?actual.equality },
-                "Claimed SOS1 {side_name} link constraint {id:?} is not a less-than-or-equal-to-zero row"
-            );
-        }
-        let linear = actual.function().as_linear().ok_or_else(|| {
-            crate::error!(
-                { ?id, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} is not linear"
-            )
-        })?;
-        let member_monomial = LinearMonomial::Variable(member);
-        let selector_monomial = LinearMonomial::Variable(selector);
-        let (Some(member_coefficient), Some(selector_coefficient)) =
-            (linear.get(&member_monomial), linear.get(&selector_monomial))
-        else {
-            crate::bail!(
-                { ?id, ?member, ?selector, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} must contain exactly the member and selector terms with no constant"
-            );
-        };
-        if linear.num_terms() != 2 {
-            crate::bail!(
-                { ?id, ?member, ?selector, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} must contain exactly the member and selector terms with no constant"
-            );
-        }
-
-        let member_coefficient = member_coefficient.into_inner();
-        if !side.member_coefficient_has_expected_sign(member_coefficient) {
-            crate::bail!(
-                { ?id, ?member, member_coefficient, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} has the wrong member-coefficient sign"
-            );
-        }
-        let selector_coefficient = selector_coefficient.into_inner();
-        if selector_coefficient >= 0.0 {
-            crate::bail!(
-                { ?id, ?selector, selector_coefficient, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} must have a negative selector coefficient"
-            );
-        }
-
-        let scale = member_coefficient.abs();
-        let big_m = -selector_coefficient / scale;
-        if !big_m.is_finite() || big_m <= 0.0 {
-            crate::bail!(
-                { ?id, member_coefficient, selector_coefficient, big_m, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} does not have a finite positive Big-M after normalization"
-            );
-        }
-
-        Ok((member_coefficient, selector_coefficient))
-    }
-
-    fn ensure_sufficient_sos1_link(
-        &self,
-        id: ConstraintID,
-        member: VariableID,
-        selector: VariableID,
-        bound: Bound,
-        side: Sos1LinkSide,
-    ) -> crate::Result<()> {
-        let (member_coefficient, selector_coefficient) =
-            self.sos1_link_coefficients(id, member, selector, side)?;
-        let side_name = side.name();
-        let scale = member_coefficient.abs();
-        let big_m = -selector_coefficient / scale;
-
-        // Compare the original binary floating-point coefficients as exact
-        // rationals. Dividing by the scale first can round an undersized M up
-        // to the domain endpoint and incorrectly accept a stronger row.
-        let rational = |value| {
-            num::BigRational::from_float(value)
-                .expect("member bounds and row coefficients are finite")
-        };
-        let endpoint = match side {
-            Sos1LinkSide::Upper => bound.upper(),
-            Sos1LinkSide::Lower => -bound.lower(),
-        };
-        if rational(scale) * rational(endpoint) > rational(-selector_coefficient) {
-            crate::bail!(
-                { ?id, ?member, scale, big_m, endpoint, side = side_name },
-                "Claimed SOS1 {side_name} link constraint {id:?} does not cover the member domain"
-            );
-        }
-
-        // Keep evaluation defined at both endpoints as well. Mathematical
-        // equivalence does not promise equal residuals or finite-ATol results.
-        for value in [bound.lower(), bound.upper()] {
-            for selector_value in [0.0, 1.0] {
-                let residual = member_coefficient * value + selector_coefficient * selector_value;
-                if !residual.is_finite() {
-                    crate::bail!(
-                        { ?id, ?member, value, selector_value, residual, side = side_name },
-                        "Claimed SOS1 {side_name} link constraint {id:?} has a non-finite residual on the member domain"
-                    );
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn ensure_exact_sos1_formulation_row(
-        &self,
-        id: ConstraintID,
-        expected: &Constraint,
-        role: &'static str,
-    ) -> crate::Result<()> {
-        let actual = self.active_constraints().get(&id).ok_or_else(|| {
-            crate::error!(
-                { ?id, role },
-                "Claimed SOS1 {role} constraint {id:?} is not active"
-            )
-        })?;
-        if !same_linear_constraint(actual, expected) {
-            crate::bail!(
-                { ?id, role },
-                "Claimed SOS1 {role} constraint {id:?} does not match the canonical row exactly"
-            );
-        }
-        Ok(())
-    }
-
-    fn selector_obstacle(
-        &self,
-        usage: &DecisionVariableUsage<'_>,
-        selector: VariableID,
-        cardinality: ConstraintID,
-        [upper, lower]: [Option<ConstraintID>; 2],
-    ) -> Option<&'static str> {
-        if self.fixed_decision_variable_value(selector).is_some() {
-            return Some("fixed");
-        }
-        if self.decision_variable_dependency.get(&selector).is_some() {
-            return Some("a dependency target");
-        }
-        used_outside(
-            usage.get(selector)?,
-            &SolverUseExcept {
-                regular_constraints: [Some(cardinality), upper, lower]
-                    .into_iter()
-                    .flatten()
-                    .collect(),
-                ..Default::default()
-            },
-        )
-        .then_some("used by active solver input outside the claimed formulation rows")
-    }
-}
-
-fn same_linear_constraint(actual: &Constraint, expected: &Constraint) -> bool {
-    if actual.equality != Equality::LessThanOrEqualToZero
-        || expected.equality != Equality::LessThanOrEqualToZero
-    {
-        return false;
-    }
-    let Some(actual) = actual.function().as_linear() else {
-        return false;
-    };
-    let Some(expected) = expected.function().as_linear() else {
-        return false;
-    };
-    actual.as_ref() == expected.as_ref()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        coeff, linear, quadratic, ATol, AcyclicAssignments, DecisionVariable, DecisionVariableRole,
-        Evaluate, Function, InactiveConstraintMetadata, IndicatorConstraint, ModelingLabel,
-        NamedFunction, OneHotConstraint, Sense,
+        coeff, linear, quadratic, ATol, AcyclicAssignments, Bound, Constraint, DecisionVariable,
+        DecisionVariableRole, Equality, Evaluate, Function, InactiveConstraintMetadata,
+        IndicatorConstraint, Linear, ModelingLabel, NamedFunction, OneHotConstraint, Sense,
     };
     use crate::{EvaluatedConstraintBehavior, SampledConstraintBehavior};
+
+    fn canonical_sos1_big_m_cardinality(
+        selectors: impl IntoIterator<Item = VariableID>,
+    ) -> crate::Result<Constraint> {
+        let function = selectors.into_iter().try_fold(
+            Linear::from(crate::coeff!(-1.0)),
+            |sum, selector| {
+                sum + Linear::single_term(LinearMonomial::Variable(selector), crate::coeff!(1.0))
+            },
+        )?;
+        Ok(Constraint::less_than_or_equal_to_zero(Function::from(
+            function,
+        )))
+    }
 
     fn member_binary_id() -> VariableID {
         VariableID::from(0)
@@ -2291,52 +1594,116 @@ mod tests {
 
     #[test]
     fn reconciliation_rejects_every_row_claimant_but_ignores_invalid_entries() {
-        let (instance, request) = mixed_instance();
-        let build = || {
-            instance
-                .build_sos1_big_m_promotion_candidate(
-                    cardinality_row_id(),
-                    &request[&cardinality_row_id()],
-                    &instance.decision_variable_usage(),
-                )
-                .unwrap()
-        };
-        // Isolate reconciliation from candidate validation: current selector
-        // isolation already rejects duplicate formulations with distinct
-        // cardinality rows. This directly guards the aggregate row invariant
-        // even if candidate validation is extended in the future.
-        let mut first = build();
-        first.relaxed_constraint_ids = BTreeSet::from([ConstraintID::from(1)]);
-        let mut middle = build();
-        middle.relaxed_constraint_ids =
-            BTreeSet::from([ConstraintID::from(1), ConstraintID::from(2)]);
-        let mut last = build();
-        last.relaxed_constraint_ids = BTreeSet::from([ConstraintID::from(2)]);
-        let candidates = BTreeMap::from([
-            (ConstraintID::from(10), Ok(first)),
-            (ConstraintID::from(20), Ok(middle)),
-            (ConstraintID::from(30), Ok(last)),
-            (ConstraintID::from(40), Ok(build())),
-            (ConstraintID::from(50), Err(crate::error!("invalid claim"))),
-        ]);
+        // Isolate cross-candidate row conflict reconciliation in `ommx_core::plan_promote_sos1_big_m`
+        // via a mock view where selector isolation does not preempt overlap detection.
+        struct OverlapView(Instance);
+        impl ommx_core::PromotionView<f64> for OverlapView {
+            fn decision_variable(
+                &self,
+                var_id: ommx_core::VariableID,
+            ) -> Option<ommx_core::DecisionVariable<f64>> {
+                OmmxPromotionView::new(&self.0).decision_variable(var_id)
+            }
+            fn fixed_value(&self, var_id: ommx_core::VariableID) -> Option<f64> {
+                OmmxPromotionView::new(&self.0).fixed_value(var_id)
+            }
+            fn is_dependent(&self, var_id: ommx_core::VariableID) -> bool {
+                OmmxPromotionView::new(&self.0).is_dependent(var_id)
+            }
+            fn regular_row(
+                &self,
+                row_id: ommx_core::ConstraintID,
+            ) -> ommx_core::RegularRowLookup<f64> {
+                OmmxPromotionView::new(&self.0).regular_row(row_id)
+            }
+            fn selector_used_outside(
+                &self,
+                _: ommx_core::VariableID,
+                _: ommx_core::ConstraintID,
+                _: Option<ommx_core::ConstraintID>,
+                _: Option<ommx_core::ConstraintID>,
+            ) -> bool {
+                false
+            }
+            fn next_constraint_id(&self) -> Option<u64> {
+                OmmxPromotionView::new(&self.0).next_constraint_id()
+            }
+        }
 
-        assert_eq!(
-            find_sos1_big_m_promotion_conflicts(&candidates),
-            BTreeMap::from([
-                (
-                    ConstraintID::from(10),
-                    BTreeSet::from([ConstraintID::from(1)])
-                ),
-                (
-                    ConstraintID::from(20),
-                    BTreeSet::from([ConstraintID::from(1), ConstraintID::from(2)])
-                ),
-                (
-                    ConstraintID::from(30),
-                    BTreeSet::from([ConstraintID::from(2)])
-                ),
-            ])
-        );
+        let (mut instance, _) = mixed_instance();
+        // Add a second cardinality row (200) and third cardinality row (300) sharing upper_row_id()
+        // and lower_row_id() respectively, plus an independent valid request (400) and an invalid one (500).
+        let extra_bin = VariableID::from(30);
+        instance
+            .decision_variables
+            .insert(
+                extra_bin,
+                DecisionVariable::binary(),
+                ModelingLabel::default(),
+                None,
+                ATol::default(),
+            )
+            .unwrap();
+        instance
+            .insert_constraint(
+                ConstraintID::from(200),
+                canonical_sos1_big_m_cardinality([selector_id()]).unwrap(),
+            )
+            .unwrap();
+        instance
+            .insert_constraint(
+                ConstraintID::from(400),
+                canonical_sos1_big_m_cardinality([extra_bin]).unwrap(),
+            )
+            .unwrap();
+
+        let shared_claim = Sos1BigMSelectorClaim::Fresh {
+            selector: selector_id(),
+            upper_link: Some(upper_row_id()),
+            lower_link: Some(lower_row_id()),
+        };
+        let req = BTreeMap::from([
+            (
+                cardinality_row_id(),
+                BTreeMap::from([
+                    (member_integer_id(), shared_claim),
+                    (member_binary_id(), Sos1BigMSelectorClaim::Reused),
+                ]),
+            ),
+            (
+                ConstraintID::from(200),
+                BTreeMap::from([(member_integer_id(), shared_claim)]),
+            ),
+            (
+                ConstraintID::from(400),
+                BTreeMap::from([(extra_bin, Sos1BigMSelectorClaim::Reused)]),
+            ),
+            (
+                ConstraintID::from(500),
+                BTreeMap::from([(extra_bin, Sos1BigMSelectorClaim::Reused)]),
+            ),
+        ]);
+        let core_req = to_core_sos1_request(&req);
+        let plan = ommx_core::plan_promote_sos1_big_m(&OverlapView(instance), &core_req);
+
+        assert!(matches!(
+            plan.entries.get(ommx_core::ConstraintID::new(
+                cardinality_row_id().into_inner()
+            )),
+            Some(Err(ommx_core::Sos1PromotionError::RowConflict { .. }))
+        ));
+        assert!(matches!(
+            plan.entries.get(ommx_core::ConstraintID::new(200)),
+            Some(Err(ommx_core::Sos1PromotionError::RowConflict { .. }))
+        ));
+        assert!(matches!(
+            plan.entries.get(ommx_core::ConstraintID::new(400)),
+            Some(Ok(_))
+        ));
+        assert!(matches!(
+            plan.entries.get(ommx_core::ConstraintID::new(500)),
+            Some(Err(ommx_core::Sos1PromotionError::CardinalityNotActive(_)))
+        ));
     }
 
     #[test]

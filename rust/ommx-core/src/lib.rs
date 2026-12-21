@@ -20,6 +20,8 @@ pub mod linear;
 pub mod one_hot;
 pub mod promotion;
 pub mod scalar;
+pub mod sos1;
+pub mod sos1_promotion;
 pub mod tolerance;
 
 #[cfg(any(feature = "f64", feature = "f32"))]
@@ -32,12 +34,15 @@ pub use coefficient::{Coefficient, CoefficientError};
 pub use collections::{MapIter, OrderedMap, OrderedSet, SetIter};
 pub use constraint::{Constraint, Equality, Sense};
 pub use decision_variable::{DecisionVariable, DecisionVariableError, Kind};
-pub use id::{ConstraintID, IdKey, IndicatorConstraintID, OneHotConstraintID, VariableID};
+pub use id::{
+    ConstraintID, IdKey, IndicatorConstraintID, OneHotConstraintID, Sos1ConstraintID, VariableID,
+};
 pub use indicator::{
     IndicatorConstraint, IndicatorPropagateError, IndicatorPropagateOutcome, IndicatorTriggerValue,
 };
 pub use instance::{
     IndicatorConversionError, Instance, InstanceError, LoweredIndicator, OneHotReificationReport,
+    Sos1ReificationReport,
 };
 pub use linear::{Linear, LinearError};
 pub use one_hot::{
@@ -50,4 +55,12 @@ pub use promotion::{
     PlannedOneHot, PromotionView, RegularRowLookup, ReifiedPromotion, ReifyBatchError,
 };
 pub use scalar::Scalar;
+pub use sos1::{
+    DependencyExpr, Sos1Constraint, Sos1ConstraintError, Sos1PropagateError, Sos1PropagateOutcome,
+};
+pub use sos1_promotion::{
+    is_sos1_determined, plan_promote_sos1_big_m, plan_reify_and_promote_sos1_big_m,
+    PlannedSos1BigM, SelectorObstacle, Sos1BatchPlan, Sos1BigMSelectorClaim, Sos1LinkSide,
+    Sos1PromotionError, Sos1ReificationPlan, Sos1ReifyError,
+};
 pub use tolerance::{Tolerance, ToleranceError};

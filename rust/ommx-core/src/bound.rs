@@ -155,6 +155,55 @@ impl<N: Scalar> Bound<N> {
         self.lower.is_some() && self.upper.is_some()
     }
 
+    /// Structural equality using [`Scalar::eq_ref`].
+    pub fn eq_ref(&self, rhs: &Self) -> bool {
+        let lower_eq = match (&self.lower, &rhs.lower) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ref(b),
+            _ => false,
+        };
+        if !lower_eq {
+            return false;
+        }
+        match (&self.upper, &rhs.upper) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ref(b),
+            _ => false,
+        }
+    }
+
+    /// Exact interval intersection `self ∩ rhs`, returning `None` if empty.
+    pub fn intersection(&self, rhs: &Self) -> Option<Self> {
+        let lower = match (&self.lower, &rhs.lower) {
+            (Some(a), Some(b)) => {
+                if a.le_ref(b) {
+                    Some(b.clone())
+                } else {
+                    Some(a.clone())
+                }
+            }
+            (Some(a), None) => Some(a.clone()),
+            (None, Some(b)) => Some(b.clone()),
+            (None, None) => None,
+        };
+        let upper = match (&self.upper, &rhs.upper) {
+            (Some(a), Some(b)) => {
+                if a.le_ref(b) {
+                    Some(a.clone())
+                } else {
+                    Some(b.clone())
+                }
+            }
+            (Some(a), None) => Some(a.clone()),
+            (None, Some(b)) => Some(b.clone()),
+            (None, None) => None,
+        };
+        match (&lower, &upper) {
+            (Some(l), Some(u)) if !l.le_ref(u) => None,
+            _ => Some(Self { lower, upper }),
+        }
+    }
+
     /// Check whether `value` satisfies this interval bound under `tol`.
     ///
     /// `value` must be finite, and each finite endpoint must satisfy
