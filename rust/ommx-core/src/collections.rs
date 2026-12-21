@@ -82,6 +82,21 @@ impl<K: IdKey, V> SortedVecMap<K, V> {
             Some(self.entries[len - 1].0)
         }
     }
+
+    /// Append `(key, value)` if the map is empty or `key` is strictly greater
+    /// than the current greatest key.
+    ///
+    /// Returns `true` if appended, or `false` (leaving the map unchanged) if
+    /// `key` is not strictly greater than [`Self::last_key`]. Preserves the
+    /// strict ascending invariant in `O(1)` time for merge/transform loops.
+    pub fn try_push_ascending(&mut self, key: K, value: V) -> bool {
+        let len = self.entries.len();
+        if len > 0 && self.entries[len - 1].0.raw_id() >= key.raw_id() {
+            return false;
+        }
+        self.entries.push((key, value));
+        true
+    }
 }
 
 impl<K: IdKey, V: Clone> SortedVecMap<K, V> {

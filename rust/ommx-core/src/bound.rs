@@ -118,6 +118,14 @@ impl<N: Scalar> Bound<N> {
         }
     }
 
+    /// Singleton one interval `[1, 1]`.
+    pub fn one() -> Self {
+        Self {
+            lower: Some(N::one()),
+            upper: Some(N::one()),
+        }
+    }
+
     /// Binary variable interval `[0, 1]`.
     pub fn of_binary() -> Self {
         Self {
@@ -149,25 +157,22 @@ impl<N: Scalar> Bound<N> {
 
     /// Check whether `value` satisfies this interval bound under `tol`.
     ///
-    /// Matches `ommx::Bound::contains`: `value` must be finite, and each finite
-    /// endpoint imposes a residual check (`lower - value <= 0` and
-    /// `value - upper <= 0`) evaluated with `tol.approx_le`, rejecting non-finite
-    /// residuals. At `Tolerance::exact()` over `ℚ`, this reduces to
-    /// `lower <= value <= upper`.
+    /// `value` must be finite, and each finite endpoint must satisfy
+    /// `tol.approx_le(lower, value)` and `tol.approx_le(value, upper)`.
+    /// Comparing endpoints directly via `approx_le` avoids spurious overflow on
+    /// wide intervals such as `[-f64::MAX, f64::MAX]`.
+    /// At `Tolerance::exact()` over `ℚ`, this reduces to `lower <= value <= upper`.
     pub fn contains(&self, value: &N, tol: &Tolerance<N>) -> bool {
         if !value.is_finite() {
             return false;
         }
-        let zero = N::zero();
         if let Some(ref l) = self.lower {
-            let residual = l.sub_ref(value);
-            if !residual.is_finite() || !tol.approx_le(&residual, &zero) {
+            if !tol.approx_le(l, value) {
                 return false;
             }
         }
         if let Some(ref u) = self.upper {
-            let residual = value.sub_ref(u);
-            if !residual.is_finite() || !tol.approx_le(&residual, &zero) {
+            if !tol.approx_le(value, u) {
                 return false;
             }
         }

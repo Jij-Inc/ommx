@@ -6,10 +6,17 @@
 //! for `f64`, `f32`, and `num::BigRational`, plus standard `Debug`/`Display`
 //! formatting and `std::error::Error` implementations.
 
+#![warn(missing_docs)]
+
 pub mod bound;
 pub mod coefficient;
 pub mod collections;
+pub mod constraint;
+pub mod decision_variable;
 pub mod id;
+pub mod indicator;
+pub mod instance;
+pub mod linear;
 pub mod scalar;
 pub mod tolerance;
 
@@ -21,6 +28,11 @@ mod rational_impl;
 pub use bound::{Bound, BoundError};
 pub use coefficient::{Coefficient, CoefficientError};
 pub use collections::{SortedVecMap, SortedVecSet};
+pub use constraint::{Constraint, Equality, Sense};
+pub use decision_variable::{DecisionVariable, DecisionVariableError, Kind};
 pub use id::{ConstraintID, IdKey, IndicatorConstraintID, VariableID};
+pub use indicator::{IndicatorConstraint, IndicatorTriggerValue};
+pub use instance::{IndicatorConversionError, Instance, InstanceError, LoweredIndicator};
+pub use linear::{Linear, LinearError};
 pub use scalar::Scalar;
 pub use tolerance::{Tolerance, ToleranceError};

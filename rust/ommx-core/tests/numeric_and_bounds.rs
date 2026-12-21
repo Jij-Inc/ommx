@@ -231,7 +231,12 @@ fn bound_f64_validation_contains_and_overflow() {
     assert!(!b.contains(&f64::NAN, &tol));
     assert!(!b.contains(&f64::INFINITY, &tol));
 
-    // Residual overflow in contains rejects extreme values
+    // Wide interval [-f64::MAX, f64::MAX] must contain f64::MAX without subtraction overflow
+    let wide = Bound::new(Some(-f64::MAX), Some(f64::MAX)).unwrap();
+    assert!(wide.contains(&f64::MAX, &tol));
+    assert!(wide.contains(&-f64::MAX, &tol));
+
+    // Extreme out-of-bounds value is still rejected
     let hi = Bound::new(Some(f64::MAX), None).unwrap();
     assert!(!hi.contains(&-f64::MAX, &tol));
 
