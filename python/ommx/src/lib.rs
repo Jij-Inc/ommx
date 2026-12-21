@@ -26,6 +26,7 @@ mod linear;
 mod message_io;
 mod named_function;
 mod one_hot_constraint;
+mod one_hot_promotion;
 mod pandas;
 mod parameter;
 mod parameters;

@@ -1,0 +1,2 @@
+# OMMX has no repository Clippy configuration. This explicit empty config
+# prevents discovery of the unrelated enclosing JijModeling /workspace config.

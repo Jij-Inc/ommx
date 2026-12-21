@@ -5069,6 +5069,21 @@ class Instance:
         >>> isinstance(profile, str)
         True
         """
+    def promote_one_hot(self, constraint_id: builtins.int) -> builtins.int:
+        r"""
+        Validate and promote one active regular equality to OneHot in place.
+
+        The current row must be an exact nonzero scalar multiple of
+        ``sum(binary variables) - 1 = 0``. Membership is inferred from that row.
+        Returns the allocated OneHot constraint ID. On success, the source row
+        moves to removed constraints and its context is copied to the target.
+
+        Raises {class}`RuntimeError` for an absent or incompatible source,
+        leaving the instance unchanged. A repeated request for a successfully
+        promoted source is rejected because that source is no longer active.
+        Exact binary feasibility is preserved; approximate feasibility under a
+        nonzero tolerance can differ from the original scaled residual check.
+        """
     def prepare(self, input_class: InstanceClass, policy: PreparationPolicy) -> None:
         r"""
         Apply the caller's ``policy`` to this instance in place to reach
@@ -5119,6 +5134,8 @@ class Instance:
         request: Sos1BigMPromotionRequest,
         *,
         atol: typing.Optional[builtins.float] = None,
+        infer_zero_bounds: builtins.bool = False,
+        infer_exact_link_bounds: builtins.bool = False,
     ) -> Sos1BigMPromotion:
         r"""
         Validate and promote one claimed SOS1 Big-M formulation in place.
@@ -5136,6 +5153,27 @@ class Instance:
         unit-scale links may use tight Big-M values `U` for an upper link and
         `-L` for a lower link. If omitted, the current default returned by
         {func}`~ommx.get_default_atol` is used.
+
+        With ``infer_zero_bounds=True``, exact active unit unary rows
+        ``-member <= 0`` and ``member <= 0`` may tighten requested fresh
+        Continuous/Integer member endpoints to zero before validation. Source
+        rows remain active and changed endpoints are reported on the result.
+        Scaled, shifted, multivariate, equality and removed rows are not used.
+        The combined operation commits only after checked promotion succeeds;
+        failure leaves the instance unchanged. The default uses strict promotion.
+
+        ``infer_exact_link_bounds=True`` enables a separate exact-model
+        preprocessing step: an active requested unit row ``x - M*b <= 0``
+        with finite ``M>0`` and full-domain Binary ``b`` implies ``x<=M``
+        for mathematically binary states. Only fresh Continuous/Integer members
+        are clipped; the original row reaches the unchanged promotion checker.
+        The result reports the source rows. Both options compose atomically.
+        This step does not preserve every raw approximately binary feasible state:
+        at ``atol=.125``, ``M=2,b=1.125,x=2.375`` passes the original residual
+        tests but violates the tightened bound. Instance evaluation canonicalizes
+        near-binary values first; this example concerns the component predicates.
+        The checker guarantee applies
+        to the preprocessed model. Strict and zero-only defaults are unchanged.
 
         Raises {class}`RuntimeError` when the claimed formulation is invalid for
         the current instance, including a positive-infinite tolerance or a
@@ -8805,6 +8843,26 @@ class Sos1BigMPromotion:
     def relaxed_constraint_ids(self) -> builtins.set[builtins.int]:
         r"""
         Verified regular-constraint IDs moved from active to removed.
+        """
+    @property
+    def inferred_lower_bound_sources(self) -> builtins.dict[builtins.int, builtins.int]:
+        r"""
+        Members whose lower endpoint changed to zero, mapped to the active
+        exact unary source row. The rows remain active; strict results are empty.
+        """
+    @property
+    def inferred_upper_bound_sources(self) -> builtins.dict[builtins.int, builtins.int]:
+        r"""
+        Members whose upper endpoint changed to zero, mapped to the active
+        exact unary source row. The rows remain active; strict results are empty.
+        """
+    @property
+    def inferred_link_upper_bound_sources(
+        self,
+    ) -> builtins.dict[builtins.int, builtins.int]:
+        r"""
+        Members whose upper bounds were tightened by exact-model link
+        preprocessing, mapped to requested link rows archived by promotion.
         """
     def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
 

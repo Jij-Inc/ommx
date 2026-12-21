@@ -1,0 +1,23 @@
+{
+  "status": "read-only review PASS; no material finding",
+  "scope": "exact-model link-bound preprocessing followed by existing positive-ATol promotion",
+  "reviewer": "m4_worker",
+  "sourceHashes": {
+    "rust/ommx/src/instance/sos1_promotion.rs": "413a99beda88c67c88802458ae9f2d67b3219dcb12e26670e7b427db78c6fe62",
+    "python/ommx/src/sos1_promotion.rs": "1e1bc933b0b0e62d782bfc091352ebfda42830fe72e8fbd3aaa4b3745d295a3b",
+    "rust/ommx/src/decision_variable.rs": "314768fc3b98aa9fb042404c4a6f655653d414dd6e76c7df1064805ffe54f136",
+    "rust/ommx/src/bound.rs": "ae56f52fef054dc543e6f61fd029664bfe0b714dcecebb6142be5fbd42146a2c",
+    "rust/ommx/src/atol.rs": "1e2e40a5d71624a8ad6e51ac8cd273eb16d7080c16dc9e4394b2e5d3dca3123e"
+  },
+  "checked": [
+    "Requested Fresh Continuous/Integer member, exact active <=0 row with two linear terms and coefficients 1,-M, finite positive M, registered full-domain Binary selector.",
+    "For exact binary b, x-M*b<=0 implies x<=M. Source row remains during clipping and reaches unchanged promotion validation. Integer normalization does not exclude an exact feasible original integer.",
+    "All clips and optional zero-bound inference occur on a clone; self is assigned only after promotion success. No-change paths preserve strict or zero-only behavior.",
+    "Receipt reports only members whose upper endpoint actually changed and the exact requested active row.",
+    "Focused source test now checks raw EvaluatedDecisionVariable validity and direct constraint residuals for M2/b1.125/x2.375/ATol.125, tightened-bound rejection, and explicit full Instance rejection because it canonicalizes b to1. These are inspected test assertions; family reports their execution passed.",
+    "No whole-Instance approximate inequivalence has been observed here. Exact Binary-domain preprocessing is the claim; existing positive-ATol promotion guarantee applies to the preprocessed instance."
+  ],
+  "execution": "Read-only final source/test inspection. Family reports full Rust1357 and Python29 passing; reviewer did not rerun builds/tests/native.",
+  "correction": "Preserved predecessor review read the earlier unexecuted whole-Instance feasibility assertion too strongly. The actual focused test disproved it, and final source explicitly records canonicalization. No inference method change follows from this clarification.",
+  "predecessor": "research/review/exact-link-m4-review-before-canonicalization.json"
+}

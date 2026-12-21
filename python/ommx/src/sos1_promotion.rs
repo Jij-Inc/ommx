@@ -192,6 +192,39 @@ impl Sos1BigMPromotion {
             .map(|id| id.into_inner())
             .collect()
     }
+
+    /// Members whose lower endpoint changed to zero, mapped to the active
+    /// exact unary source row. The rows remain active; strict results are empty.
+    #[getter]
+    pub fn inferred_lower_bound_sources(&self) -> BTreeMap<u64, u64> {
+        self.inner
+            .inferred_lower_bound_sources()
+            .iter()
+            .map(|(member, source)| (member.into_inner(), source.into_inner()))
+            .collect()
+    }
+
+    /// Members whose upper endpoint changed to zero, mapped to the active
+    /// exact unary source row. The rows remain active; strict results are empty.
+    #[getter]
+    pub fn inferred_upper_bound_sources(&self) -> BTreeMap<u64, u64> {
+        self.inner
+            .inferred_upper_bound_sources()
+            .iter()
+            .map(|(member, source)| (member.into_inner(), source.into_inner()))
+            .collect()
+    }
+
+    /// Members whose upper bounds were tightened by exact-model link
+    /// preprocessing, mapped to requested link rows archived by promotion.
+    #[getter]
+    pub fn inferred_link_upper_bound_sources(&self) -> BTreeMap<u64, u64> {
+        self.inner
+            .inferred_link_upper_bound_sources()
+            .iter()
+            .map(|(member, source)| (member.into_inner(), source.into_inner()))
+            .collect()
+    }
 }
 
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
@@ -213,23 +246,59 @@ impl Instance {
     /// `-L` for a lower link. If omitted, the current default returned by
     /// {func}`~ommx.get_default_atol` is used.
     ///
+    /// With ``infer_zero_bounds=True``, exact active unit unary rows
+    /// ``-member <= 0`` and ``member <= 0`` may tighten requested fresh
+    /// Continuous/Integer member endpoints to zero before validation. Source
+    /// rows remain active and changed endpoints are reported on the result.
+    /// Scaled, shifted, multivariate, equality and removed rows are not used.
+    /// The combined operation commits only after checked promotion succeeds;
+    /// failure leaves the instance unchanged. The default uses strict promotion.
+    ///
+    /// ``infer_exact_link_bounds=True`` enables a separate exact-model
+    /// preprocessing step: an active requested unit row ``x - M*b <= 0``
+    /// with finite ``M>0`` and full-domain Binary ``b`` implies ``x<=M``
+    /// for mathematically binary states. Only fresh Continuous/Integer members
+    /// are clipped; the original row reaches the unchanged promotion checker.
+    /// The result reports the source rows. Both options compose atomically.
+    /// This step does not preserve every raw approximately binary feasible state:
+    /// at ``atol=.125``, ``M=2,b=1.125,x=2.375`` passes the original residual
+    /// tests but violates the tightened bound. Instance evaluation canonicalizes
+    /// near-binary values first; this example concerns the component predicates.
+    /// The checker guarantee applies
+    /// to the preprocessed model. Strict and zero-only defaults are unchanged.
+    ///
     /// Raises {class}`RuntimeError` when the claimed formulation is invalid for
     /// the current instance, including a positive-infinite tolerance or a
     /// finite ``atol >= 1``.
     /// Non-positive or NaN values rejected while constructing the tolerance
     /// raise {class}`ValueError`.
-    #[pyo3(signature = (request, *, atol=None))]
+    #[pyo3(signature = (request, *, atol=None, infer_zero_bounds=false, infer_exact_link_bounds=false))]
     pub fn promote_sos1_big_m(
         &mut self,
         py: Python<'_>,
         request: &Sos1BigMPromotionRequest,
         atol: Option<f64>,
+        infer_zero_bounds: bool,
+        infer_exact_link_bounds: bool,
     ) -> OmmxPyResult<Sos1BigMPromotion> {
         let _guard = crate::TRACING.attach_parent_context(py);
         let atol = match atol {
             Some(value) => ommx::ATol::new(value)?,
             None => ommx::ATol::default(),
         };
-        Ok(self.inner.promote_sos1_big_m(&request.inner, atol)?.into())
+        Ok(if infer_exact_link_bounds {
+            self.inner
+                .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                    &request.inner,
+                    atol,
+                    infer_zero_bounds,
+                )?
+        } else if infer_zero_bounds {
+            self.inner
+                .promote_sos1_big_m_with_zero_bound_inference(&request.inner, atol)?
+        } else {
+            self.inner.promote_sos1_big_m(&request.inner, atol)?
+        }
+        .into())
     }
 }

@@ -11538,8 +11538,34 @@
               "deprecated": null
             },
             {
+              "name": "promote_one_hot",
+              "doc": "Validate and promote one active regular equality to OneHot in place.\n\nThe current row must be an exact nonzero scalar multiple of\n``sum(binary variables) - 1 = 0``. Membership is inferred from that row.\nReturns the allocated OneHot constraint ID. On success, the source row\nmoves to removed constraints and its context is copied to the target.\n\nRaises {class}`RuntimeError` for an absent or incompatible source,\nleaving the instance unchanged. A repeated request for a successfully\npromoted source is rejected because that source is no longer active.\nExact binary feasibility is preserved; approximate feasibility under a\nnonzero tolerance can differ from the original scaled residual check.",
+              "signatures": [
+                {
+                  "parameters": [
+                    {
+                      "name": "constraint_id",
+                      "type_": {
+                        "display": "int",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": null
+                    }
+                  ],
+                  "return_type": {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                }
+              ],
+              "is_async": false,
+              "deprecated": null
+            },
+            {
               "name": "promote_sos1_big_m",
-              "doc": "Validate and promote one claimed SOS1 Big-M formulation in place.\n\nThe request supplies stable IDs only. The Rust {class}`Instance` owner\nreads the current variable domains and regular rows, validates the full\nformulation, and commits the lifecycle move, selector reconstruction,\nand SOS1 insertion atomically. Invalid requests leave the instance\nunchanged.\n\n``atol`` parameterizes the local projected-feasibility check, must be\nfinite and satisfy ``0 < atol < 1``, and must also be used for subsequent\nstate reconstruction and evaluation. Continuous member bounds and link\nrows use the same inequality-residual feasibility rule, so canonical\nunit-scale links may use tight Big-M values `U` for an upper link and\n`-L` for a lower link. If omitted, the current default returned by\n{func}`~ommx.get_default_atol` is used.\n\nRaises {class}`RuntimeError` when the claimed formulation is invalid for\nthe current instance, including a positive-infinite tolerance or a\nfinite ``atol >= 1``.\nNon-positive or NaN values rejected while constructing the tolerance\nraise {class}`ValueError`.",
+              "doc": "Validate and promote one claimed SOS1 Big-M formulation in place.\n\nThe request supplies stable IDs only. The Rust {class}`Instance` owner\nreads the current variable domains and regular rows, validates the full\nformulation, and commits the lifecycle move, selector reconstruction,\nand SOS1 insertion atomically. Invalid requests leave the instance\nunchanged.\n\n``atol`` parameterizes the local projected-feasibility check, must be\nfinite and satisfy ``0 < atol < 1``, and must also be used for subsequent\nstate reconstruction and evaluation. Continuous member bounds and link\nrows use the same inequality-residual feasibility rule, so canonical\nunit-scale links may use tight Big-M values `U` for an upper link and\n`-L` for a lower link. If omitted, the current default returned by\n{func}`~ommx.get_default_atol` is used.\n\nWith ``infer_zero_bounds=True``, exact active unit unary rows\n``-member <= 0`` and ``member <= 0`` may tighten requested fresh\nContinuous/Integer member endpoints to zero before validation. Source\nrows remain active and changed endpoints are reported on the result.\nScaled, shifted, multivariate, equality and removed rows are not used.\nThe combined operation commits only after checked promotion succeeds;\nfailure leaves the instance unchanged. The default uses strict promotion.\n\n``infer_exact_link_bounds=True`` enables a separate exact-model\npreprocessing step: an active requested unit row ``x - M*b <= 0``\nwith finite ``M>0`` and full-domain Binary ``b`` implies ``x<=M``\nfor mathematically binary states. Only fresh Continuous/Integer members\nare clipped; the original row reaches the unchanged promotion checker.\nThe result reports the source rows. Both options compose atomically.\nThis step does not preserve every raw approximately binary feasible state:\nat ``atol=.125``, ``M=2,b=1.125,x=2.375`` passes the original residual\ntests but violates the tightened bound. Instance evaluation canonicalizes\nnear-binary values first; this example concerns the component predicates.\nThe checker guarantee applies\nto the preprocessed model. Strict and zero-only defaults are unchanged.\n\nRaises {class}`RuntimeError` when the claimed formulation is invalid for\nthe current instance, including a positive-infinite tolerance or a\nfinite ``atol >= 1``.\nNon-positive or NaN values rejected while constructing the tolerance\nraise {class}`ValueError`.",
               "signatures": [
                 {
                   "parameters": [
@@ -11568,6 +11594,30 @@
                       "default": {
                         "kind": "Simple",
                         "value": "None"
+                      }
+                    },
+                    {
+                      "name": "infer_zero_bounds",
+                      "type_": {
+                        "display": "bool",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": {
+                        "kind": "Simple",
+                        "value": "False"
+                      }
+                    },
+                    {
+                      "name": "infer_exact_link_bounds",
+                      "type_": {
+                        "display": "bool",
+                        "link_target": null,
+                        "children": []
+                      },
+                      "default": {
+                        "kind": "Simple",
+                        "value": "False"
                       }
                     }
                   ],
@@ -26779,6 +26829,72 @@
             {
               "name": "fresh_selectors",
               "doc": "Verified fresh selectors keyed by their associated SOS1 member.",
+              "type_": {
+                "display": "dict[int, int]",
+                "link_target": null,
+                "children": [
+                  {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  },
+                  {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                ]
+              },
+              "is_property": true,
+              "is_readonly": true
+            },
+            {
+              "name": "inferred_link_upper_bound_sources",
+              "doc": "Members whose upper bounds were tightened by exact-model link\npreprocessing, mapped to requested link rows archived by promotion.",
+              "type_": {
+                "display": "dict[int, int]",
+                "link_target": null,
+                "children": [
+                  {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  },
+                  {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                ]
+              },
+              "is_property": true,
+              "is_readonly": true
+            },
+            {
+              "name": "inferred_lower_bound_sources",
+              "doc": "Members whose lower endpoint changed to zero, mapped to the active\nexact unary source row. The rows remain active; strict results are empty.",
+              "type_": {
+                "display": "dict[int, int]",
+                "link_target": null,
+                "children": [
+                  {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  },
+                  {
+                    "display": "int",
+                    "link_target": null,
+                    "children": []
+                  }
+                ]
+              },
+              "is_property": true,
+              "is_readonly": true
+            },
+            {
+              "name": "inferred_upper_bound_sources",
+              "doc": "Members whose upper endpoint changed to zero, mapped to the active\nexact unary source row. The rows remain active; strict results are empty.",
               "type_": {
                 "display": "dict[int, int]",
                 "link_target": null,

@@ -1,0 +1,17 @@
+{
+  "status": "dev correctness checked; optimized build pending",
+  "files": {
+    "rust/ommx/src/instance/sos1_promotion.rs": "17fa9be2d4221ae499bc96d95498138837867c42e4d38e49f8ed9e17336691fa",
+    "python/ommx/src/sos1_promotion.rs": "d53e0393d564b30fc60540f271d696c91d415142ea88cd75b011eccfd763b7a0",
+    "python/ommx-tests/tests/test_sos1_big_m_promotion.py": "50e5ac63d25e35cecb03918bc98613e629b6af1c399358f63ef742f180cbe267",
+    "python/ommx/ommx/_ommx_rust/__init__.pyi": "2925ade48fa0b7dd68abf8ac2b016e6014a985173999e89e953836ea87ac6378",
+    "research/native_integration/zero-bound-check.log": "42b9a5e7b69723a91e453e79e085776478b01835e9c48c12e342edd03c6d5cad",
+    "research/native_integration/zero-bound-all-tests.log": "925474a26c15622b71260b95508656ef00e0f9dd0f0913e9cfa6d69d6f23e7e3",
+    "research/native_integration/zero-bound-python-check.log": "c5edbc6d26f755118f7e33dfbc0622e9480774433549395251e2820921ba5582",
+    "research/native_integration/zero-bound-stubgen.log": "21780a11095217c8962785fd66ce7aea67a3c32bdf8fe5712a9c230d0271a409",
+    "research/native_integration/zero-bound-dev-build.log": "9e0c8f05c3a6b9a77a294952cdd1e65e646528f165f635fe2aeef42339ac45e9",
+    "research/native_integration/zero-bound-python-tests.log": "7d25102bb22ff8c9a1e5b26309dc50cf57b775a786bf91f52ce610e0796339ad",
+    "research/native_integration/zero-bound-ruff.log": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "research/native_integration/zero-bound-pyright.log": "6d88a1b220adb7a3d62092b6e38431f0b3fe8babe9864fab90e5849766260332"
+  }
+}

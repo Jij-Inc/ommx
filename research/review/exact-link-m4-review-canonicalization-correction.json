@@ -1,0 +1,6 @@
+{
+  "status": "correction; final source delta review pending",
+  "predecessor": "exact-link-m4-review-before-canonicalization.json",
+  "correction": "The earlier review read an unexecuted test asserting original Instance feasibility. Family execution disproved it: Instance.evaluate canonicalizes b=1.125 to1 before rows, so M2/x2.375/atol.125 fails. Raw decision-variable validity and direct-row residual predicates pass, while tightened bound validity fails. This is only a component-level boundary; no observed whole-Instance approximate inequivalence is claimed.",
+  "scope": "Exact mathematical Binary link inference remains sufficient. Unchanged positive-ATol checker applies to the preprocessed instance; no broader approximate-equivalence result added."
+}

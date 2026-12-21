@@ -29,6 +29,7 @@ use crate::{
     ATol, Bound, Constraint, ConstraintContext, ConstraintID, Equality, Function, Kind, Linear,
     LinearMonomial, RemovedReason, Sos1Constraint, Sos1ConstraintID, VariableID, VariableIDSet,
 };
+use approx::AbsDiffEq;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Claimed selector role for one member of an SOS1 Big-M formulation.
@@ -87,6 +88,9 @@ pub struct Sos1BigMPromotion {
     members: VariableIDSet,
     fresh_selectors: BTreeMap<VariableID, VariableID>,
     relaxed_constraint_ids: BTreeSet<ConstraintID>,
+    inferred_lower_bound_sources: BTreeMap<VariableID, ConstraintID>,
+    inferred_upper_bound_sources: BTreeMap<VariableID, ConstraintID>,
+    inferred_link_upper_bound_sources: BTreeMap<VariableID, ConstraintID>,
 }
 
 impl Sos1BigMPromotion {
@@ -108,6 +112,28 @@ impl Sos1BigMPromotion {
     /// Verified formulation rows moved from active to removed.
     pub fn relaxed_constraint_ids(&self) -> &BTreeSet<ConstraintID> {
         &self.relaxed_constraint_ids
+    }
+
+    /// Members whose stored lower endpoint changed to zero, mapped to the
+    /// active exact `-member <= 0` row that justified the change.
+    /// These source rows remain active. Strict promotion returns an empty map.
+    pub fn inferred_lower_bound_sources(&self) -> &BTreeMap<VariableID, ConstraintID> {
+        &self.inferred_lower_bound_sources
+    }
+
+    /// Members whose stored upper endpoint changed to zero, mapped to the
+    /// active exact `member <= 0` row that justified the change.
+    /// These source rows remain active. Strict promotion returns an empty map.
+    pub fn inferred_upper_bound_sources(&self) -> &BTreeMap<VariableID, ConstraintID> {
+        &self.inferred_upper_bound_sources
+    }
+
+    /// Members whose upper bounds were tightened using an exact requested
+    /// `member - M * selector <= 0` row. The source is retained through
+    /// preprocessing, then archived by successful checked promotion normally.
+    /// Zero-only and strict promotion return an empty map.
+    pub fn inferred_link_upper_bound_sources(&self) -> &BTreeMap<VariableID, ConstraintID> {
+        &self.inferred_link_upper_bound_sources
     }
 }
 
@@ -279,6 +305,229 @@ fn canonical_sos1_big_m_cardinality(
 }
 
 impl Instance {
+    /// Infer zero bounds from exact active unary rows, then attempt checked
+    /// SOS1 promotion atomically.
+    ///
+    /// Only requested fresh Continuous/Integer members are considered. An
+    /// active regular row with exactly the single term `-member <= 0` can raise
+    /// its lower endpoint to zero; `member <= 0` can lower its upper endpoint.
+    /// Coefficients must be exactly -1 or 1, with no constant or other term.
+    /// Equality, scaled, shifted and removed rows are not used. Source rows
+    /// remain active and the result identifies every endpoint actually changed.
+    ///
+    /// At the same `atol`, each unit row has exactly the residual of its new
+    /// bound at zero. Intersecting that bound therefore preserves both exact
+    /// feasibility and the existing residual-based feasibility test. The
+    /// unchanged promotion checker then establishes its own local guarantee.
+    /// Empty stored intersections are conservatively rejected, even if a
+    /// tolerance might make the original inequalities jointly feasible.
+    ///
+    /// No candidate endpoint change takes the strict path without cloning.
+    /// Otherwise clipping and promotion run on a clone; any error leaves this
+    /// instance byte-for-byte unchanged. Use the same tolerance for subsequent
+    /// state reconstruction and evaluation as for strict promotion.
+    pub fn promote_sos1_big_m_with_zero_bound_inference(
+        &mut self,
+        request: &Sos1BigMPromotionRequest,
+        atol: ATol,
+    ) -> crate::Result<Sos1BigMPromotion> {
+        if !atol.into_inner().is_finite() || atol.into_inner() >= 1.0 {
+            return self.promote_sos1_big_m(request, atol);
+        }
+        let mut bounds = BTreeMap::new();
+        let mut lower_sources = BTreeMap::new();
+        let mut upper_sources = BTreeMap::new();
+        for (&member, claim) in &request.selector_claims {
+            if !matches!(claim, Sos1BigMSelectorClaim::Fresh { .. }) {
+                continue;
+            }
+            let Some(variable) = self.decision_variables().get(&member) else {
+                continue;
+            };
+            if !matches!(variable.kind(), Kind::Continuous | Kind::Integer) {
+                continue;
+            }
+            let bound = variable.bound();
+            for (&id, row) in self.constraints().iter() {
+                if row.equality != Equality::LessThanOrEqualToZero {
+                    continue;
+                }
+                let Some(linear) = row.function().as_linear() else {
+                    continue;
+                };
+                if linear.num_terms() != 1 {
+                    continue;
+                }
+                let Some(coefficient) = linear.get(&LinearMonomial::Variable(member)) else {
+                    continue;
+                };
+                match coefficient.into_inner() {
+                    -1.0 if bound.lower() < 0.0 => {
+                        lower_sources.entry(member).or_insert(id);
+                    }
+                    1.0 if bound.upper() > 0.0 => {
+                        upper_sources.entry(member).or_insert(id);
+                    }
+                    _ => {}
+                }
+            }
+            if lower_sources.contains_key(&member) || upper_sources.contains_key(&member) {
+                let inferred = Bound::new(
+                    if lower_sources.contains_key(&member) {
+                        0.0
+                    } else {
+                        bound.lower()
+                    },
+                    if upper_sources.contains_key(&member) {
+                        0.0
+                    } else {
+                        bound.upper()
+                    },
+                )?;
+                // Match clip_bound's no-change criterion before cloning the
+                // whole Instance; an atol-close endpoint is not an inference.
+                if bound.abs_diff_eq(&inferred, atol) {
+                    lower_sources.remove(&member);
+                    upper_sources.remove(&member);
+                } else {
+                    bounds.insert(member, inferred);
+                }
+            }
+        }
+        if bounds.is_empty() {
+            return self.promote_sos1_big_m(request, atol);
+        }
+        let mut candidate = self.clone();
+        candidate.clip_bounds(&bounds, atol)?;
+        // clip_bounds may retain an endpoint already within its tolerance.
+        // Report only actual changes, never merely discovered source rows.
+        lower_sources.retain(|member, _| {
+            candidate.decision_variables()[member].bound().lower()
+                != self.decision_variables()[member].bound().lower()
+        });
+        upper_sources.retain(|member, _| {
+            candidate.decision_variables()[member].bound().upper()
+                != self.decision_variables()[member].bound().upper()
+        });
+        let mut result = candidate.promote_sos1_big_m(request, atol)?;
+        result.inferred_lower_bound_sources = lower_sources;
+        result.inferred_upper_bound_sources = upper_sources;
+        *self = candidate;
+        Ok(result)
+    }
+
+    /// Apply exact-model upper-bound preprocessing, then checked promotion.
+    ///
+    /// Only requested fresh Continuous/Integer members and their active exact
+    /// unit rows `member - M * selector <= 0` are considered. The selector must
+    /// have the full Binary domain and `M` must be finite and strictly positive.
+    /// For a mathematically binary selector, the retained row implies
+    /// `member <= M`; intersecting the declared bound preserves exact model
+    /// feasibility. Integer bounds retain the existing clipping normalization.
+    ///
+    /// This is NOT equivalence of arbitrary raw positive-ATol feasible states:
+    /// with `M=2`, `ATol=.125`, `selector=1.125`, `member=2.375`, the original
+    /// binary/domain/row tests pass, but the tightened upper-bound test fails.
+    /// `Instance::evaluate` first canonicalizes near-binary values, so that
+    /// example is a boundary of the component predicates, not of its result.
+    /// The unchanged promotion checker supplies its existing guarantee for
+    /// the preprocessed instance. ATol remains strictly positive; this API
+    /// does not introduce an exact-tolerance checker.
+    ///
+    /// Optional zero-bound inference uses its existing separate contract.
+    /// All changes are staged on a clone and committed only after promotion
+    /// succeeds. If no link endpoint changes, the corresponding existing
+    /// zero-only or strict path is used without an outer clone.
+    pub fn promote_sos1_big_m_with_exact_link_bound_preprocessing(
+        &mut self,
+        request: &Sos1BigMPromotionRequest,
+        atol: ATol,
+        infer_zero_bounds: bool,
+    ) -> crate::Result<Sos1BigMPromotion> {
+        if !atol.into_inner().is_finite() || atol.into_inner() >= 1.0 {
+            return self.promote_sos1_big_m(request, atol);
+        }
+        let mut bounds = BTreeMap::new();
+        let mut sources = BTreeMap::new();
+        for (&member, claim) in &request.selector_claims {
+            let Sos1BigMSelectorClaim::Fresh {
+                selector,
+                upper_link: Some(source),
+                ..
+            } = *claim
+            else {
+                continue;
+            };
+            let Some(variable) = self.decision_variables().get(&member) else {
+                continue;
+            };
+            if !matches!(variable.kind(), Kind::Continuous | Kind::Integer) {
+                continue;
+            }
+            let Some(selector_variable) = self.decision_variables().get(&selector) else {
+                continue;
+            };
+            if selector_variable.kind() != Kind::Binary
+                || selector_variable.bound() != Bound::of_binary()
+            {
+                continue;
+            }
+            let Some(row) = self.constraints().get(&source) else {
+                continue;
+            };
+            if row.equality != Equality::LessThanOrEqualToZero {
+                continue;
+            }
+            let Some(linear) = row.function().as_linear() else {
+                continue;
+            };
+            if linear.num_terms() != 2 {
+                continue;
+            }
+            let (Some(member_coefficient), Some(selector_coefficient)) = (
+                linear.get(&LinearMonomial::Variable(member)),
+                linear.get(&LinearMonomial::Variable(selector)),
+            ) else {
+                continue;
+            };
+            let big_m = -selector_coefficient.into_inner();
+            if member_coefficient.into_inner() != 1.0 || !big_m.is_finite() || big_m <= 0.0 {
+                continue;
+            }
+            let old = variable.bound();
+            if old.upper() <= big_m {
+                continue;
+            }
+            let bound = Bound::new(old.lower(), big_m)?;
+            if old.abs_diff_eq(&bound, atol) {
+                continue;
+            }
+            bounds.insert(member, bound);
+            sources.insert(member, source);
+        }
+        if bounds.is_empty() {
+            return if infer_zero_bounds {
+                self.promote_sos1_big_m_with_zero_bound_inference(request, atol)
+            } else {
+                self.promote_sos1_big_m(request, atol)
+            };
+        }
+        let mut candidate = self.clone();
+        candidate.clip_bounds(&bounds, atol)?;
+        sources.retain(|member, _| {
+            candidate.decision_variables()[member].bound().upper()
+                != self.decision_variables()[member].bound().upper()
+        });
+        let mut result = if infer_zero_bounds {
+            candidate.promote_sos1_big_m_with_zero_bound_inference(request, atol)?
+        } else {
+            candidate.promote_sos1_big_m(request, atol)?
+        };
+        result.inferred_link_upper_bound_sources = sources;
+        *self = candidate;
+        Ok(result)
+    }
+
     /// Promote one validated Big-M selector formulation to SOS1.
     ///
     /// The request is untrusted. This method validates all of the following
@@ -569,6 +818,9 @@ impl Instance {
                 members,
                 fresh_selectors,
                 relaxed_constraint_ids,
+                inferred_lower_bound_sources: BTreeMap::new(),
+                inferred_upper_bound_sources: BTreeMap::new(),
+                inferred_link_upper_bound_sources: BTreeMap::new(),
             },
             sos1_constraint,
         })
@@ -2244,6 +2496,404 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("must be finite"));
+    }
+
+    fn unary_zero_row(coefficient: f64) -> Constraint {
+        Constraint::less_than_or_equal_to_zero(Function::from(Linear::single_term(
+            LinearMonomial::Variable(member_integer_id()),
+            crate::Coefficient::try_from(coefficient).unwrap(),
+        )))
+    }
+
+    fn zero_bound_instance(kind: Kind, lower: bool) -> (Instance, Sos1BigMPromotionRequest) {
+        let member =
+            DecisionVariable::new(kind, Bound::new(-2.0, 3.0).unwrap(), ATol::default()).unwrap();
+        let (mut instance, request) = fresh_instance(
+            member,
+            lower.then_some(upper_row_id()),
+            (!lower).then_some(lower_row_id()),
+        );
+        instance
+            .constraint_collection
+            .insert_active_with_context(
+                ConstraintID::from(103),
+                unary_zero_row(if lower { -1.0 } else { 1.0 }),
+                ConstraintContext::default(),
+            )
+            .unwrap();
+        (instance, request)
+    }
+
+    #[test]
+    fn zero_bound_inference_retains_rows_and_projected_feasibility() {
+        let atol = ATol::new(0.125).unwrap();
+        for kind in [Kind::Continuous, Kind::Integer] {
+            for lower in [true, false] {
+                let (mut promoted, request) = zero_bound_instance(kind, lower);
+                let original = promoted.clone();
+                assert!(promoted.promote_sos1_big_m(&request, atol).is_err());
+                assert_eq!(promoted, original);
+                let receipt = promoted
+                    .promote_sos1_big_m_with_zero_bound_inference(&request, atol)
+                    .unwrap();
+                let expected = BTreeMap::from([(member_integer_id(), ConstraintID::from(103))]);
+                let empty = BTreeMap::new();
+                assert_eq!(
+                    receipt.inferred_lower_bound_sources(),
+                    if lower { &expected } else { &empty }
+                );
+                assert_eq!(
+                    receipt.inferred_upper_bound_sources(),
+                    if lower { &empty } else { &expected }
+                );
+                assert_eq!(
+                    promoted.constraints()[&ConstraintID::from(103)],
+                    original.constraints()[&ConstraintID::from(103)]
+                );
+                assert!(!receipt
+                    .relaxed_constraint_ids()
+                    .contains(&ConstraintID::from(103)));
+                for value in [
+                    -3.0, -2.125, -2.0, -0.25, -0.125, 0.0, 0.125, 0.25, 1.0, 3.0, 3.125, 4.0,
+                ] {
+                    let source_feasible = [0.0, 1.0].into_iter().any(|selector| {
+                        original
+                            .evaluate(
+                                &crate::v1::State::from_iter([(1, value), (10, selector)]),
+                                atol,
+                            )
+                            .unwrap()
+                            .feasible()
+                    });
+                    let target_feasible = promoted
+                        .evaluate(&crate::v1::State::from_iter([(1, value)]), atol)
+                        .unwrap()
+                        .feasible_relaxed();
+                    assert_eq!(
+                        source_feasible, target_feasible,
+                        "kind={kind:?}, lower={lower}, value={value}"
+                    );
+                }
+                let before_repeat = promoted.clone();
+                assert!(promoted
+                    .promote_sos1_big_m_with_zero_bound_inference(&request, atol)
+                    .is_err());
+                assert_eq!(promoted, before_repeat);
+            }
+        }
+    }
+
+    #[test]
+    fn zero_bound_inference_ignores_nonunit_and_inactive_rows() {
+        for coefficient in [-2.0, -0.5, 1.0] {
+            let (mut instance, request) = zero_bound_instance(Kind::Continuous, true);
+            instance
+                .constraint_collection
+                .replace_active_row(ConstraintID::from(103), unary_zero_row(coefficient))
+                .unwrap();
+            let before = instance.clone();
+            assert!(instance
+                .promote_sos1_big_m_with_zero_bound_inference(&request, ATol::default())
+                .is_err());
+            assert_eq!(instance, before);
+        }
+        let (mut instance, request) = zero_bound_instance(Kind::Continuous, true);
+        instance
+            .constraint_collection
+            .move_active_rows_to_removed_with_reasons(BTreeMap::from([(
+                ConstraintID::from(103),
+                test_removed_reason(),
+            )]))
+            .unwrap();
+        let before = instance.clone();
+        assert!(instance
+            .promote_sos1_big_m_with_zero_bound_inference(&request, ATol::default())
+            .is_err());
+        assert_eq!(instance, before);
+    }
+
+    #[test]
+    fn zero_bound_inference_rolls_back_later_promotion_failure() {
+        let (mut instance, mut request) = zero_bound_instance(Kind::Continuous, true);
+        request.cardinality_constraint = ConstraintID::from(999);
+        let before = instance.clone();
+        let error = instance
+            .promote_sos1_big_m_with_zero_bound_inference(&request, ATol::default())
+            .unwrap_err();
+        assert!(error.to_string().contains("is not active"));
+        assert_eq!(instance, before);
+    }
+
+    #[test]
+    fn zero_bound_inference_rejects_empty_stored_intersection() {
+        let member = DecisionVariable::new(
+            Kind::Continuous,
+            Bound::new(-2.0, -1.0).unwrap(),
+            ATol::default(),
+        )
+        .unwrap();
+        let (mut instance, request) = fresh_instance(member, None, Some(lower_row_id()));
+        instance
+            .constraint_collection
+            .insert_active_with_context(
+                ConstraintID::from(103),
+                unary_zero_row(-1.0),
+                ConstraintContext::default(),
+            )
+            .unwrap();
+        let before = instance.clone();
+        assert!(instance
+            .promote_sos1_big_m_with_zero_bound_inference(&request, ATol::default())
+            .is_err());
+        assert_eq!(instance, before);
+    }
+
+    #[test]
+    fn zero_bound_inference_without_new_endpoint_matches_strict() {
+        let (mut strict, request) = mixed_instance();
+        let mut relaxed = strict.clone();
+        let expected = strict
+            .promote_sos1_big_m(&request, ATol::default())
+            .unwrap();
+        let actual = relaxed
+            .promote_sos1_big_m_with_zero_bound_inference(&request, ATol::default())
+            .unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(relaxed, strict);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn zero_bound_intersection_matches_retained_unit_row(
+            magnitude_lower in 0.0_f64..10.0,
+            magnitude_upper in 0.0_f64..10.0,
+            value in -20.0_f64..20.0,
+            epsilon in 1.0e-10_f64..0.5,
+            lower in proptest::bool::ANY,
+        ) {
+            let atol = ATol::new(epsilon).unwrap();
+            let original = Bound::new(-magnitude_lower, magnitude_upper).unwrap();
+            let clipped = if lower { Bound::new(0.0, magnitude_upper).unwrap() }
+                else { Bound::new(-magnitude_lower, 0.0).unwrap() };
+            let residual = if lower { -value } else { value };
+            proptest::prop_assert_eq!(
+                original.contains(value, atol) && Equality::LessThanOrEqualToZero.is_satisfied(residual, atol),
+                clipped.contains(value, atol),
+            );
+        }
+    }
+
+    fn exact_link_instance(
+        kind: Kind,
+        upper: f64,
+        big_m: f64,
+        selector: DecisionVariable,
+    ) -> (Instance, Sos1BigMPromotionRequest) {
+        let member =
+            DecisionVariable::new(kind, Bound::new(0.0, upper).unwrap(), ATol::default()).unwrap();
+        let instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (member_integer_id(), member),
+                (selector_id(), selector),
+            ]))
+            .constraints(BTreeMap::from([
+                (upper_row_id(), upper_link(1.0, big_m)),
+                (
+                    cardinality_row_id(),
+                    canonical_sos1_big_m_cardinality([selector_id()]).unwrap(),
+                ),
+            ]))
+            .build()
+            .unwrap();
+        let request = Sos1BigMPromotionRequest {
+            selector_claims: BTreeMap::from([(
+                member_integer_id(),
+                Sos1BigMSelectorClaim::Fresh {
+                    selector: selector_id(),
+                    upper_link: Some(upper_row_id()),
+                    lower_link: None,
+                },
+            )]),
+            cardinality_constraint: cardinality_row_id(),
+        };
+        (instance, request)
+    }
+
+    #[test]
+    fn exact_link_preprocessing_handles_unbounded_and_tighter_stored_domains() {
+        for kind in [Kind::Continuous, Kind::Integer] {
+            for upper in [f64::INFINITY, 8.0] {
+                for big_m in [2.0_f64, 2.5] {
+                    let (mut instance, request) =
+                        exact_link_instance(kind, upper, big_m, DecisionVariable::binary());
+                    let before = instance.clone();
+                    assert!(instance
+                        .promote_sos1_big_m(&request, ATol::default())
+                        .is_err());
+                    assert_eq!(instance, before);
+                    let receipt = instance
+                        .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                            &request,
+                            ATol::default(),
+                            false,
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        receipt.inferred_link_upper_bound_sources(),
+                        &BTreeMap::from([(member_integer_id(), upper_row_id())])
+                    );
+                    assert_eq!(
+                        instance.decision_variables()[&member_integer_id()]
+                            .bound()
+                            .upper(),
+                        if kind == Kind::Integer {
+                            big_m.floor()
+                        } else {
+                            big_m
+                        }
+                    );
+                    assert_eq!(
+                        &instance.removed_constraints()[&upper_row_id()].0,
+                        &before.constraints()[&upper_row_id()]
+                    );
+                    let after = instance.clone();
+                    assert!(instance
+                        .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                            &request,
+                            ATol::default(),
+                            false
+                        )
+                        .is_err());
+                    assert_eq!(instance, after);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exact_link_preprocessing_preserves_strict_when_no_endpoint_changes() {
+        let (mut instance, request) =
+            exact_link_instance(Kind::Continuous, 2.0, 2.0, DecisionVariable::binary());
+        let mut strict = instance.clone();
+        let expected = strict
+            .promote_sos1_big_m(&request, ATol::default())
+            .unwrap();
+        let actual = instance
+            .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                &request,
+                ATol::default(),
+                false,
+            )
+            .unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(instance, strict);
+    }
+
+    #[test]
+    fn exact_link_preprocessing_rejects_wrong_selector_and_inactive_source() {
+        let selector =
+            DecisionVariable::new(Kind::Continuous, Bound::of_binary(), ATol::default()).unwrap();
+        let (mut wrong, request) =
+            exact_link_instance(Kind::Continuous, f64::INFINITY, 2.0, selector);
+        let before = wrong.clone();
+        assert!(wrong
+            .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                &request,
+                ATol::default(),
+                false
+            )
+            .is_err());
+        assert_eq!(wrong, before);
+        let (mut inactive, request) = exact_link_instance(
+            Kind::Continuous,
+            f64::INFINITY,
+            2.0,
+            DecisionVariable::binary(),
+        );
+        inactive
+            .constraint_collection
+            .move_active_rows_to_removed_with_reasons(BTreeMap::from([(
+                upper_row_id(),
+                test_removed_reason(),
+            )]))
+            .unwrap();
+        let before = inactive.clone();
+        assert!(inactive
+            .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                &request,
+                ATol::default(),
+                false
+            )
+            .is_err());
+        assert_eq!(inactive, before);
+    }
+
+    #[test]
+    fn exact_link_preprocessing_rolls_back_later_failure() {
+        let (mut instance, mut request) = exact_link_instance(
+            Kind::Continuous,
+            f64::INFINITY,
+            2.0,
+            DecisionVariable::binary(),
+        );
+        request.cardinality_constraint = ConstraintID::from(999);
+        let before = instance.clone();
+        assert!(instance
+            .promote_sos1_big_m_with_exact_link_bound_preprocessing(
+                &request,
+                ATol::default(),
+                false
+            )
+            .is_err());
+        assert_eq!(instance, before);
+    }
+
+    #[test]
+    fn exact_link_preprocessing_does_not_claim_positive_atol_equivalence() {
+        let (original, _) = exact_link_instance(
+            Kind::Continuous,
+            f64::INFINITY,
+            2.0,
+            DecisionVariable::binary(),
+        );
+        let atol = ATol::new(0.125).unwrap();
+        let state = crate::v1::State::from_iter([
+            (member_integer_id().into_inner(), 2.375),
+            (selector_id().into_inner(), 1.125),
+        ]);
+        for (id, variable) in original.decision_variables() {
+            let evaluated = crate::EvaluatedDecisionVariable::new(
+                *id,
+                variable.clone(),
+                state.entries[&id.into_inner()],
+            )
+            .unwrap();
+            assert!(evaluated.is_valid(atol));
+        }
+        for constraint in original.constraints().values() {
+            assert!(constraint
+                .evaluate(&state, atol)
+                .unwrap()
+                .is_feasible_with_tolerance(atol));
+        }
+        assert!(!Bound::new(0.0, 2.0).unwrap().contains(2.375, atol));
+        // Instance evaluation canonicalizes the selector before evaluating rows.
+        assert!(!original.evaluate(&state, atol).unwrap().feasible());
+        assert!(ATol::new(0.0).is_err());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn exact_binary_link_implies_tightened_upper(
+            big_m in 0.001_f64..1000.0, value in -2000.0_f64..2000.0,
+            selector in proptest::bool::ANY,
+        ) {
+            let binary = if selector { 1.0 } else { 0.0 };
+            let original_row = value - big_m * binary <= 0.0;
+            proptest::prop_assert_eq!(original_row, original_row && value <= big_m);
+        }
     }
 
     fn test_removed_reason() -> RemovedReason {
