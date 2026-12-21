@@ -31,9 +31,9 @@ tasks:
       - cargo clippy --all-targets -- -D warnings
 
   set-version:
-    desc: Set version for Rust SDK
+    desc: Set version for Rust SDK (excludes independently versioned ommx-core)
     cmds:
-      - cargo set-version {{.CLI_ARGS}}
+      - cargo set-version --exclude ommx-core {{.CLI_ARGS}}
 
   format:
     desc: Format Rust code

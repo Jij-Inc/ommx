@@ -5,6 +5,11 @@ OMMX's instance model and mathematical transformations, structured for direct
 Rust → Lean 4 translation via [Charon](https://github.com/AeneasVerif/charon)
 and [Aeneas](https://github.com/AeneasVerif/aeneas).
 
+> [!NOTE]
+> `ommx-core` is versioned independently as `0.x.y`. Its implementation is
+> stable, but its public API is experimental and may change in any `0.x` minor
+> release.
+
 - **Trust boundary (what is proved and what is trusted):** see
   [lean/TRUST.md](lean/TRUST.md).
 - **Lean directory layout (`Spec/` vs `Extracted/` vs `Proofs/`):** see
