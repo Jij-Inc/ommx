@@ -75,6 +75,7 @@ __all__ = [
     "InactiveSos1Constraint",
     "IndicatorConstraint",
     "IndicatorConstraintID",
+    "InfeasibleAfterPropagation",
     "InfeasibleDetected",
     "InfeasibleOrUnboundedDetected",
     "Instance",
@@ -5391,9 +5392,21 @@ class IndicatorConstraintID(ConstraintIDBase):
         IDs are immutable, including when nested in copied containers.
         """
 
+class InfeasibleAfterPropagation(InfeasibleDetected):
+    r"""
+    Partial evaluation detected a contradiction after propagating additional fixings.
+    """
+    @property
+    def propagation_history(
+        self,
+    ) -> builtins.tuple[tuple[builtins.int, builtins.float, ConstraintIDBase], ...]:
+        r"""
+        Additional fixings in propagation order as ``(variable_id, value, source_constraint_id)`` triples. Supplied values are omitted.
+        """
+
 class InfeasibleDetected(builtins.RuntimeError):
     r"""
-    The mathematical model was proven infeasible.
+    The model was detected to be infeasible. During partial evaluation this applies after supplied and propagated fixings.
     """
 
     ...
@@ -7415,6 +7428,15 @@ class Instance:
         members fixed to zero, or an active equality or inequality reduces to a
         constant whose violation exceeds `atol`. The exception identifies the
         constraint. Invalid inputs and arithmetic errors are separate failures.
+
+        If propagation fixed additional variables before the contradiction, the
+        exception is {class}`~ommx.InfeasibleAfterPropagation`, a subclass of
+        {class}`~ommx.InfeasibleDetected`. Its `propagation_history` attribute
+        contains a tuple of fixings. Each entry is a `(variable_id, value, source_constraint_id)`
+        triple. For example, `((1, 0.0, Sos1ConstraintID(7)), (2, 1.0, OneHotConstraintID(8)))`
+        means SOS1 row 7 fixed variable 1 to zero, then OneHot row 8 fixed variable
+        2 to one. The history omits supplied values and can include unrelated
+        fixings. Values fixed together by one row appear in variable ID order.
 
         For example, fixing `z=1` in `SOS1(z, w)` with `atol < 1` fixes an unfixed
         `w` to exactly zero, even if `w` is continuous. All other constraints use

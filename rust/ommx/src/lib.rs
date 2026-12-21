@@ -78,7 +78,10 @@ pub use function::{
     Expression, Function, FunctionEvaluationError, FunctionParameters, IntoFunctionForMacro,
 };
 pub use indicator_constraint::*;
-pub use infeasibility::{InfeasibleDetected, InfeasibleOrUnboundedDetected};
+pub use infeasibility::{
+    InfeasibilityDerivation, InfeasibleDetected, InfeasibleOrUnboundedDetected, PropagatedFixing,
+    PropagationReason,
+};
 pub use instance::*;
 pub use instance_class::*;
 pub use modeling_label::*;

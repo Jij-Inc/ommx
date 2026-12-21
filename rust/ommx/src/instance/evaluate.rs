@@ -8,8 +8,8 @@ use crate::{
     constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite,
     indicator_constraint::IndicatorPartialEvaluateOutcome, ATol, DecisionVariableError, Evaluate,
     InconsistentDependentValue, IndicatorConstraint, IndicatorConstraintID, Kind,
-    MissingStateEntries, Propagate, PropagateOutcome, UnknownStateEntries,
-    UnverifiableDependentAssertion, VariableIDSet,
+    MissingStateEntries, Propagate, PropagateOutcome, PropagatedFixing, PropagationReason,
+    UnknownStateEntries, UnverifiableDependentAssertion, VariableIDSet,
 };
 use std::collections::BTreeMap;
 
@@ -160,34 +160,60 @@ fn evaluate_decision_variable_samples(
     )?)
 }
 
-/// Merge additional variable fixings from propagation into `expanded` state.
-///
-/// Returns `Err` if any fixing conflicts with an existing value in `expanded`
-/// (outside of `atol`), which indicates infeasibility discovered during
-/// propagation.
-fn merge_state(
-    expanded: &mut v1::State,
-    additional: v1::State,
-    atol: ATol,
-    changed: &mut bool,
-) -> Result<()> {
-    for (var_id, value) in additional.entries {
-        ensure_internal_state_value_is_finite(var_id, value)?;
-        if let Some(&existing) = expanded.entries.get(&var_id) {
-            ensure_internal_state_value_is_finite(var_id, existing)?;
-            if !values_are_consistent(existing, value, atol) {
-                return Err(crate::error!(
-                    "Conflicting variable fixings for ID={var_id}: \
-                     existing={existing}, new={value}"
-                ));
+/// The expanded state owns the values. Keep only the order and source of new
+/// fixings here, and the original IDs of indicators promoted to regular rows.
+struct Propagation {
+    expanded: v1::State,
+    promoted: BTreeMap<ConstraintID, IndicatorConstraintID>,
+    journal: Vec<(VariableID, PropagationReason)>,
+}
+
+impl Propagation {
+    fn merge(
+        &mut self,
+        additional: v1::State,
+        reason: PropagationReason,
+        atol: ATol,
+    ) -> Result<()> {
+        for (var_id, value) in additional.entries {
+            ensure_internal_state_value_is_finite(var_id, value)?;
+            if let Some(&existing) = self.expanded.entries.get(&var_id) {
+                ensure_internal_state_value_is_finite(var_id, existing)?;
+                if !values_are_consistent(existing, value, atol) {
+                    return Err(crate::error!(
+                        "Conflicting variable fixings for ID={var_id}: \
+                         existing={existing}, new={value}"
+                    ));
+                }
+            } else {
+                self.expanded.entries.insert(var_id, value);
+                self.journal.push((var_id.into(), reason));
             }
-            // Same value: nothing to do.
-        } else {
-            expanded.entries.insert(var_id, value);
-            *changed = true;
         }
+        Ok(())
     }
-    Ok(())
+
+    #[cold]
+    fn derivation(&self) -> Option<crate::InfeasibilityDerivation> {
+        if self.journal.is_empty() {
+            return None;
+        }
+        let mut history: Vec<_> = self
+            .journal
+            .iter()
+            .map(|&(variable_id, reason)| PropagatedFixing {
+                variable_id,
+                value: self.expanded.entries[&variable_id.into_inner()],
+                reason,
+            })
+            .collect();
+        // One application can emit several simultaneous fixings in hash
+        // order. Keep application order and stabilize only those ties.
+        for group in history.chunk_by_mut(|a, b| a.reason == b.reason) {
+            group.sort_unstable_by_key(|fixing| fixing.variable_id);
+        }
+        Some(crate::InfeasibilityDerivation::Propagation { history })
+    }
 }
 
 /// Instance-owned state population prepared for reuse across samples.
@@ -203,15 +229,18 @@ struct PreparedStatePopulation<'a> {
 
 // A standalone row has no instance-local ID. Attach it to the mathematical
 // signal while preserving the original diagnostics for input and SDK errors.
-fn with_infeasibility_context(
-    id: impl std::fmt::Debug,
-) -> impl FnOnce(crate::Error) -> crate::Error {
-    move |error| {
+fn with_infeasibility_context<'a>(
+    id: impl std::fmt::Debug + 'a,
+    propagation: Option<&'a Propagation>,
+) -> impl FnOnce(crate::Error) -> crate::Error + 'a {
+    move |mut error| {
         if error.is::<crate::InfeasibleDetected>() {
-            error.context(format!("Partial evaluation of {id:?}"))
-        } else {
-            error
+            if let Some(derivation) = propagation.and_then(Propagation::derivation) {
+                error = error.context(derivation);
+            }
+            error = error.context(format!("Partial evaluation of {id:?}"));
         }
+        error
     }
 }
 
@@ -229,13 +258,6 @@ fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstra
         .parameters
         .insert("constraint_id".to_string(), new_id.into_inner().to_string());
     metadata
-}
-
-/// The expanded state includes exact fixings from propagation. Track the
-/// original indicator IDs for diagnostics on promoted regular constraints.
-struct Propagation {
-    expanded: v1::State,
-    promoted: BTreeMap<ConstraintID, IndicatorConstraintID>,
 }
 
 enum PartialEvaluatePlan {
@@ -281,7 +303,7 @@ impl PartialEvaluatePlan {
                     .as_ref()
                     .unwrap_or(constraint)
                     .check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(id))
+                    .map_err(with_infeasibility_context(id, None))
             });
             if let Some(replacement) = replacement {
                 active_constraint_replacements.insert(id, replacement);
@@ -314,7 +336,7 @@ impl PartialEvaluatePlan {
             for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
                 constraint
                     .check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(indicator_id))?;
+                    .map_err(with_infeasibility_context(indicator_id, None))?;
                 let new_id = ConstraintID::from(first_new_id + offset as u64);
                 indicator_deactivations
                     .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
@@ -710,8 +732,13 @@ impl Instance {
         let mut state = state.clone();
         self.canonicalize_supplied_state_values(&mut state, atol);
 
+        let mut propagation = Propagation {
+            expanded: state,
+            promoted: BTreeMap::new(),
+            journal: Vec::new(),
+        };
         // Phase 1: Propagate through special constraints (unit propagation).
-        let propagation = self.propagate_special_constraints(&state, atol)?;
+        self.propagate_special_constraints(&mut propagation, atol)?;
 
         // Phase 2: Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
@@ -749,10 +776,10 @@ impl Instance {
         for (&id, row) in self.constraint_collection.active() {
             if let Some(source) = propagation.promoted.get(&id) {
                 row.check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(source))?;
+                    .map_err(with_infeasibility_context(source, Some(&propagation)))?;
             } else {
                 row.check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(id))?;
+                    .map_err(with_infeasibility_context(id, Some(&propagation)))?;
             }
         }
         // Reporting expressions retain their source variables. Evaluation
@@ -972,6 +999,8 @@ impl Evaluate for Instance {
     /// constant violation above `atol`. The error context identifies the row.
     /// Invalid inputs and arithmetic failures are separate errors. Any error
     /// leaves the instance unchanged. Success does not imply feasibility.
+    /// Inspect the history in [`crate::InfeasibilityDerivation::Propagation`] to trace
+    /// additional fixings from the input state to the contradiction.
     ///
     /// Once one SOS1 member is classified as nonzero, propagation fixes every
     /// remaining unfixed member to exactly zero, including continuous variables.
@@ -1061,19 +1090,13 @@ impl Instance {
     /// collection when propagation returns an error.
     fn propagate_special_constraints(
         &mut self,
-        state: &v1::State,
+        propagation: &mut Propagation,
         atol: ATol,
-    ) -> Result<Propagation> {
-        let mut propagation = Propagation {
-            expanded: state.clone(),
-            promoted: BTreeMap::new(),
-        };
-        let mut changed = true;
-
+    ) -> Result<()> {
         let inactive_metadata = partial_evaluate_inactive_metadata();
 
-        while changed {
-            changed = false;
+        loop {
+            let before = propagation.expanded.entries.len();
 
             // --- OneHot constraints ---
             let one_hots = std::mem::take(&mut self.one_hot_constraint_collection);
@@ -1081,8 +1104,8 @@ impl Instance {
                 one_hots.rewrite_active_rows_by_value(|id, one_hot| {
                     let (outcome, additional) = one_hot
                         .propagate(&propagation.expanded, atol)
-                        .map_err(with_infeasibility_context(id))?;
-                    merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
+                        .map_err(with_infeasibility_context(id, Some(propagation)))?;
+                    propagation.merge(additional, PropagationReason::OneHot(id), atol)?;
                     Ok(match outcome {
                         PropagateOutcome::Active(one_hot) => ActiveRowRewrite::Active(one_hot),
                         PropagateOutcome::Consumed(one_hot) => {
@@ -1097,10 +1120,10 @@ impl Instance {
             self.sos1_constraint_collection = sos1s.rewrite_active_rows_by_value(|id, sos1| {
                 let (outcome, additional) = sos1
                     .propagate(&propagation.expanded, atol)
-                    .map_err(with_infeasibility_context(id))?;
+                    .map_err(with_infeasibility_context(id, Some(propagation)))?;
                 // Once classified, a propagated zero is a fixing for every
                 // subsequent substitution, including in continuous expressions.
-                merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
+                propagation.merge(additional, PropagationReason::Sos1(id), atol)?;
                 Ok(match outcome {
                     PropagateOutcome::Active(sos1) => ActiveRowRewrite::Active(sos1),
                     PropagateOutcome::Consumed(sos1) => {
@@ -1116,8 +1139,9 @@ impl Instance {
             let indicators = std::mem::take(&mut self.indicator_constraint_collection);
             self.indicator_constraint_collection =
                 indicators.rewrite_active_rows_by_value(|id, indicator| {
-                    let (outcome, additional) = indicator.propagate(&propagation.expanded, atol)?;
-                    merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
+                    let (outcome, additional) = indicator.propagate(&propagation.expanded, atol)
+                        .map_err(with_infeasibility_context(id, Some(propagation)))?;
+                    propagation.merge(additional, PropagationReason::Indicator(id), atol)?;
                     Ok(match outcome {
                         PropagateOutcome::Active(indicator) => ActiveRowRewrite::Active(indicator),
                         PropagateOutcome::Consumed(indicator) => {
@@ -1165,8 +1189,10 @@ impl Instance {
                 self.constraint_collection
                     .insert_active_with_context(new_id, constraint, context)?;
             }
+            if propagation.expanded.entries.len() == before {
+                return Ok(());
+            }
         }
-        Ok(propagation)
     }
 }
 
@@ -1242,6 +1268,7 @@ mod tests {
                     let Some(crate::InfeasibleDetected::ConstantConstraint { equality, value, atol, .. }) = signal else {
                         return Err(TestCaseError::fail(format!("unexpected error: {err:#}")));
                     };
+                    prop_assert!(!err.is::<crate::InfeasibilityDerivation>());
                     prop_assert!(!equality.is_satisfied(*value, *atol));
                 }
                 prop_assert_eq!(borrowed, instance);
@@ -3279,7 +3306,18 @@ mod tests {
             error.downcast_ref::<crate::InfeasibleDetected>(),
             Some(crate::InfeasibleDetected::Sos1MultipleNonzero { .. })
         ));
+        let crate::InfeasibilityDerivation::Propagation { history } = error
+            .downcast_ref::<crate::InfeasibilityDerivation>()
+            .unwrap();
         assert!(error.to_string().contains("Sos1ConstraintID(1)"));
+        assert_eq!(
+            history.as_slice(),
+            &[PropagatedFixing {
+                variable_id: 2.into(),
+                value: 1.0,
+                reason: PropagationReason::OneHot(1.into()),
+            }]
+        );
 
         assert_eq!(instance, before);
     }

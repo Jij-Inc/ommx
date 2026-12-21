@@ -17,6 +17,7 @@ ommx
    _items/ommx.Bound
    _items/ommx.BridgeError
    _items/ommx.ExactIntegerSlackError
+   _items/ommx.InfeasibleAfterPropagation
    _items/ommx.InfeasibleDetected
    _items/ommx.InfeasibleOrUnboundedDetected
    _items/ommx.LogEncodingError

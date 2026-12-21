@@ -451,6 +451,8 @@ def test_convert_inequality_to_equality_with_integer_slack_infeasible():
     )
     with pytest.raises(InfeasibleDetected) as e:
         instance.convert_inequality_to_equality_with_integer_slack(0, 32)
+    assert type(e.value) is InfeasibleDetected
+    assert not hasattr(e.value, "propagation_history")
     assert (
         str(e.value)
         == "The bound of `f(x)` in inequality constraint(ConstraintID(0)) `f(x) <= 0` is positive: Bound[1, 10]"

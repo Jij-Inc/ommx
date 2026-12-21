@@ -6,7 +6,60 @@
 
 use thiserror::Error;
 
-use crate::{ATol, Bound, ConstraintID, Equality, VariableID};
+use crate::{
+    ATol, Bound, ConstraintID, Equality, IndicatorConstraintID, OneHotConstraintID,
+    Sos1ConstraintID, VariableID,
+};
+
+/// The constraint whose propagation fixed a variable. New rules may be added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PropagationReason {
+    OneHot(OneHotConstraintID),
+    Sos1(Sos1ConstraintID),
+    Indicator(IndicatorConstraintID),
+}
+
+/// One additional variable fixing made during instance partial evaluation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PropagatedFixing {
+    pub variable_id: VariableID,
+    pub value: f64,
+    pub reason: PropagationReason,
+}
+
+/// How additional facts were derived before an infeasibility was detected.
+///
+/// Downcast the same [`crate::Error`] to [`InfeasibleDetected`] for the actual
+/// contradiction. Direct substitution needs no derivation.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum InfeasibilityDerivation {
+    /// Instance partial evaluation fixed additional variables before detecting
+    /// the contradiction.
+    #[non_exhaustive]
+    Propagation {
+        /// New fixings in propagation order, excluding the supplied state.
+        /// Simultaneous fixings are ordered by variable ID. This is an execution
+        /// history and may include fixings unrelated to the contradiction.
+        history: Vec<PropagatedFixing>,
+    },
+}
+
+impl std::fmt::Display for InfeasibilityDerivation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Propagation { history } => {
+                write!(
+                    f,
+                    "After propagation (additional fixings: {})",
+                    history.len()
+                )
+            }
+        }
+    }
+}
 
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///
@@ -15,7 +68,9 @@ use crate::{ATol, Bound, ConstraintID, Equality, VariableID};
 /// additional fields. During partial evaluation, the reason describes a row
 /// under the supplied and propagated fixings, including exact zeros from SOS1.
 /// The surrounding error context identifies the row in the instance. Use
-/// `format!("{error:#}")` to display both.
+/// `format!("{error:#}")` to display both. If propagation fixed additional
+/// variables, downcast the same error to [`InfeasibilityDerivation`] to
+/// inspect those steps independently of the contradiction.
 ///
 /// ```
 /// use ommx::{Bound, ConstraintID, Error, InfeasibleDetected};

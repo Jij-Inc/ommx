@@ -1,7 +1,7 @@
 use crate::{
     coeff, linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
-    DecisionVariable, Evaluate, InfeasibleDetected, Instance, OneHotConstraint, Sense,
-    Sos1Constraint,
+    DecisionVariable, Evaluate, InfeasibilityDerivation, InfeasibleDetected, Instance,
+    OneHotConstraint, PropagationReason, Sense, Sos1Constraint,
 };
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -320,6 +320,18 @@ proptest! {
                     };
                     prop_assert_eq!(*value, -b);
                     prop_assert!(error.to_string().contains("ConstraintID(3)"));
+                    let derivation = error.downcast_ref::<InfeasibilityDerivation>();
+                    if fixed.entries.contains_key(&1) {
+                        prop_assert!(derivation.is_none());
+                    } else {
+                        let Some(InfeasibilityDerivation::Propagation { history }) = derivation else {
+                            return Err(TestCaseError::fail("missing SOS1 propagation"));
+                        };
+                        prop_assert_eq!(history.len(), 1);
+                        prop_assert_eq!(history[0].variable_id, 1.into());
+                        prop_assert_eq!(history[0].value, 0.0);
+                        prop_assert_eq!(history[0].reason, PropagationReason::Sos1(7.into()));
+                    }
                 }
             } else {
                 result.unwrap();
@@ -362,6 +374,35 @@ fn binary_chain(equality: bool) -> Instance {
         .unwrap()
 }
 
+// Replay only the reported fixings, starting from the caller's state. The
+// reason for each new bit must already hold at that point in the derivation.
+fn replay_binary_chain(u: &State, error: &crate::Error) -> State {
+    let mut state = u.clone();
+    let Some(InfeasibilityDerivation::Propagation { history }) = error.downcast_ref() else {
+        return state;
+    };
+    assert!(!history.is_empty());
+    for fixing in history {
+        let id = fixing.variable_id.into_inner();
+        match fixing.reason {
+            PropagationReason::Sos1(row) => {
+                assert_eq!(row, 7.into());
+                assert!(id <= 1);
+                assert_eq!(state.entries[&(1 - id)], 1.0);
+                assert_eq!(fixing.value, 0.0);
+            }
+            PropagationReason::OneHot(row) => {
+                assert_eq!(row, 8.into());
+                assert!((1..=2).contains(&id));
+                assert_eq!(fixing.value, 1.0 - state.entries[&(3 - id)]);
+            }
+            other => panic!("unexpected reason: {other:?}"),
+        }
+        assert!(state.entries.insert(id, fixing.value).is_none());
+    }
+    state
+}
+
 #[test]
 fn contradictions_have_no_binary_completion() {
     let atol = ATol::new(0.125).unwrap();
@@ -391,11 +432,24 @@ fn contradictions_have_no_binary_completion() {
             }
             assert_eq!(borrowed, source);
             for error in [result.unwrap_err(), consumed.unwrap_err()] {
-                let id = match error.downcast_ref::<InfeasibleDetected>().unwrap() {
-                    InfeasibleDetected::Sos1MultipleNonzero { .. } => "Sos1ConstraintID(7)",
-                    InfeasibleDetected::OneHotAllZero { .. }
-                    | InfeasibleDetected::OneHotMultipleOnes { .. } => "OneHotConstraintID(8)",
+                let signal = error.downcast_ref::<InfeasibleDetected>().unwrap();
+                let replay = replay_binary_chain(&u, &error);
+                let x = &replay.entries;
+                let id = match signal {
+                    InfeasibleDetected::Sos1MultipleNonzero { .. } => {
+                        assert_eq!((x[&0], x[&1]), (1.0, 1.0));
+                        "Sos1ConstraintID(7)"
+                    }
+                    InfeasibleDetected::OneHotAllZero { .. } => {
+                        assert_eq!((x[&1], x[&2]), (0.0, 0.0));
+                        "OneHotConstraintID(8)"
+                    }
+                    InfeasibleDetected::OneHotMultipleOnes { .. } => {
+                        assert_eq!((x[&1], x[&2]), (1.0, 1.0));
+                        "OneHotConstraintID(8)"
+                    }
                     InfeasibleDetected::ConstantConstraint { value, .. } => {
+                        assert_eq!(x[&2], *value);
                         assert_eq!(*value, 1.0);
                         "ConstraintID(9)"
                     }
