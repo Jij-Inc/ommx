@@ -23,6 +23,8 @@ from ommx import (
     SampleSet,
     Sense,
     Solution,
+    Sos1Constraint,
+    Sos1ConstraintID,
 )
 
 
@@ -340,6 +342,45 @@ def test_fixed_trigger_propagates_and_preserves_inactive_condition(
     )
     assert restored.evaluate({1: 3}).feasible == (not indicator_on)
     assert restored.evaluate({1: 3}).feasible_relaxed == (not indicator_on)
+
+
+@pytest.mark.parametrize("value", [5e-7, 1e-6, 2e-6])
+def test_sos1_zero_tolerance_controls_indicator_promotion(value):
+    x = DecisionVariable.continuous(0)
+    z = DecisionVariable.binary(1)
+    y = DecisionVariable.continuous(2)
+    source = Instance.from_components(
+        sense=Sense.Minimize,
+        objective=y,
+        decision_variables=[x, z, y],
+        active_constraints={},
+        active_sos1_constraints={6: Sos1Constraint(variables=[x, z])},
+        active_indicator_constraints={
+            7: (y == 4 * x).with_indicator(z, trigger_value=0)
+        },
+    )
+    atol = 1e-6
+    partial = source.partial_evaluate({0: value}, atol=atol)
+    if value <= atol:
+        # Removing x from SOS1 leaves z free. Only fixing z triggers promotion.
+        assert partial.active_constraints[Sos1ConstraintID(6)].variables == [1]
+        assert IndicatorConstraintID(7) in partial.active_constraints
+        partial = partial.partial_evaluate({1: 0}, atol=atol)
+
+    # Above the tolerance, SOS1 already fixed z to zero in the first call.
+    inactive = partial.inactive_constraints
+    assert (
+        inactive[Sos1ConstraintID(6)].inactive_reason
+        == "ommx.Instance.partial_evaluate"
+    )
+    assert inactive[IndicatorConstraintID(7)].inactive_reason_parameters == {
+        "constraint_id": "8"
+    }
+    promoted = partial.active_constraints[ConstraintID(8)]
+    assert promoted.provenance[-1].original_id == IndicatorConstraintID(7)
+    # The body retains the exact continuous value even when SOS1 treats x as zero.
+    assert partial.evaluate({2: 4 * value}, atol=atol).feasible_relaxed
+    assert not partial.evaluate({2: 0}, atol=atol).feasible_relaxed
 
 
 @pytest.mark.parametrize("trigger_value", [0, 1])
