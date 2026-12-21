@@ -1,6 +1,7 @@
 use crate::{
     linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
-    DecisionVariable, Evaluate, Instance, OneHotConstraint, Sense, Sos1Constraint,
+    DecisionVariable, Evaluate, InfeasibleDetected, Instance, OneHotConstraint, Sense,
+    Sos1Constraint,
 };
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -52,8 +53,24 @@ proptest! {
         let instance = polynomial_instance();
         let atol = ATol::new(1e-6).unwrap();
         let direct = instance.evaluate(&state, atol).unwrap();
-        let partial = instance.clone().into_partial_evaluated(&u, atol).unwrap();
-        let split = partial.evaluate(&v, atol).unwrap();
+        let result = instance.clone().into_partial_evaluated(&u, atol);
+
+        // x0 + x2 and x0 + x1*x2 become constants precisely when each
+        // summand is fixed. A single zero factor also fixes the product.
+        let fixed = |i| u.entries.contains_key(&i);
+        let product_fixed = (fixed(1) && fixed(2))
+            || u.entries.get(&1) == Some(&0.0) || u.entries.get(&2) == Some(&0.0);
+        let contradiction = fixed(0) && (
+            (fixed(2) && direct.get_constraint_value(0.into()).unwrap().abs() > *atol)
+            || (product_fixed && direct.get_constraint_value(1.into()).unwrap() > *atol)
+        );
+        if contradiction {
+            let error = result.unwrap_err();
+            prop_assert!(error.is::<InfeasibleDetected>());
+            prop_assert!(!direct.feasible_relaxed());
+            return Ok(());
+        }
+        let split = result.unwrap().evaluate(&v, atol).unwrap();
 
         prop_assert_eq!(split.state(), direct.state());
         prop_assert_eq!(split.objective(), direct.objective());
@@ -252,5 +269,125 @@ proptest! {
         let mut borrowed = instance;
         borrowed.partial_evaluate(&u, atol).unwrap();
         prop_assert_eq!(borrowed, partial);
+    }
+}
+
+// x0 = 1 forces x1 = 0 via SOS1, then x2 = 1 via OneHot. These are exact
+// implications for canonical binary values at atol < 1/2. The regular row
+// x2 = 0 (or x2 <= 0) can therefore contradict even a single supplied fixing.
+fn binary_chain(equality: bool) -> Instance {
+    let x2 = linear!(2).into();
+    let row = if equality {
+        Constraint::equal_to_zero(x2)
+    } else {
+        Constraint::less_than_or_equal_to_zero(x2)
+    };
+    Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(crate::Function::Zero)
+        .decision_variables(
+            (0..3)
+                .map(|i| (i.into(), DecisionVariable::binary()))
+                .collect(),
+        )
+        .active_constraints(BTreeMap::from([(9.into(), row)]))
+        .active_sos1_constraints(BTreeMap::from([(
+            7.into(),
+            Sos1Constraint::new([0.into(), 1.into()].into()).unwrap(),
+        )]))
+        .active_one_hot_constraints(BTreeMap::from([(
+            8.into(),
+            OneHotConstraint::new([1.into(), 2.into()].into()).unwrap(),
+        )]))
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn contradictions_have_no_binary_completion() {
+    let atol = ATol::new(0.125).unwrap();
+    for equality in [false, true] {
+        let source = binary_chain(equality);
+        // Each coordinate of u is absent, 0 or 1. Independently enumerate
+        // every complete binary s extending u and evaluate the original rows.
+        for code in 0..27 {
+            let u = State::from_iter((0..3).filter_map(|i| match (code / 3_i32.pow(i)) % 3 {
+                0 => None,
+                d => Some((u64::from(i), f64::from(d - 1))),
+            }));
+            let has_completion = (0..8).any(|bits| {
+                let s = State::from_iter((0..3).map(|i| (i, f64::from((bits >> i) & 1))));
+                u.entries.iter().all(|(i, v)| s.entries[i] == *v)
+                    && source.evaluate(&s, atol).unwrap().feasible_relaxed()
+            });
+            let mut borrowed = source.clone();
+            let result = borrowed.partial_evaluate(&u, atol);
+            let consumed = source.clone().into_partial_evaluated(&u, atol);
+            // In this particular chain, propagation detects all conflicts.
+            // Only (0, 1, 0) is feasible and any other fixed bit rules it out.
+            if has_completion {
+                result.unwrap();
+                assert_eq!(borrowed, consumed.unwrap());
+                continue;
+            }
+            assert_eq!(borrowed, source);
+            for error in [result.unwrap_err(), consumed.unwrap_err()] {
+                let id = match error.downcast_ref::<InfeasibleDetected>().unwrap() {
+                    InfeasibleDetected::Sos1MultipleNonzero { .. } => "Sos1ConstraintID(7)",
+                    InfeasibleDetected::OneHotAllZero { .. }
+                    | InfeasibleDetected::OneHotMultipleOnes { .. } => "OneHotConstraintID(8)",
+                    InfeasibleDetected::ConstantConstraint { value, .. } => {
+                        assert_eq!(*value, 1.0);
+                        "ConstraintID(9)"
+                    }
+                    reason => panic!("unexpected reason: {reason:?}"),
+                };
+                assert!(error.to_string().contains(id));
+            }
+        }
+    }
+}
+
+#[test]
+fn constant_residuals_use_the_inclusive_boundary_on_both_paths() {
+    let atol = ATol::new(0.125).unwrap();
+    for equality in [false, true] {
+        let x = linear!(0).into();
+        let row = if equality {
+            Constraint::equal_to_zero(x)
+        } else {
+            Constraint::less_than_or_equal_to_zero(x)
+        };
+        let mut instance = Instance::new(
+            Sense::Minimize,
+            crate::Function::Zero,
+            BTreeMap::from([(0.into(), DecisionVariable::continuous())]),
+            BTreeMap::from([(6.into(), row)]),
+        )
+        .unwrap();
+        let before = instance.clone();
+        let sign = if equality { -1.0 } else { 1.0 };
+        let outside = sign * atol.next_up();
+        let state = State::from_iter([(0, outside)]);
+        for error in [
+            instance.partial_evaluate(&state, atol).unwrap_err(),
+            instance
+                .clone()
+                .into_partial_evaluated(&state, atol)
+                .unwrap_err(),
+        ] {
+            assert!(matches!(error.downcast_ref::<InfeasibleDetected>(),
+                Some(InfeasibleDetected::ConstantConstraint { value, .. }) if *value == outside));
+            assert!(error.to_string().contains("ConstraintID(6)"));
+        }
+        assert_eq!(instance, before);
+        let boundary = State::from_iter([(0, sign * *atol)]);
+        let consumed = before.into_partial_evaluated(&boundary, atol).unwrap();
+        instance.partial_evaluate(&boundary, atol).unwrap();
+        assert_eq!(instance, consumed);
+        assert!(instance
+            .evaluate(&State::default(), atol)
+            .unwrap()
+            .feasible_relaxed());
     }
 }

@@ -6,14 +6,15 @@
 
 use thiserror::Error;
 
-use crate::{Bound, ConstraintID};
+use crate::{ATol, Bound, ConstraintID, Equality, VariableID};
 
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///
 /// Downcast to this type to handle infeasibility regardless of its reason.
 /// Callers inspecting a particular reason must allow unknown variants and
-/// additional fields. Producers can use the named constructors without
-/// depending on a variant's complete representation.
+/// additional fields. During partial evaluation, the reason describes a row
+/// under the current fixings. The surrounding error context identifies that
+/// row in the instance. Use `format!("{error:#}")` to display both.
 ///
 /// ```
 /// use ommx::{Bound, ConstraintID, Error, InfeasibleDetected};
@@ -63,6 +64,47 @@ pub enum InfeasibleDetected {
         "The bound of `f(x)` in inequality constraint({id:?}) `f(x) <= 0` is positive: {bound:?}"
     )]
     InequalityConstraintBound { id: ConstraintID, bound: Bound },
+
+    /// Two fixed members already exceed the SOS1 zero tolerance.
+    #[non_exhaustive]
+    #[error(
+        "Multiple variables fixed to non-zero in SOS1 constraint: {:?} = {} and {:?} = {} (atol={})",
+        .first.0, .first.1, .second.0, .second.1, .atol.into_inner()
+    )]
+    Sos1MultipleNonzero {
+        first: (VariableID, f64),
+        second: (VariableID, f64),
+        atol: ATol,
+    },
+
+    /// Two fixed members of a OneHot row are both classified as one.
+    #[non_exhaustive]
+    #[error(
+        "Multiple variables fixed to 1 in one-hot constraint: {first:?} and {second:?} (atol={})",
+        .atol.into_inner()
+    )]
+    OneHotMultipleOnes {
+        first: VariableID,
+        second: VariableID,
+        atol: ATol,
+    },
+
+    /// No member of a OneHot row can still be selected.
+    #[non_exhaustive]
+    #[error("All variables in one-hot constraint are fixed to 0 (atol={})", .atol.into_inner())]
+    OneHotAllZero { atol: ATol },
+
+    /// Substitution leaves a constant residual outside the allowed tolerance.
+    #[non_exhaustive]
+    #[error(
+        "Fixed values leave constant residual {value} for {equality:?} (atol={})",
+        .atol.into_inner()
+    )]
+    ConstantConstraint {
+        equality: Equality,
+        value: f64,
+        atol: ATol,
+    },
 }
 
 impl InfeasibleDetected {

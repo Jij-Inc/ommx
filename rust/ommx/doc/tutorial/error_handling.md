@@ -24,8 +24,11 @@ recover a particular failure — either by downcast (when the failure
 arrived as `ommx::Error`) or by direct pattern matching (when an API
 returns the typed error directly):
 
-- [`InfeasibleDetected`](crate::InfeasibleDetected) — produced by [`Propagate`](crate::Propagate) when a constraint
-  becomes infeasible after substitution. The reason enum and its payloads are
+- [`InfeasibleDetected`](crate::InfeasibleDetected) — during partial evaluation,
+  SOS1 and OneHot propagation can detect contradictory fixings. An active
+  regular constraint can also reduce to a violating constant. The signal
+  applies to the fixed branch at the operation's tolerance. Successful partial
+  evaluation leaves feasibility open. The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.
 - [`InfeasibleOrUnboundedDetected`](crate::InfeasibleOrUnboundedDetected) — a
@@ -224,5 +227,5 @@ ommx::bail!(
 );
 
 // Signal expression — no tracing event, since callers recover it
-ommx::bail!(InfeasibleDetected);
+ommx::bail!(InfeasibleDetected::inequality_constraint_bound(id, bound));
 ```

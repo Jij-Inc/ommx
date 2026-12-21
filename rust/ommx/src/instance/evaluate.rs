@@ -11,7 +11,7 @@ use crate::{
     MissingStateEntries, Propagate, PropagateOutcome, UnknownStateEntries,
     UnverifiableDependentAssertion, VariableIDSet,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn ensure_state_value_is_finite(var_id: u64, value: f64) -> Result<()> {
     if !value.is_finite() {
@@ -201,6 +201,20 @@ struct PreparedStatePopulation<'a> {
     irrelevant_defaults: Vec<(VariableID, f64)>,
 }
 
+// A standalone row has no instance-local ID. Attach it to the mathematical
+// signal while preserving the original diagnostics for input and SDK errors.
+fn with_infeasibility_context(
+    id: impl std::fmt::Debug,
+) -> impl FnOnce(crate::Error) -> crate::Error {
+    move |error| {
+        if error.is::<crate::InfeasibleDetected>() {
+            error.context(format!("Partial evaluation of {id:?}"))
+        } else {
+            error
+        }
+    }
+}
+
 fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
     InactiveConstraintMetadata {
         skip_feasibility_check: false,
@@ -215,6 +229,22 @@ fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstra
         .parameters
         .insert("constraint_id".to_string(), new_id.into_inner().to_string());
     metadata
+}
+
+/// Keep the source of each promoted row and distinguish exact implications
+/// from choices made by propagation within the zero tolerance.
+#[derive(Default)]
+struct Propagation {
+    expanded: v1::State,
+    rounded_zeros: VariableIDSet,
+    rounded_indicators: BTreeSet<IndicatorConstraintID>,
+    promoted: BTreeMap<ConstraintID, IndicatorConstraintID>,
+}
+
+impl Propagation {
+    fn uses_rounded_zero(&self, row: &impl Evaluate) -> bool {
+        !self.rounded_zeros.is_empty() && !row.required_ids().is_disjoint(&self.rounded_zeros)
+    }
 }
 
 enum PartialEvaluatePlan {
@@ -250,14 +280,21 @@ impl PartialEvaluatePlan {
             .objective
             .partial_evaluate_replacement(&evaluation_state, atol)?;
 
+        // Finish all substitutions so a later arithmetic error stays visible.
+        let mut constant_check = Ok(());
         let mut active_constraint_replacements = BTreeMap::new();
         for (&id, constraint) in instance.constraint_collection.active() {
-            let Some(replacement) =
-                constraint.partial_evaluate_replacement(&evaluation_state, atol)?
-            else {
-                continue;
-            };
-            active_constraint_replacements.insert(id, replacement);
+            let replacement = constraint.partial_evaluate_replacement(&evaluation_state, atol)?;
+            constant_check = constant_check.and_then(|()| {
+                replacement
+                    .as_ref()
+                    .unwrap_or(constraint)
+                    .check_constant_feasibility(atol)
+                    .map_err(with_infeasibility_context(id))
+            });
+            if let Some(replacement) = replacement {
+                active_constraint_replacements.insert(id, replacement);
+            }
         }
 
         let mut active_indicator_replacements = BTreeMap::new();
@@ -279,10 +316,14 @@ impl PartialEvaluatePlan {
         }
 
         instance.ensure_constraint_id_capacity(pending_promotions.len())?;
+        constant_check?;
         let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
         if !pending_promotions.is_empty() {
             let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
             for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
+                constraint
+                    .check_constant_feasibility(atol)
+                    .map_err(with_infeasibility_context(indicator_id))?;
                 let new_id = ConstraintID::from(first_new_id + offset as u64);
                 indicator_deactivations
                     .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
@@ -593,6 +634,10 @@ impl Instance {
     /// canonicalization as [`Self::populate_state`] before propagation and
     /// substitution. This does not change partial evaluation's existing
     /// kind/bound validation and rejection contract.
+    ///
+    /// As in [`Self::partial_evaluate`], a detected contradiction of an active
+    /// row under these fixings returns [`crate::InfeasibleDetected`] in the
+    /// error chain. Success does not prove the remaining problem feasible.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
         self.partial_evaluate_in_place(state, atol)?;
         Ok(self)
@@ -674,13 +719,13 @@ impl Instance {
         self.canonicalize_supplied_state_values(&mut state, atol);
 
         // Phase 1: Propagate through special constraints (unit propagation).
-        let expanded_state = self.propagate_special_constraints(&state, atol)?;
+        let propagation = self.propagate_special_constraints(&state, atol)?;
 
         // Phase 2: Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
         // normalization below; they are not direct writes to fixed values.
         let mut dependent_assertions = BTreeMap::new();
-        for (id, value) in expanded_state.entries.iter() {
+        for (id, value) in propagation.expanded.entries.iter() {
             let var_id = VariableID::from(*id);
             let Some(dv) = self.decision_variables.get(&var_id) else {
                 return Err(crate::error!(
@@ -707,8 +752,32 @@ impl Instance {
         // Phase 3: Regular partial evaluation with normalized fixed values.
         // Special constraint collections are already handled by propagation — not called again.
         self.objective.partial_evaluate(&normalized_state, atol)?;
+        // Record references before substitution erases them. A promoted body
+        // may already have been rewritten in an earlier propagation round.
+        let mut rounded_rows = BTreeSet::new();
+        if !propagation.rounded_zeros.is_empty() {
+            for (&id, row) in self.constraint_collection.active() {
+                if propagation.uses_rounded_zero(row) {
+                    rounded_rows.insert(id);
+                }
+            }
+        }
         self.constraint_collection
             .partial_evaluate(&normalized_state, atol)?;
+        for (&id, row) in self.constraint_collection.active() {
+            if rounded_rows.contains(&id) {
+                continue;
+            }
+            if let Some(source) = propagation.promoted.get(&id) {
+                if !propagation.rounded_indicators.contains(source) {
+                    row.check_constant_feasibility(atol)
+                        .map_err(with_infeasibility_context(source))?;
+                }
+            } else {
+                row.check_constant_feasibility(atol)
+                    .map_err(with_infeasibility_context(id))?;
+            }
+        }
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
 
@@ -918,6 +987,19 @@ impl Evaluate for Instance {
             .build()?)
     }
 
+    /// # Errors
+    ///
+    /// Returns [`crate::InfeasibleDetected`] in the error chain if validated
+    /// fixings force an active SOS1 row to have two magnitudes above `atol`,
+    /// an active OneHot row to have multiple ones or all zeros, or an active
+    /// regular constraint to have a constant violation above `atol`. The error
+    /// context identifies the row. Invalid inputs and arithmetic failures are
+    /// separate errors. Any error leaves the instance unchanged.
+    ///
+    /// This conclusion applies to the fixed branch at the same `atol`. A zero
+    /// chosen by SOS1 propagation where nonzero values are allowed cannot by
+    /// itself justify rejecting the branch. Success does not imply feasibility.
+    ///
     /// # Postconditions
     ///
     /// Partial evaluation canonicalizes validated supplied coordinates before
@@ -1002,8 +1084,11 @@ impl Instance {
         &mut self,
         state: &v1::State,
         atol: ATol,
-    ) -> Result<v1::State> {
-        let mut expanded = state.clone();
+    ) -> Result<Propagation> {
+        let mut propagation = Propagation {
+            expanded: state.clone(),
+            ..Default::default()
+        };
         let mut changed = true;
 
         let inactive_metadata = partial_evaluate_inactive_metadata();
@@ -1014,9 +1099,11 @@ impl Instance {
             // --- OneHot constraints ---
             let one_hots = std::mem::take(&mut self.one_hot_constraint_collection);
             self.one_hot_constraint_collection =
-                one_hots.rewrite_active_rows_by_value(|_id, one_hot| {
-                    let (outcome, additional) = one_hot.propagate(&expanded, atol)?;
-                    merge_state(&mut expanded, additional, atol, &mut changed)?;
+                one_hots.rewrite_active_rows_by_value(|id, one_hot| {
+                    let (outcome, additional) = one_hot
+                        .propagate(&propagation.expanded, atol)
+                        .map_err(with_infeasibility_context(id))?;
+                    merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
                     Ok(match outcome {
                         PropagateOutcome::Active(one_hot) => ActiveRowRewrite::Active(one_hot),
                         PropagateOutcome::Consumed(one_hot) => {
@@ -1028,9 +1115,23 @@ impl Instance {
 
             // --- SOS1 constraints ---
             let sos1s = std::mem::take(&mut self.sos1_constraint_collection);
-            self.sos1_constraint_collection = sos1s.rewrite_active_rows_by_value(|_id, sos1| {
-                let (outcome, additional) = sos1.propagate(&expanded, atol)?;
-                merge_state(&mut expanded, additional, atol, &mut changed)?;
+            self.sos1_constraint_collection = sos1s.rewrite_active_rows_by_value(|id, sos1| {
+                let (outcome, additional) = sos1
+                    .propagate(&propagation.expanded, atol)
+                    .map_err(with_infeasibility_context(id))?;
+                // SOS1 only implies |x| <= atol. For canonical integer values
+                // this forces x = 0 when atol < 1. Other domains may admit
+                // nonzero completions that satisfy a different regular row.
+                for &key in additional.entries.keys() {
+                    let var = VariableID::from(key);
+                    let integral = self.decision_variables.get(&var).is_some_and(|dv| {
+                        matches!(dv.kind(), Kind::Binary | Kind::Integer | Kind::SemiInteger)
+                    });
+                    if !integral || *atol >= 1.0 {
+                        propagation.rounded_zeros.insert(var);
+                    }
+                }
+                merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
                 Ok(match outcome {
                     PropagateOutcome::Active(sos1) => ActiveRowRewrite::Active(sos1),
                     PropagateOutcome::Consumed(sos1) => {
@@ -1046,8 +1147,11 @@ impl Instance {
             let indicators = std::mem::take(&mut self.indicator_constraint_collection);
             self.indicator_constraint_collection =
                 indicators.rewrite_active_rows_by_value(|id, indicator| {
-                    let (outcome, additional) = indicator.propagate(&expanded, atol)?;
-                    merge_state(&mut expanded, additional, atol, &mut changed)?;
+                    if propagation.uses_rounded_zero(&indicator) {
+                        propagation.rounded_indicators.insert(id);
+                    }
+                    let (outcome, additional) = indicator.propagate(&propagation.expanded, atol)?;
+                    merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
                     Ok(match outcome {
                         PropagateOutcome::Active(indicator) => ActiveRowRewrite::Active(indicator),
                         PropagateOutcome::Consumed(indicator) => {
@@ -1078,6 +1182,7 @@ impl Instance {
                     })
                 })?;
             for (indicator_id, new_id, constraint) in promoted_constraints {
+                propagation.promoted.insert(new_id, indicator_id);
                 // Indicator triggered → promote inner constraint to regular constraint.
                 // Carry over the indicator's context into the regular collection's
                 // store and record the promotion in provenance. The original
@@ -1095,8 +1200,7 @@ impl Instance {
                     .insert_active_with_context(new_id, constraint, context)?;
             }
         }
-
-        Ok(expanded)
+        Ok(propagation)
     }
 }
 
@@ -1164,10 +1268,21 @@ mod tests {
         ) {
             let s1 = instance.evaluate(&state, ATol::default()).unwrap();
             let mut borrowed = instance.clone();
-            borrowed.partial_evaluate(&u, ATol::default()).unwrap();
-            let consumed = instance
-                .into_partial_evaluated(&u, ATol::default())
-                .unwrap();
+            let borrowed_result = borrowed.partial_evaluate(&u, ATol::default());
+            let consumed_result = instance.clone().into_partial_evaluated(&u, ATol::default());
+            if let Err(error) = borrowed_result {
+                for err in [error, consumed_result.unwrap_err()] {
+                    let signal = err.downcast_ref::<crate::InfeasibleDetected>();
+                    let Some(crate::InfeasibleDetected::ConstantConstraint { equality, value, atol, .. }) = signal else {
+                        return Err(TestCaseError::fail(format!("unexpected error: {err:#}")));
+                    };
+                    prop_assert!(!equality.is_satisfied(*value, *atol));
+                }
+                prop_assert_eq!(borrowed, instance);
+                prop_assert!(!s1.feasible_constraints_relaxed());
+                return Ok(());
+            }
+            let consumed = consumed_result.unwrap();
             prop_assert_eq!(&borrowed, &consumed);
 
             let s2 = consumed.evaluate(&v, ATol::default()).unwrap();
@@ -2087,6 +2202,12 @@ mod tests {
 
         let inactive_before = instance.inactive_one_hot_constraints().clone();
         let state = v1::State::from(HashMap::from([(4, 2.0)]));
+        let err = instance
+            .clone()
+            .partial_evaluate(&state, ATol::default())
+            .unwrap_err();
+        assert!(err.is::<crate::InfeasibleDetected>());
+        let state = v1::State::from(HashMap::from([(4, 0.0)]));
         assert!(matches!(
             PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
             Some(PartialEvaluatePlan::Replacement { .. })
@@ -2287,6 +2408,12 @@ mod tests {
             .build()
             .unwrap();
         let state = v1::State::from(HashMap::from([(1, 2.0)]));
+        let err = instance
+            .clone()
+            .partial_evaluate(&state, ATol::default())
+            .unwrap_err();
+        assert!(err.is::<crate::InfeasibleDetected>());
+        let state = v1::State::from(HashMap::from([(1, 0.0)]));
 
         assert!(matches!(
             PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
@@ -3122,6 +3249,7 @@ mod tests {
             .partial_evaluate(&v1::State::from(HashMap::from([(2, 1.0)])), ATol::default())
             .unwrap_err();
 
+        assert!(!error.is::<crate::InfeasibleDetected>());
         assert!(error.downcast_ref::<DecisionVariableError>().is_none());
         assert!(error
             .to_string()
@@ -3175,12 +3303,17 @@ mod tests {
             .unwrap();
         let before = instance.clone();
 
-        instance
+        let error = instance
             .partial_evaluate(
                 &v1::State::from(HashMap::from([(1, 0.0), (3, 1.0)])),
                 ATol::default(),
             )
             .unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<crate::InfeasibleDetected>(),
+            Some(crate::InfeasibleDetected::Sos1MultipleNonzero { .. })
+        ));
+        assert!(error.to_string().contains("Sos1ConstraintID(1)"));
 
         assert_eq!(instance, before);
     }

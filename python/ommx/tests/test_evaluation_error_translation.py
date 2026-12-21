@@ -1,4 +1,5 @@
 from ommx import ConstraintID, IndicatorConstraintID
+import math
 import sys
 
 import pytest
@@ -244,18 +245,131 @@ def test_partial_evaluate_reports_all_unknown_state_entries() -> None:
     assert "100" in str(error.value)
 
 
-def test_special_constraint_propagation_failure_falls_back_to_runtime_error() -> None:
+@pytest.mark.parametrize("value", [0.0, 1.0])
+def test_one_hot_contradiction_identifies_the_row(value: float) -> None:
     instance = _instance_with_one_hot_constraint()
+    with pytest.raises(
+        ommx.InfeasibleDetected,
+        match=rf"OneHotConstraintID\(0\).*fixed to {int(value)}",
+    ):
+        instance.partial_evaluate({1: value, 2: value})
+    assert instance.partial_evaluate({1: value}).evaluate({}).feasible
 
-    with pytest.raises(RuntimeError, match="fixed to 0"):
-        instance.partial_evaluate({1: 0.0, 2: 0.0})
+
+def test_sos1_contradiction_requires_two_valid_nonzeros() -> None:
+    xs = [ommx.DecisionVariable.continuous(i) for i in range(3)]
+    instance = ommx.Instance.from_components(
+        decision_variables=xs,
+        objective=0,
+        active_constraints={},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=xs)},
+        sense=ommx.Sense.Minimize,
+    )
+    atol = 0.125
+    outside = math.nextafter(atol, math.inf)
+    before = instance.to_v2_bytes()
+    with pytest.raises(
+        ommx.InfeasibleDetected,
+        match=r"Sos1ConstraintID\(7\).*VariableID\(0\).*VariableID\(1\)",
+    ):
+        instance.partial_evaluate({0: 1, 1: -outside}, atol=atol)
+    with pytest.raises(ValueError):
+        instance.partial_evaluate({0: 1, 1: 1, 2: math.inf}, atol=atol)
+    assert instance.to_v2_bytes() == before
+    partial = instance.partial_evaluate({0: 1, 1: -atol}, atol=atol)
+    assert partial.evaluate({}, atol=atol).feasible
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("equality", [False, True])
+def test_constant_contradiction_is_inclusive_at_atol(
+    fallback: bool, equality: bool
+) -> None:
+    x, y, z = [ommx.DecisionVariable.continuous(i) for i in range(3)]
+    instance = ommx.Instance.from_components(
+        decision_variables=[x, y, z],
+        objective=0,
+        active_constraints={13: x == 0 if equality else x <= 0},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=[y, z])}
+        if fallback
+        else {},
+        sense=ommx.Sense.Minimize,
+    )
+    atol = 0.125
+    sign = -1 if equality else 1
+    with pytest.raises(ommx.InfeasibleDetected, match=r"ConstraintID\(13\).*residual"):
+        instance.partial_evaluate({0: sign * math.nextafter(atol, math.inf)}, atol=atol)
+    partial = instance.partial_evaluate({0: sign * atol}, atol=atol)
+    assert partial.evaluate({1: 0, 2: 0}, atol=atol).feasible
+
+
+def test_sos1_zero_choice_alone_cannot_rule_out_a_completion() -> None:
+    z, w = [ommx.DecisionVariable.continuous(i) for i in range(2)]
+    atol = 0.125
+    instance = ommx.Instance.from_components(
+        decision_variables=[z, w],
+        objective=0,
+        active_constraints={3: 4 * w == 2 * atol},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=[z, w])},
+        sense=ommx.Sense.Minimize,
+    )
+    assert instance.evaluate({0: 1, 1: atol / 2}, atol=atol).feasible
+    partial = instance.partial_evaluate({0: 1}, atol=atol)
+    assert not partial.evaluate({}, atol=atol).feasible
+    with pytest.raises(ommx.InfeasibleDetected, match=r"ConstraintID\(3\)"):
+        instance.partial_evaluate({0: 1, 1: 0}, atol=atol)
+
+
+def test_inactive_contradiction_does_not_rule_out_the_active_problem() -> None:
+    x = ommx.DecisionVariable.binary(0)
+    instance = ommx.Instance.from_components(
+        decision_variables=[x],
+        objective=x,
+        active_constraints={7: x == 0},
+        sense=ommx.Sense.Minimize,
+    )
+    instance.deactivate_constraint(7, "reporting")
+    solution = instance.partial_evaluate({0: 1}).evaluate({})
+    assert solution.feasible_relaxed and not solution.feasible
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_only_triggered_indicators_can_contradict_fixings(fallback: bool) -> None:
+    z = ommx.DecisionVariable.binary(0)
+    w, x = [ommx.DecisionVariable.continuous(i) for i in (1, 2)]
+    instance = ommx.Instance.from_components(
+        decision_variables=[z, w, x],
+        objective=0,
+        active_constraints={},
+        active_indicator_constraints={
+            5: ommx.IndicatorConstraint(
+                indicator_variable=z,
+                function=4 * w - 0.25,
+                equality=ommx.Equality.EqualToZero,
+            )
+        },
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=[w, x])}
+        if fallback
+        else {},
+        sense=ommx.Sense.Minimize,
+    )
+    atol = 0.125
+    instance.partial_evaluate({1: 0}, atol=atol)
+    instance.partial_evaluate({0: 0, 1: 0}, atol=atol)
+    with pytest.raises(ommx.InfeasibleDetected, match=r"IndicatorConstraintID\(5\)"):
+        instance.partial_evaluate({0: 1, 1: 0}, atol=atol)
+    if fallback:
+        # The promoted body is already constant when regular rows are checked.
+        assert instance.evaluate({0: 1, 1: atol / 2, 2: 1}, atol=atol).feasible
+        instance.partial_evaluate({0: 1, 2: 1}, atol=atol)
 
 
 def test_derived_state_validation_failure_falls_back_to_runtime_error() -> None:
     instance = _instance_with_sos1_derived_bound_conflict()
 
-    with pytest.raises(RuntimeError, match="produced an invalid value"):
+    with pytest.raises(RuntimeError, match="produced an invalid value") as error:
         instance.partial_evaluate({2: 1.0})
+    assert not isinstance(error.value, ommx.InfeasibleDetected)
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,22 @@ on an individual named function still rewrites that function's expression.
 `state` accepts a {class}`~ommx.State` or an ID-to-value mapping. `atol` is the
 absolute tolerance. Passing `None` uses the default from {func}`~ommx.get_default_atol`.
 
+**Detecting an infeasible branch**
+
+Catch {class}`~ommx.InfeasibleDetected` when validated fixings prove that an
+active constraint has no feasible completion at the same `atol`. This applies
+when two SOS1 members have magnitude greater than `atol`, a OneHot row has
+multiple ones or only fixed zeros, or an active equality or inequality reduces
+to a constant whose violation exceeds `atol`. The exception identifies the
+constraint. It describes the branch under these fixings. Other branches may
+still be feasible.
+
+Invalid input and arithmetic errors are separate failures. Inactive rows do
+not establish infeasibility. SOS1 propagation can choose exact zero even when
+small nonzero values are allowed. A contradiction that depends on this choice
+alone does not establish infeasibility of the branch. Keep `atol` fixed across
+partial evaluation and evaluation.
+
 **A fixed subproblem is not necessarily equivalent to the original**
 
 For a binary variable, minimizing `x` has optimum zero, while fixing `x=1`

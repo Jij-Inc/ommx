@@ -2,6 +2,23 @@ use super::*;
 use crate::{Evaluate, VariableIDSet};
 
 impl Constraint<Created> {
+    /// A constant residual is independent of every remaining choice. The caller
+    /// must establish that the substitutions are necessary for every completion.
+    pub(crate) fn check_constant_feasibility(&self, atol: crate::ATol) -> crate::Result<()> {
+        if let Some(value) = crate::function::operation::as_constant(self.function()) {
+            crate::ensure!(value.is_finite(), "Non-finite constraint residual {value}");
+            if !self.equality.is_satisfied(value, atol) {
+                return Err(crate::InfeasibleDetected::ConstantConstraint {
+                    equality: self.equality,
+                    value,
+                    atol,
+                }
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     /// Prepare an intrinsic row replacement for the `Instance`-owned atomic
     /// partial-evaluation plan while preserving this constraint's equality.
     pub(crate) fn partial_evaluate_replacement(
