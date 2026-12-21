@@ -147,7 +147,7 @@ impl Instance {
         Ok((self, report))
     }
 
-    fn residual(&self, id: ConstraintID, equality: Equality) -> Result<Cow<'_, Linear>> {
+    fn linear_row(&self, id: ConstraintID, equality: Equality) -> Result<Cow<'_, Linear>> {
         self.active_constraints()
             .get(&id)
             .filter(|row| row.equality == equality)
@@ -159,12 +159,17 @@ impl Instance {
 
     fn fix(&self, fixes: &mut State, var: VariableID, value: f64, atol: ATol) -> Result<()> {
         let dv = &self.decision_variables()[&var];
-        let old = fixes.entries.insert(var.into_inner(), value);
-        if dv.check_value_consistency(var, value, atol).is_err() || old.is_some_and(|v| v != value)
-        {
+        if dv.check_value_consistency(var, value, atol).is_err() {
             crate::bail!(InfeasibleDetected::fixed_values(format!(
-                "Conflicting fixing {var:?} = {value}"
+                "{var:?} = {value} is outside its domain"
             )));
+        }
+        if let Some(old) = fixes.entries.insert(var.into_inner(), value) {
+            if old != value {
+                crate::bail!(InfeasibleDetected::fixed_values(format!(
+                    "Requests derive both {old} and {value} for {var:?}"
+                )));
+            }
         }
         Ok(())
     }
@@ -180,7 +185,7 @@ impl Instance {
         if !members.iter().any(|v| fixed.contains_key(v)) {
             return Ok(Some(()));
         }
-        let row = self.residual(id, Equality::EqualToZero)?;
+        let row = self.linear_row(id, Equality::EqualToZero)?;
         let (live, ones) = self.check_cardinality(id, &row, members, atol)?;
         let c = row.constant_term();
         let Some((_, scale)) = row.linear_terms().next() else {
@@ -255,7 +260,7 @@ impl Instance {
         {
             return Ok(Some(claims.clone()));
         }
-        let row = self.residual(id, Equality::LessThanOrEqualToZero)?;
+        let row = self.linear_row(id, Equality::LessThanOrEqualToZero)?;
         let selectors: VariableIDSet = claims.iter().map(|(&x, &c)| selector_id(x, c)).collect();
         crate::ensure!(
             selectors.len() == claims.len(),
@@ -295,7 +300,7 @@ impl Instance {
             };
             if fixed(x).is_some() {
                 for link in links.into_iter().flatten() {
-                    let residual = self.residual(link, Equality::LessThanOrEqualToZero)?;
+                    let residual = self.linear_row(link, Equality::LessThanOrEqualToZero)?;
                     crate::ensure!(
                         residual
                             .linear_terms()
@@ -360,7 +365,7 @@ impl Instance {
         let mut positive = var.bound().upper() <= 0.0;
         let mut negative = var.bound().lower() >= 0.0;
         for link in links.into_iter().flatten() {
-            let Ok(row) = self.residual(link, Equality::LessThanOrEqualToZero) else {
+            let Ok(row) = self.linear_row(link, Equality::LessThanOrEqualToZero) else {
                 continue;
             };
             if row.constant_term() == 0.0 && row.linear_terms().all(|(v, _)| v == x || v == y) {
@@ -375,6 +380,7 @@ impl Instance {
 
 // Bound every evaluation order for each possible number of ones. The constant
 // either comes last or was already included before the last addition of a.
+// Rounded addition is monotone, so updating just the two endpoints suffices.
 fn may_satisfy_binary_sum(a: f64, c: f64, n: usize, atol: ATol) -> bool {
     if atol.approx_is_zero(c) {
         return true;

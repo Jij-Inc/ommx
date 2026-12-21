@@ -72,7 +72,7 @@ pub enum Sos1BigMSelectorClaim {
     },
 }
 
-pub fn linked_selector(
+pub(super) fn linked_selector(
     claim: Sos1BigMSelectorClaim,
 ) -> Option<(VariableID, [Option<ConstraintID>; 2])> {
     use Sos1BigMSelectorClaim::*;
@@ -91,7 +91,7 @@ pub fn linked_selector(
     }
 }
 
-pub fn selector_id(member: VariableID, claim: Sos1BigMSelectorClaim) -> VariableID {
+pub(super) fn selector_id(member: VariableID, claim: Sos1BigMSelectorClaim) -> VariableID {
     linked_selector(claim).map_or(member, |(selector, _)| selector)
 }
 
