@@ -15,21 +15,21 @@ on an individual named function still rewrites that function's expression.
 `state` accepts a {class}`~ommx.State` or an ID-to-value mapping. `atol` is the
 absolute tolerance. Passing `None` uses the default from {func}`~ommx.get_default_atol`.
 
-**Detecting an infeasible branch**
+**Detecting infeasibility after propagation**
 
-Catch {class}`~ommx.InfeasibleDetected` when validated fixings prove that an
-active constraint has no feasible completion at the same `atol`. This applies
-when two SOS1 members have magnitude greater than `atol`, a OneHot row has
-multiple ones or only fixed zeros, or an active equality or inequality reduces
-to a constant whose violation exceeds `atol`. The exception identifies the
-constraint. It describes the branch under these fixings. Other branches may
-still be feasible.
+Catch {class}`~ommx.InfeasibleDetected` when supplied or propagated fixings
+make an active constraint infeasible. This happens when two SOS1 members
+have magnitude greater than `atol`, a OneHot row has multiple ones or all
+members fixed to zero, or an active equality or inequality reduces to a
+constant whose violation exceeds `atol`. The exception identifies the
+constraint. Invalid inputs and arithmetic errors are separate failures.
 
-Invalid input and arithmetic errors are separate failures. Inactive rows do
-not establish infeasibility. SOS1 propagation can choose exact zero even when
-small nonzero values are allowed. A contradiction that depends on this choice
-alone does not establish infeasibility of the branch. Keep `atol` fixed across
-partial evaluation and evaluation.
+For example, fixing `z=1` in `SOS1(z, w)` with `atol < 1` fixes an unfixed
+`w` to exactly zero, even if `w` is continuous. All other constraints use
+that exact zero. The exception applies to the problem after propagation.
+Direct evaluation of the original Instance may accept a candidate with
+a small nonzero `w` within `atol`. Keep `atol` fixed across partial evaluation
+and evaluation.
 
 **A fixed subproblem is not necessarily equivalent to the original**
 

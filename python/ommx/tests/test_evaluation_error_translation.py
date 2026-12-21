@@ -303,7 +303,7 @@ def test_constant_contradiction_is_inclusive_at_atol(
     assert partial.evaluate({1: 0, 2: 0}, atol=atol).feasible
 
 
-def test_sos1_zero_choice_alone_cannot_rule_out_a_completion() -> None:
+def test_sos1_propagated_zero_has_the_same_effect_as_an_explicit_zero() -> None:
     z, w = [ommx.DecisionVariable.continuous(i) for i in range(2)]
     atol = 0.125
     instance = ommx.Instance.from_components(
@@ -313,11 +313,20 @@ def test_sos1_zero_choice_alone_cannot_rule_out_a_completion() -> None:
         active_sos1_constraints={7: ommx.Sos1Constraint(variables=[z, w])},
         sense=ommx.Sense.Minimize,
     )
-    assert instance.evaluate({0: 1, 1: atol / 2}, atol=atol).feasible
-    partial = instance.partial_evaluate({0: 1}, atol=atol)
-    assert not partial.evaluate({}, atol=atol).feasible
-    with pytest.raises(ommx.InfeasibleDetected, match=r"ConstraintID\(3\)"):
-        instance.partial_evaluate({0: 1, 1: 0}, atol=atol)
+    # A supplied small continuous value survives substitution. Only an
+    # unfixed w is set to exactly zero by SOS1 propagation.
+    candidate = {0: 1, 1: atol / 2}
+    assert instance.evaluate(candidate, atol=atol).feasible
+    assert (
+        instance.partial_evaluate(candidate, atol=atol).evaluate({}, atol=atol).feasible
+    )
+    before = instance.to_v2_bytes()
+    for fixed in [{0: 1}, {0: 1, 1: 0}]:
+        with pytest.raises(
+            ommx.InfeasibleDetected, match=r"ConstraintID\(3\).*residual -0\.25"
+        ):
+            instance.partial_evaluate(fixed, atol=atol)
+        assert instance.to_v2_bytes() == before
 
 
 def test_inactive_contradiction_does_not_rule_out_the_active_problem() -> None:
@@ -359,9 +368,13 @@ def test_only_triggered_indicators_can_contradict_fixings(fallback: bool) -> Non
     with pytest.raises(ommx.InfeasibleDetected, match=r"IndicatorConstraintID\(5\)"):
         instance.partial_evaluate({0: 1, 1: 0}, atol=atol)
     if fallback:
-        # The promoted body is already constant when regular rows are checked.
+        # The promoted body uses the propagated zero and reports the original ID.
         assert instance.evaluate({0: 1, 1: atol / 2, 2: 1}, atol=atol).feasible
-        instance.partial_evaluate({0: 1, 2: 1}, atol=atol)
+        with pytest.raises(
+            ommx.InfeasibleDetected, match=r"IndicatorConstraintID\(5\)"
+        ):
+            instance.partial_evaluate({0: 1, 2: 1}, atol=atol)
+        instance.partial_evaluate({0: 0, 2: 1}, atol=atol)
 
 
 def test_derived_state_validation_failure_falls_back_to_runtime_error() -> None:

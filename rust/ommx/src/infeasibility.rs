@@ -13,8 +13,9 @@ use crate::{ATol, Bound, ConstraintID, Equality, VariableID};
 /// Downcast to this type to handle infeasibility regardless of its reason.
 /// Callers inspecting a particular reason must allow unknown variants and
 /// additional fields. During partial evaluation, the reason describes a row
-/// under the current fixings. The surrounding error context identifies that
-/// row in the instance. Use `format!("{error:#}")` to display both.
+/// under the supplied and propagated fixings, including exact zeros from SOS1.
+/// The surrounding error context identifies the row in the instance. Use
+/// `format!("{error:#}")` to display both.
 ///
 /// ```
 /// use ommx::{Bound, ConstraintID, Error, InfeasibleDetected};

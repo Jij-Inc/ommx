@@ -1,5 +1,5 @@
 use crate::{
-    linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
+    coeff, linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
     DecisionVariable, Evaluate, InfeasibleDetected, Instance, OneHotConstraint, Sense,
     Sos1Constraint,
 };
@@ -238,10 +238,7 @@ fn sos1_with_additional_fixings() -> impl Strategy<Value = Sos1Case> {
 // a cascade. Substitution of u and p then reconstructs the same assignment
 // as direct evaluation of u ∪ v. The remaining rows may still be infeasible.
 //
-// Agreement within atol alone is insufficient. For continuous SOS1(z, w),
-// take z = 1, w = atol/2 and 0 < atol < 1. Fixing z propagates w = 0.
-// Evaluation accepts the supplied w but uses the fixed zero, so the equality
-// 4w = 2*atol goes from residual 0 to absolute residual 2*atol and fails.
+// Agreement within atol alone is insufficient, as the next property shows.
 proptest! {
     #[test]
     fn partial_evaluation_preserves_feasibility_for_sos1_consistent_splits(
@@ -269,6 +266,68 @@ proptest! {
         let mut borrowed = instance;
         borrowed.partial_evaluate(&u, atol).unwrap();
         prop_assert_eq!(borrowed, partial);
+    }
+}
+
+// For SOS1(z, w) and 4w = b, direct evaluation accepts (1, b/4) whenever
+// |b| <= 4*atol. Fixing only z = 1 propagates w = 0 exactly. This leaves
+// the constant residual -b, so the operation must report a contradiction
+// precisely when |b| > atol, just as if the caller had supplied w = 0.
+// Scaling by powers of two keeps the comparison exact across the boundary.
+proptest! {
+    #[test]
+    fn propagated_continuous_zero_matches_explicit_zero(
+        tol in 1e-12_f64..0.5,
+        negative in any::<bool>(),
+        offset in 0..4,
+    ) {
+        let atol = ATol::new(tol).unwrap();
+        let magnitude = match offset {
+            0 => tol.next_down(),
+            1 => tol,
+            2 => tol.next_up(),
+            _ => 2.0 * tol,
+        };
+        let b = if negative { -magnitude } else { magnitude };
+        let residual = ((coeff!(4.0) * linear!(1)).unwrap() - coeff!(b)).unwrap();
+        let source = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(crate::Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (0.into(), DecisionVariable::binary()),
+                (1.into(), DecisionVariable::continuous()),
+            ]))
+            .active_constraints(BTreeMap::from([(
+                3.into(), Constraint::equal_to_zero(residual.into()),
+            )]))
+            .active_sos1_constraints(BTreeMap::from([(
+                7.into(), Sos1Constraint::new([0.into(), 1.into()].into()).unwrap(),
+            )]))
+            .build().unwrap();
+
+        let candidate = State::from_iter([(0, 1.0), (1, b / 4.0)]);
+        prop_assert!(source.evaluate(&candidate, atol).unwrap().feasible());
+        for fixed in [State::from_iter([(0, 1.0)]), State::from_iter([(0, 1.0), (1, 0.0)])] {
+            let mut borrowed = source.clone();
+            let result = borrowed.partial_evaluate(&fixed, atol);
+            let consumed = source.clone().into_partial_evaluated(&fixed, atol);
+            if b.abs() > tol {
+                prop_assert_eq!(&borrowed, &source);
+                for error in [result.unwrap_err(), consumed.unwrap_err()] {
+                    let reason = error.downcast_ref::<InfeasibleDetected>();
+                    let Some(InfeasibleDetected::ConstantConstraint { value, .. }) = reason else {
+                        return Err(TestCaseError::fail(format!("unexpected error: {error:#}")));
+                    };
+                    prop_assert_eq!(*value, -b);
+                    prop_assert!(error.to_string().contains("ConstraintID(3)"));
+                }
+            } else {
+                result.unwrap();
+                prop_assert_eq!(borrowed.fixed_decision_variable_value(1.into()), Some(0.0));
+                prop_assert!(borrowed.evaluate(&State::default(), atol).unwrap().feasible());
+                prop_assert_eq!(borrowed, consumed.unwrap());
+            }
+        }
     }
 }
 

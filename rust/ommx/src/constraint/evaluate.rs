@@ -2,8 +2,8 @@ use super::*;
 use crate::{Evaluate, VariableIDSet};
 
 impl Constraint<Created> {
-    /// A constant residual is independent of every remaining choice. The caller
-    /// must establish that the substitutions are necessary for every completion.
+    /// After substituting supplied and propagated fixings, no remaining
+    /// variable can change a constant residual.
     pub(crate) fn check_constant_feasibility(&self, atol: crate::ATol) -> crate::Result<()> {
         if let Some(value) = crate::function::operation::as_constant(self.function()) {
             crate::ensure!(value.is_finite(), "Non-finite constraint residual {value}");

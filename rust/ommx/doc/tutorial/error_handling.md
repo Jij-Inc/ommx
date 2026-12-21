@@ -27,8 +27,10 @@ returns the typed error directly):
 - [`InfeasibleDetected`](crate::InfeasibleDetected) — during partial evaluation,
   SOS1 and OneHot propagation can detect contradictory fixings. An active
   regular constraint can also reduce to a violating constant. The signal
-  applies to the fixed branch at the operation's tolerance. Successful partial
-  evaluation leaves feasibility open. The reason enum and its payloads are
+  applies after all supplied and propagated fixings, including exact zeros
+  from SOS1. Direct evaluation can accept a candidate whose small nonzero
+  values differ from those zeros. Successful partial evaluation leaves
+  feasibility open. The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.
 - [`InfeasibleOrUnboundedDetected`](crate::InfeasibleOrUnboundedDetected) — a

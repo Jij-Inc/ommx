@@ -11,7 +11,7 @@ use crate::{
     MissingStateEntries, Propagate, PropagateOutcome, UnknownStateEntries,
     UnverifiableDependentAssertion, VariableIDSet,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 fn ensure_state_value_is_finite(var_id: u64, value: f64) -> Result<()> {
     if !value.is_finite() {
@@ -231,20 +231,11 @@ fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstra
     metadata
 }
 
-/// Keep the source of each promoted row and distinguish exact implications
-/// from choices made by propagation within the zero tolerance.
-#[derive(Default)]
+/// The expanded state includes exact fixings from propagation. Track the
+/// original indicator IDs for diagnostics on promoted regular constraints.
 struct Propagation {
     expanded: v1::State,
-    rounded_zeros: VariableIDSet,
-    rounded_indicators: BTreeSet<IndicatorConstraintID>,
     promoted: BTreeMap<ConstraintID, IndicatorConstraintID>,
-}
-
-impl Propagation {
-    fn uses_rounded_zero(&self, row: &impl Evaluate) -> bool {
-        !self.rounded_zeros.is_empty() && !row.required_ids().is_disjoint(&self.rounded_zeros)
-    }
 }
 
 enum PartialEvaluatePlan {
@@ -636,8 +627,9 @@ impl Instance {
     /// kind/bound validation and rejection contract.
     ///
     /// As in [`Self::partial_evaluate`], a detected contradiction of an active
-    /// row under these fixings returns [`crate::InfeasibleDetected`] in the
-    /// error chain. Success does not prove the remaining problem feasible.
+    /// row under the supplied and propagated fixings returns
+    /// [`crate::InfeasibleDetected`] in the error chain. SOS1 propagates exact
+    /// zeros even for continuous variables. Success does not prove feasibility.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
         self.partial_evaluate_in_place(state, atol)?;
         Ok(self)
@@ -752,27 +744,12 @@ impl Instance {
         // Phase 3: Regular partial evaluation with normalized fixed values.
         // Special constraint collections are already handled by propagation — not called again.
         self.objective.partial_evaluate(&normalized_state, atol)?;
-        // Record references before substitution erases them. A promoted body
-        // may already have been rewritten in an earlier propagation round.
-        let mut rounded_rows = BTreeSet::new();
-        if !propagation.rounded_zeros.is_empty() {
-            for (&id, row) in self.constraint_collection.active() {
-                if propagation.uses_rounded_zero(row) {
-                    rounded_rows.insert(id);
-                }
-            }
-        }
         self.constraint_collection
             .partial_evaluate(&normalized_state, atol)?;
         for (&id, row) in self.constraint_collection.active() {
-            if rounded_rows.contains(&id) {
-                continue;
-            }
             if let Some(source) = propagation.promoted.get(&id) {
-                if !propagation.rounded_indicators.contains(source) {
-                    row.check_constant_feasibility(atol)
-                        .map_err(with_infeasibility_context(source))?;
-                }
+                row.check_constant_feasibility(atol)
+                    .map_err(with_infeasibility_context(source))?;
             } else {
                 row.check_constant_feasibility(atol)
                     .map_err(with_infeasibility_context(id))?;
@@ -989,16 +966,18 @@ impl Evaluate for Instance {
 
     /// # Errors
     ///
-    /// Returns [`crate::InfeasibleDetected`] in the error chain if validated
-    /// fixings force an active SOS1 row to have two magnitudes above `atol`,
-    /// an active OneHot row to have multiple ones or all zeros, or an active
-    /// regular constraint to have a constant violation above `atol`. The error
-    /// context identifies the row. Invalid inputs and arithmetic failures are
-    /// separate errors. Any error leaves the instance unchanged.
+    /// Returns [`crate::InfeasibleDetected`] when supplied or propagated fixings
+    /// leave an active SOS1 row with two magnitudes above `atol`, an active
+    /// OneHot row with multiple ones or all zeros, or an active regular row with
+    /// constant violation above `atol`. The error context identifies the row.
+    /// Invalid inputs and arithmetic failures are separate errors. Any error
+    /// leaves the instance unchanged. Success does not imply feasibility.
     ///
-    /// This conclusion applies to the fixed branch at the same `atol`. A zero
-    /// chosen by SOS1 propagation where nonzero values are allowed cannot by
-    /// itself justify rejecting the branch. Success does not imply feasibility.
+    /// Once one SOS1 member is classified as nonzero, propagation fixes every
+    /// remaining unfixed member to exactly zero, including continuous variables.
+    /// The signal applies to the problem with those fixings. Direct evaluation
+    /// of the original instance can accept a different candidate with small
+    /// nonzero values within `atol`.
     ///
     /// # Postconditions
     ///
@@ -1087,7 +1066,7 @@ impl Instance {
     ) -> Result<Propagation> {
         let mut propagation = Propagation {
             expanded: state.clone(),
-            ..Default::default()
+            promoted: BTreeMap::new(),
         };
         let mut changed = true;
 
@@ -1119,18 +1098,8 @@ impl Instance {
                 let (outcome, additional) = sos1
                     .propagate(&propagation.expanded, atol)
                     .map_err(with_infeasibility_context(id))?;
-                // SOS1 only implies |x| <= atol. For canonical integer values
-                // this forces x = 0 when atol < 1. Other domains may admit
-                // nonzero completions that satisfy a different regular row.
-                for &key in additional.entries.keys() {
-                    let var = VariableID::from(key);
-                    let integral = self.decision_variables.get(&var).is_some_and(|dv| {
-                        matches!(dv.kind(), Kind::Binary | Kind::Integer | Kind::SemiInteger)
-                    });
-                    if !integral || *atol >= 1.0 {
-                        propagation.rounded_zeros.insert(var);
-                    }
-                }
+                // Once classified, a propagated zero is a fixing for every
+                // subsequent substitution, including in continuous expressions.
                 merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
                 Ok(match outcome {
                     PropagateOutcome::Active(sos1) => ActiveRowRewrite::Active(sos1),
@@ -1147,9 +1116,6 @@ impl Instance {
             let indicators = std::mem::take(&mut self.indicator_constraint_collection);
             self.indicator_constraint_collection =
                 indicators.rewrite_active_rows_by_value(|id, indicator| {
-                    if propagation.uses_rounded_zero(&indicator) {
-                        propagation.rounded_indicators.insert(id);
-                    }
                     let (outcome, additional) = indicator.propagate(&propagation.expanded, atol)?;
                     merge_state(&mut propagation.expanded, additional, atol, &mut changed)?;
                     Ok(match outcome {
