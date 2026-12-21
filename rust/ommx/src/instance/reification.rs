@@ -1,13 +1,12 @@
 //! Reconcile claims made before substitution with the active regular rows.
 
 use super::{
-    for_each_constraint_collection,
     sos1_promotion::{linked_selector, selector_id},
     Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
-    v1::State, ATol, ConstraintID, Equality, Evaluate, InfeasibleDetected, Kind, Linear,
-    LinearMonomial, OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
+    v1::State, ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
+    OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
 };
 use std::{
     borrow::Cow,
@@ -18,8 +17,9 @@ type Claims = BTreeMap<VariableID, Claim>;
 
 /// Each source maps to its promoted ID, `Ok(None)` if left regular, or a rejection.
 /// An ID records a promotion even if propagation then deactivated the new row.
-/// Untouched requests retain the native promotion's finite-tolerance limitations.
-/// Derived fixes are optional if propagation could exclude a feasible value.
+/// Reduced requests have the same projection and tolerance limits as native promotion.
+/// Propagation conflicts concern the instance after this and earlier promotions,
+/// whose original rows may admit more points at the same tolerance.
 pub type ReifiedPromotion<ID> = BTreeMap<ConstraintID, Result<Option<ID>>>;
 
 impl Instance {
@@ -42,24 +42,15 @@ impl Instance {
                 pending.insert(id);
             }
         }
-        // Untouched rows still get native promotion, but a tiny equality
-        // can admit all zeros. Do not propagate a contradiction through it.
-        if !fixes.entries.is_empty()
-            && pending.iter().any(|&id| {
-                self.residual(id, Equality::EqualToZero).is_ok_and(|row| {
-                    let c = row.constant_term();
-                    c != 0. && atol.approx_is_zero(c)
-                })
-            })
-        {
-            fixes.entries.clear();
-        }
         let promoted = self.promote_one_hot(&pending);
         self.finish_reification(atol, fixes, report, promoted)
     }
 
     /// Promote SOS1 formulations using the claims made before substitution.
     /// Links of fixed members and selectors remain regular constraints.
+    /// As in native promotion, retained checks can observe reconstructed selectors.
+    /// Only discrete off members are fixed directly. Native SOS1 propagation can
+    /// still set a continuous member to zero.
     /// Use the same tolerance for substitution, promotion, and evaluation.
     ///
     /// This consumes the instance even on failure. Downcast the outer error to
@@ -72,27 +63,11 @@ impl Instance {
         let mut pending = BTreeMap::new();
         let mut report = BTreeMap::new();
         let mut fixes = State::default();
-        // A dependency or a feasibility check may observe a noncanonical selector.
-        let mut observed = self.decision_variable_dependency().required_ids();
-        for_each_constraint_collection!(created, self, |_, collection| {
-            for (row, metadata) in collection.inactive().values() {
-                if !metadata.skip_feasibility_check {
-                    observed.extend(row.required_ids());
-                }
-            }
-        });
         for (&id, claims) in request {
-            let outcome = self.reify_sos1(id, claims, atol, &mut fixes, &observed);
+            let outcome = self.reify_sos1(id, claims, atol, &mut fixes);
             if let Some(reduced) = pending_request(&mut report, id, outcome)? {
                 pending.insert(id, reduced);
             }
-        }
-        if !fixes.entries.is_empty()
-            && pending
-                .values()
-                .any(|claims| !self.can_project(claims, &observed))
-        {
-            fixes.entries.clear();
         }
         let promoted = self.promote_sos1_big_m(&pending);
         self.finish_reification(atol, fixes, report, promoted)
@@ -110,7 +85,7 @@ impl Instance {
                 .into_iter()
                 .map(|(id, result)| (id, result.map(Some))),
         );
-        let instance = if fixes.entries.is_empty() || self.may_force_approximate_zero(&fixes) {
+        let instance = if fixes.entries.is_empty() {
             self
         } else {
             self.into_partial_evaluated(&fixes, atol).map_err(|e| {
@@ -121,29 +96,6 @@ impl Instance {
             })?
         };
         Ok((instance, report))
-    }
-
-    // Only our fixes and OneHot propagation can supply a nonzero value.
-    // SOS1 would then set every other member to exactly zero.
-    fn may_force_approximate_zero(&self, fixes: &State) -> bool {
-        if self.active_sos1_constraints().is_empty() {
-            return false;
-        }
-        let may_be_one: VariableIDSet = self
-            .active_one_hot_constraints()
-            .values()
-            .flat_map(|row| &row.variables)
-            .copied()
-            .collect();
-        self.active_sos1_constraints().values().any(|row| {
-            row.variables.iter().any(|v| {
-                let kind = self.decision_variables()[v].kind();
-                !matches!(kind, Kind::Integer | Kind::Binary)
-            }) && row
-                .variables
-                .iter()
-                .any(|v| may_be_one.contains(v) || fixes.entries.get(&v.into_inner()) == Some(&1.0))
-        })
     }
 
     fn residual(&self, id: ConstraintID, equality: Equality) -> Result<Cow<'_, Linear>> {
@@ -196,17 +148,15 @@ impl Instance {
         if c.signum() == a.signum() && !atol.approx_is_zero(c) {
             return Err(contradiction(id));
         }
-        crate::ensure!(
-            !atol.approx_is_zero(a),
-            "OneHot coefficient within tolerance in {id:?}"
-        );
+        if c == -a && (live.len() > 1 || atol.approx_is_zero(a)) {
+            return Ok(Some(()));
+        }
         match ones {
-            0 if c == -a && live.len() > 1 => Ok(Some(())),
-            0 if c == -a => {
+            _ if c == -a => {
                 self.fix(fixes, *live.first().unwrap(), 1.0, atol)?;
                 Ok(None)
             }
-            1 if c == 0.0 => {
+            1 if c == 0.0 && !atol.approx_is_zero(a) => {
                 for v in live {
                     self.fix(fixes, v, 0.0, atol)?;
                 }
@@ -252,7 +202,6 @@ impl Instance {
         claims: &Claims,
         atol: ATol,
         fixes: &mut State,
-        observed: &VariableIDSet,
     ) -> Result<Option<Claims>> {
         let fixed = |v| self.fixed_decision_variable_value(v);
         if !claims
@@ -333,10 +282,6 @@ impl Instance {
             return Err(contradiction(id));
         }
         let full = ones == 1 || !forced.is_empty();
-        crate::ensure!(
-            full || self.can_project(&reduced, observed),
-            "Cannot verify residual selector projection at {id:?}"
-        );
         if full {
             for y in live {
                 self.fix(fixes, y, f64::from(forced.contains(&y)), atol)?;
@@ -348,44 +293,6 @@ impl Instance {
             }
         }
         Ok((!full && !reduced.is_empty()).then_some(reduced))
-    }
-
-    fn can_project(&self, claims: &Claims, observed: &VariableIDSet) -> bool {
-        claims.iter().all(|(&x, &claim)| {
-            linked_selector(claim).is_none_or(|(y, links)| {
-                !observed.contains(&y) && self.preserves_link_tolerance(x, y, links)
-            })
-        })
-    }
-
-    // Native promotion checks mathematical projection. Unit links covering
-    // the original bounds also agree with signum's zero test at this atol.
-    fn preserves_link_tolerance(
-        &self,
-        x: VariableID,
-        y: VariableID,
-        links: [Option<ConstraintID>; 2],
-    ) -> bool {
-        let vars = self.decision_variables();
-        let (Some(var), Some(selector)) = (vars.get(&x), vars.get(&y)) else {
-            return false;
-        };
-        let bound = var.bound();
-        matches!(var.kind(), Kind::Integer | Kind::Continuous)
-            && bound.lower() <= 0.
-            && bound.upper() >= 0.
-            && selector.bound().upper() == 1.
-            && links.into_iter().flatten().all(|link| {
-                self.residual(link, Equality::LessThanOrEqualToZero)
-                    .is_ok_and(|row| {
-                        let m = -coefficient(&row, y);
-                        match coefficient(&row, x) {
-                            1.0 => m >= bound.upper(),
-                            -1.0 => m >= -bound.lower(),
-                            _ => false,
-                        }
-                    })
-            })
     }
 
     // Exclude each sign by the domain or by a link at the nearest nonzero

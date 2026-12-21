@@ -341,11 +341,12 @@ fn one_hot_coefficient_no_larger_than_tolerance_cannot_force_a_bit() {
 }
 
 #[test]
-fn a_one_hot_implication_must_not_round_an_active_sos1_member_to_zero() {
+fn a_continuous_zero_outside_the_domain_does_not_prove_infeasibility() {
     let atol = ATol::default();
     let mut model = binary(&[(10, &[1, 2], -1.)]);
+    let z = Dv::new(Kind::Continuous, Bound::new(1.5 * *atol, 1.).unwrap(), atol).unwrap();
     model
-        .add_decision_variable(5.into(), member(Kind::Continuous), Default::default())
+        .add_decision_variable(5.into(), z, Default::default())
         .unwrap();
     model
         .add_sos1_constraint(
@@ -354,27 +355,40 @@ fn a_one_hot_implication_must_not_round_an_active_sos1_member_to_zero() {
         )
         .unwrap();
     let model = fix(model, &[(1, 0.)], atol);
-    let (out, _) = model
-        .reify_and_promote_one_hot(&BTreeMap::from([(10.into(), variables(&[1, 2]))]), atol)
-        .unwrap();
-    assert_eq!(out.fixed_decision_variable_value(5.into()), None);
-    assert!(out
+    assert!(model
         .evaluate(&State::from_iter([(2, 1.), (5, *atol)]), atol)
         .unwrap()
         .feasible());
+    let error = model
+        .reify_and_promote_one_hot(&BTreeMap::from([(10.into(), variables(&[1, 2]))]), atol)
+        .unwrap_err();
+    assert!(!error.is::<InfeasibleDetected>());
 }
 
 #[test]
-fn a_scaled_live_link_can_need_one_for_a_member_below_tolerance() {
+fn a_scaled_reduced_request_does_not_block_unrelated_fixes() {
     let atol = ATol::default();
-    let (model, request) = big_m(Kind::Continuous, 1000.);
-    let model = fix(model, &[(2, 0.)], atol);
+    let (mut model, mut request) = big_m(Kind::Integer, 2.);
+    for v in [20, 21] {
+        model
+            .add_decision_variable(v.into(), Dv::binary(), Default::default())
+            .unwrap();
+    }
+    let card = model
+        .add_constraint(
+            Constraint::less_than_or_equal_to_zero(sum(&[20, 21], -1.)),
+            Default::default(),
+        )
+        .unwrap();
+    request.insert(
+        card,
+        BTreeMap::from([(20.into(), Claim::Reused), (21.into(), Claim::Reused)]),
+    );
+    let model = fix(model, &[(12, 0.), (20, 1.)], atol);
     let (out, report) = model.reify_and_promote_sos1_big_m(&request, atol).unwrap();
-    assert!(report[&100.into()].is_err());
-    assert!(out
-        .evaluate(&State::from_iter([(1, 5e-7), (11, 1.), (12, 0.)]), atol)
-        .unwrap()
-        .feasible());
+    assert!(matches!(report[&100.into()], Ok(Some(_))));
+    assert_eq!(out.fixed_decision_variable_value(2.into()), Some(0.));
+    assert_eq!(out.fixed_decision_variable_value(21.into()), Some(0.));
 }
 
 #[test]
@@ -397,41 +411,41 @@ fn off_selector_drops_out_but_its_link_stays_active() {
 }
 
 #[test]
-fn native_tolerance_difference_is_not_an_infeasibility_witness() {
+fn conflicts_refer_to_the_instance_after_promotion() {
     let atol = ATol::default();
-    let mut instance = binary(&[(10, &[1, 2, 3], -1.)]);
-    let row = Constraint::equal_to_zero(linear(&[(2, *atol), (3, *atol)], -*atol));
-    let id = instance.add_constraint(row, Default::default()).unwrap();
-    let model = fix(instance, &[(1, 1.)], atol);
-    assert!(model
-        .evaluate(&State::from_iter([(2, 0.), (3, 0.)]), atol)
-        .unwrap()
-        .feasible());
-    let request = BTreeMap::from([(10.into(), variables(&[1, 2, 3])), (id, variables(&[2, 3]))]);
-    let (_, report) = model.reify_and_promote_one_hot(&request, atol).unwrap();
-    assert!(matches!(report[&id], Ok(Some(_))));
+    for earlier in [false, true] {
+        let mut instance = binary(&[(10, &[1, 2, 3], -1.)]);
+        let row = Constraint::equal_to_zero(linear(&[(2, *atol), (3, *atol)], -*atol));
+        let id = instance.add_constraint(row, Default::default()).unwrap();
+        let mut model = fix(instance, &[(1, 1.)], atol);
+        assert!(model
+            .evaluate(&State::from_iter([(2, 0.), (3, 0.)]), atol)
+            .unwrap()
+            .feasible());
+        let mut request = BTreeMap::from([(10.into(), variables(&[1, 2, 3]))]);
+        if earlier {
+            model.promote_one_hot(&BTreeSet::from([id]))[&id]
+                .as_ref()
+                .unwrap();
+        } else {
+            request.insert(id, variables(&[2, 3]));
+        }
+        let err = model.reify_and_promote_one_hot(&request, atol).unwrap_err();
+        assert!(err.is::<InfeasibleDetected>());
+    }
 }
 
 #[test]
-fn inactive_feasibility_check_can_still_require_a_noncanonical_selector() {
+fn tiny_equality_does_not_suppress_an_independent_fix() {
     let atol = ATol::default();
-    let (mut model, request) = big_m(Kind::Integer, 1.);
-    let id = model
-        .add_constraint(
-            Constraint::equal_to_zero(sum(&[11], -1.)),
-            Default::default(),
-        )
-        .unwrap();
-    model
-        .deactivate_constraint(id, "retained check".into(), [], false)
-        .unwrap();
-    let model = fix(model, &[(2, 0.)], atol);
-    let (out, report) = model.reify_and_promote_sos1_big_m(&request, atol).unwrap();
-    assert!(report[&100.into()].is_err());
-    assert!(out
-        .evaluate(&State::from_iter([(1, 0.), (11, 1.), (12, 0.)]), atol)
-        .unwrap()
-        .feasible());
+    let mut instance = binary(&[(10, &[1, 2], -1.)]);
+    let row = Constraint::equal_to_zero(linear(&[(3, *atol), (4, *atol)], -*atol));
+    let id = instance.add_constraint(row, Default::default()).unwrap();
+    let model = fix(instance, &[(1, 1.), (3, 0.)], atol);
+    let request = BTreeMap::from([(10.into(), variables(&[1, 2])), (id, variables(&[3, 4]))]);
+    let (out, report) = model.reify_and_promote_one_hot(&request, atol).unwrap();
+    assert!(matches!(report[&id], Ok(Some(_))));
+    assert_eq!(out.fixed_decision_variable_value(2.into()), Some(0.));
 }
 
 #[test]
