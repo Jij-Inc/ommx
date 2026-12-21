@@ -41,6 +41,8 @@ use crate::{
 use num::ToPrimitive;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) const PROMOTION_REASON: &str = "promoted validated SOS1 Big-M formulation";
+
 /// Claimed selector role for one member of an SOS1 Big-M formulation.
 ///
 /// This is an unchecked claim, not a verified fact.
@@ -675,7 +677,7 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
                             id,
                             InactiveConstraintMetadata {
                                 skip_feasibility_check: false,
-                                reason: "promoted validated SOS1 Big-M formulation".to_string(),
+                                reason: PROMOTION_REASON.to_string(),
                                 parameters: [(
                                     "sos1_constraint_id".to_string(),
                                     planned.sos1_constraint_id.to_string(),

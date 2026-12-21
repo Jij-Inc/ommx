@@ -599,6 +599,26 @@ impl Instance {
         Ok(self)
     }
 
+    pub(super) fn apply_derived_fixes(mut self, fixes: &v1::State, atol: ATol) -> Result<Self> {
+        if let Err(error) = self.partial_evaluate_in_place(fixes, atol) {
+            let conflict = error.downcast::<crate::infeasibility::PropagationConflict>()?;
+            // Propagation leaves inactive regular rows intact even on failure.
+            let uncertain = self.inactive_constraints().values().any(|(row, metadata)| {
+                matches!(
+                    metadata.reason.as_str(),
+                    one_hot_promotion::PROMOTION_REASON | sos1_promotion::PROMOTION_REASON
+                ) && row.function().linear_terms().is_some_and(|mut terms| {
+                    terms.any(|(_, a)| atol.approx_is_zero(a.into_inner()))
+                })
+            });
+            if uncertain {
+                return Err(conflict.into());
+            }
+            return Err(crate::InfeasibleDetected::fixed_values(conflict.0).into());
+        }
+        Ok(self)
+    }
+
     fn partial_evaluate_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
         if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(self, state, atol)? {
             self.commit_partial_evaluate_plan(plan, atol);

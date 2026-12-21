@@ -35,10 +35,12 @@ impl Instance {
     /// Use the same tolerance for substitution, promotion, and evaluation.
     ///
     /// A local contradiction is a [`ReifiedPromotion::Infeasible`] outcome.
-    /// Failure to apply the combined fixes consumes the instance. Downcast
-    /// the outer error to [`InfeasibleDetected`] to identify a conflict.
-    /// A conflict concerns the instance after this and earlier promotions,
-    /// whose original rows may admit more points at the same tolerance.
+    /// Failure to apply the combined fixes consumes the instance. Only an
+    /// outer [`InfeasibleDetected`] certifies a conflict. Directly conflicting
+    /// fixes qualify. For conflicts during propagation, we withhold the
+    /// certificate if a retained OneHot or SOS1 promotion source has a
+    /// coefficient with `|a| <= atol`. Dropping source rows or their metadata
+    /// removes this safeguard.
     pub fn reify_and_promote_one_hot(
         self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
@@ -132,12 +134,7 @@ impl Instance {
             }
         }
         if !fixes.entries.is_empty() {
-            self = self.into_partial_evaluated(&fixes, atol).map_err(|e| {
-                match e.downcast::<crate::infeasibility::PropagationConflict>() {
-                    Ok(conflict) => InfeasibleDetected::fixed_values(conflict.0).into(),
-                    Err(other) => other,
-                }
-            })?;
+            self = self.apply_derived_fixes(&fixes, atol)?;
         }
         for (&id, outcome) in &mut report {
             if matches!(outcome, LeftRegular) && determined(&self, &request[&id]) {
