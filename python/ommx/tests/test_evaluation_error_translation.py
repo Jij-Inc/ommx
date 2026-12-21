@@ -53,16 +53,14 @@ def _dependent_instance_y_eq_scaled_x(coefficient: float) -> ommx.Instance:
     return instance
 
 
-def _instance_with_sos1_derived_bound_conflict() -> ommx.Instance:
-    variables = [
-        ommx.DecisionVariable.continuous(1, lower=1.0, upper=2.0),
-        ommx.DecisionVariable.continuous(2),
-    ]
+def _instance_with_sos1_lower_bound(*, as_row: bool = False) -> ommx.Instance:
+    w = ommx.DecisionVariable.continuous(1, lower=0.0 if as_row else 1.0, upper=2.0)
+    z = ommx.DecisionVariable.continuous(2)
     return ommx.Instance.from_components(
-        decision_variables=variables,
+        decision_variables=[w, z],
         objective=0,
-        active_constraints={},
-        active_sos1_constraints={0: ommx.Sos1Constraint(variables=variables)},
+        active_constraints={9: w >= 1} if as_row else {},
+        active_sos1_constraints={0: ommx.Sos1Constraint(variables=[w, z])},
         sense=ommx.Sense.Minimize,
     )
 
@@ -540,12 +538,29 @@ def test_only_triggered_indicators_can_contradict_fixings(fallback: bool) -> Non
         instance.partial_evaluate({0: 0, 2: 1}, atol=atol)
 
 
-def test_derived_state_validation_failure_falls_back_to_runtime_error() -> None:
-    instance = _instance_with_sos1_derived_bound_conflict()
+@pytest.mark.parametrize("as_row", [False, True])
+def test_propagated_zero_contradicts_lower_bound_in_either_form(as_row: bool) -> None:
+    instance = _instance_with_sos1_lower_bound(as_row=as_row)
+    with pytest.raises(ommx.InfeasibleDetected) as error:
+        instance.partial_evaluate({2: 1.0}, atol=0.125)
+    message = str(error.value)
+    assert error.value.explain() == message
+    assert "1. Sos1ConstraintID(0)  x2 = 1  =>  x1 = 0" in message
+    if as_row:
+        assert "Conflict in ConstraintID(9)" in message
+    else:
+        assert (
+            "Conflict in VariableID(1): fixed value 0 is outside [1, 2] (atol=0.125)"
+            in message
+        )
+    assert instance.evaluate({1: 1, 2: 0}, atol=0.125).feasible
 
-    with pytest.raises(RuntimeError, match="produced an invalid value") as error:
-        instance.partial_evaluate({2: 1.0})
-    assert not isinstance(error.value, ommx.InfeasibleDetected)
+
+@pytest.mark.parametrize("state", [{1: 0.0}, {1: 0.0, 2: 1.0}])
+def test_supplied_zero_outside_bound_is_invalid_input(state: dict[int, float]) -> None:
+    instance = _instance_with_sos1_lower_bound()
+    with pytest.raises(ValueError, match="Substituted value for ID=1"):
+        instance.partial_evaluate(state, atol=0.125)
 
 
 @pytest.mark.parametrize(

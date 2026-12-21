@@ -220,6 +220,32 @@ impl Propagation<'_> {
     }
 
     #[cold]
+    fn fixing_error(
+        &self,
+        id: VariableID,
+        value: f64,
+        error: DecisionVariableError,
+    ) -> crate::Error {
+        // Only classify a bound conflict after the variable rejected the
+        // fixing. Semi-variables can admit zero outside their interval.
+        match error {
+            DecisionVariableError::SubstitutedValueInconsistent { bound, atol, .. }
+                if !bound.contains(value, atol)
+                    && self.journal.iter().any(|&(var, _)| var == id) =>
+            {
+                let conflict = crate::InfeasibleDetected::VariableBound {
+                    id,
+                    value,
+                    bound,
+                    atol,
+                };
+                infeasibility_context(conflict.into(), id, Some(self), None)
+            }
+            _ => invalid_propagated_value(id, value, error),
+        }
+    }
+
+    #[cold]
     fn constant_conflict(&self, id: ConstraintID, error: crate::Error) -> crate::Error {
         if let Some(source) = self.promoted.get(&id) {
             let original = self
@@ -696,7 +722,7 @@ impl Instance {
     /// kind/bound validation and rejection contract.
     ///
     /// As in [`Self::partial_evaluate`], a detected contradiction of an active
-    /// row under the supplied and propagated fixings returns
+    /// row or a propagated fixing that violates a variable bound returns
     /// [`crate::InfeasibleDetected`] in the error chain. SOS1 propagates exact
     /// zeros even for continuous variables. Success does not prove feasibility.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
@@ -805,7 +831,7 @@ impl Instance {
                 ));
             };
             dv.check_value_consistency(var_id, *value, atol)
-                .map_err(|error| invalid_propagated_value(var_id, *value, error))?;
+                .map_err(|error| propagation.fixing_error(var_id, *value, error))?;
             if self.decision_variable_dependency.get(&var_id).is_some() {
                 dependent_assertions.insert(var_id, *value);
             } else {
@@ -1044,7 +1070,9 @@ impl Evaluate for Instance {
     /// Returns [`crate::InfeasibleDetected`] when supplied or propagated fixings
     /// leave an active SOS1 row with two magnitudes above `atol`, an active
     /// OneHot row with multiple ones or all zeros, or an active regular row with
-    /// constant violation above `atol`. The error context identifies the row.
+    /// constant violation above `atol`. A propagated fixing outside a variable's
+    /// allowed bounds also returns [`crate::InfeasibleDetected::VariableBound`].
+    /// The error context identifies the row or variable.
     /// Invalid inputs and arithmetic failures are separate errors. Any error
     /// leaves the instance unchanged. Success does not imply feasibility.
     /// Inspect the history in [`crate::InfeasibilityDerivation::Propagation`] to trace
@@ -3251,51 +3279,80 @@ mod tests {
         assert!(instance.fixed_decision_variable_values().is_empty());
     }
 
+    fn sos1_with_bounded_member(kind: Kind, bound: Bound) -> Instance {
+        Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (
+                    1.into(),
+                    crate::DecisionVariable::new(kind, bound, ATol::default()).unwrap(),
+                ),
+                (2.into(), crate::DecisionVariable::continuous()),
+            ]))
+            .active_constraints(BTreeMap::new())
+            .active_sos1_constraints(BTreeMap::from([(
+                7.into(),
+                crate::Sos1Constraint::new([1.into(), 2.into()].into()).unwrap(),
+            )]))
+            .build()
+            .unwrap()
+    }
+
     #[test]
-    fn test_partial_evaluate_derived_value_failure_is_unclassified_and_atomic() {
-        use crate::{DecisionVariable, Sos1Constraint, Sos1ConstraintID};
+    fn propagated_zero_outside_bound_reports_conflict_and_preserves_instance() {
+        use crate::{InfeasibilityDerivation, InfeasibleDetected, PropagationReason};
 
-        let bounded = DecisionVariable::new(
-            Kind::Continuous,
-            Bound::new(1.0, 2.0).unwrap(),
-            ATol::default(),
-        )
-        .unwrap();
-        let mut instance = Instance::new(
-            Sense::Minimize,
-            Function::Zero,
-            BTreeMap::from([
-                (VariableID::from(1), bounded),
-                (VariableID::from(2), DecisionVariable::continuous()),
-            ]),
-            BTreeMap::new(),
-        )
-        .unwrap();
-        instance
-            .sos1_constraint_collection
-            .insert_active_with_context(
-                Sos1ConstraintID::from(1),
-                Sos1Constraint::new(
-                    [VariableID::from(1), VariableID::from(2)]
-                        .into_iter()
-                        .collect(),
-                )
-                .unwrap(),
-                crate::ConstraintContext::default(),
-            )
-            .unwrap();
-        let before = instance.clone();
+        let atol = ATol::new(0.125).unwrap();
+        let outside = (*atol).next_up();
+        let state = v1::State::from_iter([(2, 1.0)]);
+        for bound in [
+            Bound::new(outside, 2.0).unwrap(),
+            Bound::new(-2.0, -outside).unwrap(),
+        ] {
+            let mut instance = sos1_with_bounded_member(Kind::Continuous, bound);
+            let before = instance.clone();
+            let error = instance.partial_evaluate(&state, atol).unwrap_err();
+            assert_eq!(instance, before);
+            let consumed = instance.into_partial_evaluated(&state, atol).unwrap_err();
+            for error in [error, consumed] {
+                assert!(!error.is::<DecisionVariableError>());
+                assert!(
+                    matches!(
+                        error.downcast_ref::<InfeasibleDetected>(),
+                        Some(InfeasibleDetected::VariableBound { id, value, bound: actual, atol: tolerance })
+                            if *id == 1.into() && *value == 0.0 && *actual == bound && *tolerance == atol
+                    ),
+                    "{error:#}"
+                );
+                let Some(InfeasibilityDerivation::Propagation { history, .. }) =
+                    error.downcast_ref::<InfeasibilityDerivation>()
+                else {
+                    panic!("missing propagation history: {error:#}");
+                };
+                assert_eq!(history.len(), 1);
+                assert_eq!(history[0].variable_id, 1.into());
+                assert_eq!(history[0].value, 0.0);
+                assert_eq!(history[0].reason, PropagationReason::Sos1(7.into()));
+            }
+        }
+    }
 
-        let error = instance
-            .partial_evaluate(&v1::State::from(HashMap::from([(2, 1.0)])), ATol::default())
-            .unwrap_err();
-
-        assert!(!error.is::<crate::InfeasibleDetected>());
-        assert!(error.downcast_ref::<DecisionVariableError>().is_none());
-        assert!(error
-            .to_string()
-            .contains("special-constraint propagation produced an invalid value"));
-        assert_eq!(instance, before);
+    #[test]
+    fn propagated_zero_respects_tolerance_and_semi_domains() {
+        let atol = ATol::new(0.125).unwrap();
+        for (kind, lower, upper) in [
+            (Kind::Continuous, *atol, 2.0),
+            (Kind::Continuous, -2.0, -*atol),
+            (Kind::SemiContinuous, 1.0, 2.0),
+            (Kind::SemiInteger, 1.0, 2.0),
+        ] {
+            let mut instance = sos1_with_bounded_member(kind, Bound::new(lower, upper).unwrap());
+            instance
+                .partial_evaluate(&v1::State::from_iter([(2, 1.0)]), atol)
+                .unwrap();
+            assert_eq!(instance.fixed_decision_variable_value(1.into()), Some(0.0));
+        }
     }
 
     #[test]

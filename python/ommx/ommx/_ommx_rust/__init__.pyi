@@ -7415,8 +7415,10 @@ class Instance:
         make an active constraint infeasible. This happens when two SOS1 members
         have magnitude greater than `atol`, a OneHot row has multiple ones or all
         members fixed to zero, or an active equality or inequality reduces to a
-        constant whose violation exceeds `atol`. The exception identifies the
-        constraint. Invalid inputs and arithmetic errors are separate failures.
+        constant whose violation exceeds `atol`. A propagated fixing that violates
+        a variable bound also raises {class}`~ommx.InfeasibleDetected`. The exception
+        identifies the constraint or variable. Invalid inputs and arithmetic errors
+        are separate failures.
 
         If propagation fixed additional variables before the contradiction, the
         traceback shows those fixings in order.
@@ -7448,7 +7450,7 @@ class Instance:
         The traceback shows up to 10 steps. For longer traces it shows the first 3
         and the last 5, keeping their original numbers. Each side of `=>` shows
         at most 5 variables. Omission counts indicate what was hidden. The final
-        conflict and residual always remain visible.
+        conflict always remains visible.
 
         Call {meth}`~ommx.InfeasibleDetected.explain` for the complete
         explanation. Here the traceback summarizes six simultaneous fixings,
@@ -7482,6 +7484,28 @@ class Instance:
         Direct evaluation of the original Instance may accept a candidate with
         a small nonzero `w` within `atol`. Keep `atol` fixed across partial evaluation
         and evaluation.
+
+        If `1 <= w <= 2`, the propagated zero violates the lower bound. Supplying
+        `w=0` directly in `state` instead raises `ValueError` during input validation.
+
+        ```pycon
+        >>> w = ommx.DecisionVariable.continuous(1, lower=1, upper=2)
+        >>> z = ommx.DecisionVariable.binary(2)
+        >>> bounded = ommx.Instance.from_components(
+        ...     decision_variables=[w, z],
+        ...     objective=0,
+        ...     sense=ommx.Sense.Minimize,
+        ...     active_constraints={},
+        ...     active_sos1_constraints={7: ommx.Sos1Constraint(variables=[z, w])},
+        ... )
+        >>> bounded.partial_evaluate({2: 1}, atol=1e-6)
+        Traceback (most recent call last):
+            ...
+        ommx.InfeasibleDetected: Partial evaluation failed at VariableID(1): Propagation: 1 additional fixing
+          1. Sos1ConstraintID(7)  x2 = 1  =>  x1 = 0
+          Conflict in VariableID(1): fixed value 0 is outside [1, 2] (atol=0.000001)
+
+        ```
 
         **A fixed subproblem is not necessarily equivalent to the original**
 

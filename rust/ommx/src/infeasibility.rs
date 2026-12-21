@@ -62,9 +62,9 @@ impl std::fmt::Display for InfeasibilityDerivation {
 ///
 /// Downcast to this type to handle infeasibility regardless of its reason.
 /// Callers inspecting a particular reason must allow unknown variants and
-/// additional fields. During partial evaluation, the reason describes a row
+/// additional fields. During partial evaluation, the reason describes a conflict
 /// under the supplied and propagated fixings, including exact zeros from SOS1.
-/// The surrounding error context identifies the row in the instance. Use
+/// The surrounding error context identifies the row or variable. Use
 /// `format!("{error:#}")` to display both. If propagation fixed additional
 /// variables, downcast the same error to [`InfeasibilityDerivation`] to
 /// inspect those steps independently of the contradiction.
@@ -117,6 +117,16 @@ pub enum InfeasibleDetected {
         "The bound of `f(x)` in inequality constraint({id:?}) `f(x) <= 0` is positive: {bound:?}"
     )]
     InequalityConstraintBound { id: ConstraintID, bound: Bound },
+
+    /// A fixed value violates a decision variable's bound.
+    #[non_exhaustive]
+    #[error("fixed value {value} is outside {bound} (atol={})", .atol.into_inner())]
+    VariableBound {
+        id: VariableID,
+        value: f64,
+        bound: Bound,
+        atol: ATol,
+    },
 
     /// Two fixed members already exceed the SOS1 zero tolerance.
     #[non_exhaustive]

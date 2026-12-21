@@ -32,6 +32,10 @@ returns the typed error directly):
   values differ from those zeros. A constant violation is always
   [`ConstantConstraint`](crate::InfeasibleDetected::ConstantConstraint),
   whether the caller supplied the values or propagation derived them.
+  A propagated fixing that violates a variable bound gives
+  [`VariableBound`](crate::InfeasibleDetected::VariableBound) with the
+  variable ID, value, bound, and tolerance. Supplying the same out-of-bounds
+  value directly fails input validation with [`DecisionVariableError`](crate::DecisionVariableError).
   If propagation fixed additional variables, downcast the same error to
   [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect
   its `Propagation` history. Each entry records the variable ID,
