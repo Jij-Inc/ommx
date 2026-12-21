@@ -50,13 +50,7 @@ pub enum InfeasibilityDerivation {
 impl std::fmt::Display for InfeasibilityDerivation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Propagation { history } => {
-                write!(
-                    f,
-                    "After propagation (additional fixings: {})",
-                    history.len()
-                )
-            }
+            Self::Propagation { .. } => f.write_str("Propagation"),
         }
     }
 }
@@ -153,7 +147,8 @@ pub enum InfeasibleDetected {
     /// Substitution leaves a constant residual outside the allowed tolerance.
     #[non_exhaustive]
     #[error(
-        "Fixed values leave constant residual {value} for {equality:?} (atol={})",
+        "constant residual {value} violates {} (atol={})",
+        match .equality { Equality::EqualToZero => "f(x) == 0", Equality::LessThanOrEqualToZero => "f(x) <= 0" },
         .atol.into_inner()
     )]
     ConstantConstraint {

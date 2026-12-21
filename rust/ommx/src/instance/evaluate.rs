@@ -162,13 +162,16 @@ fn evaluate_decision_variable_samples(
 
 /// The expanded state owns the values. Keep only the order and source of new
 /// fixings here, and the original IDs of indicators promoted to regular rows.
-struct Propagation {
+struct Propagation<'a> {
+    // The rollback source still owns the rows as they appeared before any
+    // substitution. Only look them up when rendering a contradiction.
+    source: Option<&'a Instance>,
     expanded: v1::State,
     promoted: BTreeMap<ConstraintID, IndicatorConstraintID>,
     journal: Vec<(VariableID, PropagationReason)>,
 }
 
-impl Propagation {
+impl Propagation<'_> {
     fn merge(
         &mut self,
         additional: v1::State,
@@ -214,6 +217,81 @@ impl Propagation {
         }
         Some(crate::InfeasibilityDerivation::Propagation { history })
     }
+
+    #[cold]
+    fn explain(&self, history: &[PropagatedFixing]) -> String {
+        use std::fmt::Write;
+        let mut text = format!(
+            "{} additional fixing{}",
+            history.len(),
+            if history.len() == 1 { "" } else { "s" }
+        );
+        // A consumed row can fix several members at once. Print its premises
+        // once and never use one of its outputs as a premise for another.
+        for (index, group) in history.chunk_by(|a, b| a.reason == b.reason).enumerate() {
+            let (row, members) = match group[0].reason {
+                PropagationReason::Sos1(id) => (
+                    format!("{id:?}"),
+                    self.source
+                        .and_then(|s| s.sos1_constraint_collection.active().get(&id))
+                        .map(|row| &row.variables),
+                ),
+                PropagationReason::OneHot(id) => (
+                    format!("{id:?}"),
+                    self.source
+                        .and_then(|s| s.one_hot_constraint_collection.active().get(&id))
+                        .map(|row| &row.variables),
+                ),
+                PropagationReason::Indicator(id) => (format!("{id:?}"), None),
+            };
+            write!(text, "\n  {}. {row}  ", index + 1).unwrap();
+            if let Some(members) = members {
+                let mut outputs = group.iter().peekable();
+                let mut separator = "";
+                for id in members {
+                    if outputs
+                        .next_if(|fixing| fixing.variable_id == *id)
+                        .is_some()
+                    {
+                        continue;
+                    }
+                    if let Some(value) = self.expanded.entries.get(&id.into_inner()) {
+                        write!(text, "{separator}x{id} = {value}").unwrap();
+                        separator = ", ";
+                    }
+                }
+                if !separator.is_empty() {
+                    text.push_str("  =>  ");
+                }
+            }
+            for (i, fixing) in group.iter().enumerate() {
+                if i > 0 {
+                    text.push_str(", ");
+                }
+                write!(text, "x{} = {}", fixing.variable_id, fixing.value).unwrap();
+            }
+        }
+        text
+    }
+
+    #[cold]
+    fn constant_conflict(&self, id: ConstraintID, error: crate::Error) -> crate::Error {
+        if let Some(source) = self.promoted.get(&id) {
+            let original = self
+                .source
+                .and_then(|s| s.indicator_constraint_collection.active().get(source));
+            return infeasibility_context(
+                error,
+                source,
+                Some(self),
+                original.map(ToString::to_string),
+            );
+        }
+        let original = self
+            .source
+            .and_then(|s| s.constraint_collection.active().get(&id));
+        infeasibility_context(error, id, Some(self), original.map(ToString::to_string))
+    }
 }
 
 /// Instance-owned state population prepared for reuse across samples.
@@ -229,19 +307,31 @@ struct PreparedStatePopulation<'a> {
 
 // A standalone row has no instance-local ID. Attach it to the mathematical
 // signal while preserving the original diagnostics for input and SDK errors.
-fn with_infeasibility_context<'a>(
-    id: impl std::fmt::Debug + 'a,
-    propagation: Option<&'a Propagation>,
-) -> impl FnOnce(crate::Error) -> crate::Error + 'a {
-    move |mut error| {
-        if error.is::<crate::InfeasibleDetected>() {
-            if let Some(derivation) = propagation.and_then(Propagation::derivation) {
-                error = error.context(derivation);
-            }
-            error = error.context(format!("Partial evaluation of {id:?}"));
-        }
-        error
+#[cold]
+fn infeasibility_context(
+    error: crate::Error,
+    id: impl std::fmt::Debug,
+    propagation: Option<&Propagation<'_>>,
+    original: Option<String>,
+) -> crate::Error {
+    if !error.is::<crate::InfeasibleDetected>() {
+        return error;
     }
+    let conflict = match original {
+        Some(row) => format!("{id:?}  {row}"),
+        None => format!("{id:?}"),
+    };
+    if let Some((propagation, derivation)) =
+        propagation.and_then(|p| p.derivation().map(|derivation| (p, derivation)))
+    {
+        let crate::InfeasibilityDerivation::Propagation { history } = &derivation;
+        let steps = propagation.explain(history);
+        return error
+            .context(format!("{steps}\n  Conflict in {conflict}"))
+            .context(derivation)
+            .context(format!("Partial evaluation failed at {id:?}"));
+    }
+    error.context(format!("Partial evaluation failed at {conflict}"))
 }
 
 fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
@@ -303,7 +393,7 @@ impl PartialEvaluatePlan {
                     .as_ref()
                     .unwrap_or(constraint)
                     .check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(id, None))
+                    .map_err(|e| infeasibility_context(e, id, None, Some(constraint.to_string())))
             });
             if let Some(replacement) = replacement {
                 active_constraint_replacements.insert(id, replacement);
@@ -334,9 +424,18 @@ impl PartialEvaluatePlan {
         if !pending_promotions.is_empty() {
             let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
             for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
-                constraint
-                    .check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(indicator_id, None))?;
+                constraint.check_constant_feasibility(atol).map_err(|e| {
+                    infeasibility_context(
+                        e,
+                        indicator_id,
+                        None,
+                        instance
+                            .indicator_constraint_collection
+                            .active()
+                            .get(&indicator_id)
+                            .map(ToString::to_string),
+                    )
+                })?;
                 let new_id = ConstraintID::from(first_new_id + offset as u64);
                 indicator_deactivations
                     .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
@@ -663,7 +762,7 @@ impl Instance {
             return Ok(());
         }
 
-        self.partial_evaluate_fallback_in_place(state, atol)
+        self.partial_evaluate_fallback_in_place(state, atol, None)
     }
 
     fn commit_partial_evaluate_plan(&mut self, plan: PartialEvaluatePlan, atol: ATol) {
@@ -724,7 +823,12 @@ impl Instance {
     /// clone layer. Therefore callers must discard this instance on error. The
     /// borrowed public API satisfies that contract by running this method on its
     /// rollback copy; `into_partial_evaluated` consumes its instance outright.
-    fn partial_evaluate_fallback_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
+    fn partial_evaluate_fallback_in_place(
+        &mut self,
+        state: &v1::State,
+        atol: ATol,
+        source: Option<&Instance>,
+    ) -> Result<()> {
         // The input state belongs to Instance validation. Validate it before
         // special-constraint propagation so propagation errors only describe
         // failures in the derived state or the constraints themselves.
@@ -733,6 +837,7 @@ impl Instance {
         self.canonicalize_supplied_state_values(&mut state, atol);
 
         let mut propagation = Propagation {
+            source,
             expanded: state,
             promoted: BTreeMap::new(),
             journal: Vec::new(),
@@ -774,13 +879,8 @@ impl Instance {
         self.constraint_collection
             .partial_evaluate(&normalized_state, atol)?;
         for (&id, row) in self.constraint_collection.active() {
-            if let Some(source) = propagation.promoted.get(&id) {
-                row.check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(source, Some(&propagation)))?;
-            } else {
-                row.check_constant_feasibility(atol)
-                    .map_err(with_infeasibility_context(id, Some(&propagation)))?;
-            }
+            row.check_constant_feasibility(atol)
+                .map_err(|error| propagation.constant_conflict(id, error))?;
         }
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
@@ -1063,7 +1163,7 @@ impl Evaluate for Instance {
         // Propagation consumes constraints via `self` in `Propagate`, so even a
         // partial failure would otherwise leave the Instance in an inconsistent state.
         let mut working = self.clone();
-        working.partial_evaluate_fallback_in_place(state, atol)?;
+        working.partial_evaluate_fallback_in_place(state, atol, Some(self))?;
         // All operations succeeded; commit changes atomically.
         *self = working;
         Ok(())
@@ -1090,7 +1190,7 @@ impl Instance {
     /// collection when propagation returns an error.
     fn propagate_special_constraints(
         &mut self,
-        propagation: &mut Propagation,
+        propagation: &mut Propagation<'_>,
         atol: ATol,
     ) -> Result<()> {
         let inactive_metadata = partial_evaluate_inactive_metadata();
@@ -1104,7 +1204,7 @@ impl Instance {
                 one_hots.rewrite_active_rows_by_value(|id, one_hot| {
                     let (outcome, additional) = one_hot
                         .propagate(&propagation.expanded, atol)
-                        .map_err(with_infeasibility_context(id, Some(propagation)))?;
+                        .map_err(|e| infeasibility_context(e, id, Some(propagation), None))?;
                     propagation.merge(additional, PropagationReason::OneHot(id), atol)?;
                     Ok(match outcome {
                         PropagateOutcome::Active(one_hot) => ActiveRowRewrite::Active(one_hot),
@@ -1120,7 +1220,7 @@ impl Instance {
             self.sos1_constraint_collection = sos1s.rewrite_active_rows_by_value(|id, sos1| {
                 let (outcome, additional) = sos1
                     .propagate(&propagation.expanded, atol)
-                    .map_err(with_infeasibility_context(id, Some(propagation)))?;
+                    .map_err(|e| infeasibility_context(e, id, Some(propagation), None))?;
                 // Once classified, a propagated zero is a fixing for every
                 // subsequent substitution, including in continuous expressions.
                 propagation.merge(additional, PropagationReason::Sos1(id), atol)?;
@@ -1140,7 +1240,7 @@ impl Instance {
             self.indicator_constraint_collection =
                 indicators.rewrite_active_rows_by_value(|id, indicator| {
                     let (outcome, additional) = indicator.propagate(&propagation.expanded, atol)
-                        .map_err(with_infeasibility_context(id, Some(propagation)))?;
+                        .map_err(|e| infeasibility_context(e, id, Some(propagation), None))?;
                     propagation.merge(additional, PropagationReason::Indicator(id), atol)?;
                     Ok(match outcome {
                         PropagateOutcome::Active(indicator) => ActiveRowRewrite::Active(indicator),

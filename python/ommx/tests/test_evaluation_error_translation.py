@@ -1,6 +1,7 @@
 from ommx import ConstraintID, IndicatorConstraintID
 import math
 import sys
+import traceback
 
 import pytest
 
@@ -325,7 +326,23 @@ def test_propagation_history_preserves_the_order_of_a_cascade() -> None:
         with pytest.raises(
             ommx.InfeasibleDetected, match=r"ConstraintID\(9\)"
         ) as error:
-            instance.partial_evaluate(fixed)
+            instance.partial_evaluate(fixed, atol=1e-6)
+        if len(expected) == 2:
+            # The standard traceback must explain the entire cascade without
+            # requiring the caller to catch the exception and inspect attributes.
+            rendered = "".join(
+                traceback.format_exception(
+                    type(error.value), error.value, error.value.__traceback__
+                )
+            )
+            assert rendered.endswith(
+                "ommx.InfeasibleAfterPropagation: Partial evaluation failed at ConstraintID(9): "
+                "Propagation: 2 additional fixings\n"
+                "  1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0\n"
+                "  2. OneHotConstraintID(8)  x1 = 0  =>  x2 = 1\n"
+                "  Conflict in ConstraintID(9)  Constraint(x2 == 0): "
+                "constant residual 1 violates f(x) == 0 (atol=0.000001)\n"
+            )
         if expected:
             assert isinstance(error.value, ommx.InfeasibleAfterPropagation)
             assert error.value.propagation_history == expected
@@ -349,6 +366,10 @@ def test_propagation_history_before_one_hot_failure() -> None:
         ommx.InfeasibleAfterPropagation, match=r"OneHotConstraintID\(8\)"
     ) as error:
         instance.partial_evaluate({0: 1, 2: 0})
+    assert "1. Sos1ConstraintID(7)  x0 = 1, x2 = 0  =>  x1 = 0, x3 = 0" in str(
+        error.value
+    )
+    assert "Conflict in OneHotConstraintID(8)" in str(error.value)
     assert error.value.propagation_history == (
         (1, 0.0, ommx.Sos1ConstraintID(7)),
         (3, 0.0, ommx.Sos1ConstraintID(7)),
@@ -426,6 +447,9 @@ def test_only_triggered_indicators_can_contradict_fixings(fallback: bool) -> Non
             ommx.InfeasibleAfterPropagation, match=r"IndicatorConstraintID\(5\)"
         ) as error:
             instance.partial_evaluate({0: 1, 2: 1}, atol=atol)
+        assert "Conflict in IndicatorConstraintID(5)  IndicatorConstraint(" in str(
+            error.value
+        )
         assert error.value.propagation_history == ((1, 0.0, ommx.Sos1ConstraintID(7)),)
         instance.partial_evaluate({0: 0, 2: 1}, atol=atol)
 

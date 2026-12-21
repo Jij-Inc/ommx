@@ -26,12 +26,37 @@ constraint. Invalid inputs and arithmetic errors are separate failures.
 
 If propagation fixed additional variables before the contradiction, the
 exception is {class}`~ommx.InfeasibleAfterPropagation`, a subclass of
-{class}`~ommx.InfeasibleDetected`. Its `propagation_history` attribute
-contains a tuple of fixings. Each entry is a `(variable_id, value, source_constraint_id)`
-triple. For example, `((1, 0.0, Sos1ConstraintID(7)), (2, 1.0, OneHotConstraintID(8)))`
-means SOS1 row 7 fixed variable 1 to zero, then OneHot row 8 fixed variable
-2 to one. The history omits supplied values and can include unrelated
-fixings. Values fixed together by one row appear in variable ID order.
+{class}`~ommx.InfeasibleDetected`. The traceback shows the fixings in order.
+Here SOS1 fixes `x1` to zero, so OneHot must select `x2`. This contradicts
+the equality `x2 == 0`.
+
+```pycon
+>>> import ommx
+>>> x = [ommx.DecisionVariable.binary(i) for i in range(3)]
+>>> instance = ommx.Instance.from_components(
+...     decision_variables=x,
+...     objective=0,
+...     sense=ommx.Sense.Minimize,
+...     active_sos1_constraints={7: ommx.Sos1Constraint(variables=x[:2])},
+...     active_one_hot_constraints={8: ommx.OneHotConstraint(variables=x[1:])},
+...     active_constraints={9: x[2] == 0},
+... )
+>>> instance.partial_evaluate({0: 1}, atol=1e-6)
+Traceback (most recent call last):
+    ...
+ommx.InfeasibleAfterPropagation: Partial evaluation failed at ConstraintID(9): Propagation: 2 additional fixings
+  1. Sos1ConstraintID(7)  x0 = 1  =>  x1 = 0
+  2. OneHotConstraintID(8)  x1 = 0  =>  x2 = 1
+  Conflict in ConstraintID(9)  Constraint(x2 == 0): constant residual 1 violates f(x) == 0 (atol=0.000001)
+
+```
+
+Each numbered step groups the variables fixed together by one constraint.
+The exception's `propagation_history` attribute contains a tuple of
+`(variable_id, value, source_constraint_id)` triples, one per fixing.
+For this example it is `((1, 0.0, Sos1ConstraintID(7)), (2, 1.0, OneHotConstraintID(8)))`.
+It omits supplied values and can include fixings unrelated to the final
+contradiction. Simultaneous fixings appear in variable ID order.
 
 For example, fixing `z=1` in `SOS1(z, w)` with `atol < 1` fixes an unfixed
 `w` to exactly zero, even if `w` is continuous. All other constraints use
