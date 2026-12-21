@@ -180,25 +180,25 @@ structure decision_variable.DecisionVariable (N : Type) where
   bound : bound.Bound N
 
 /-- [ommx_core::id::ConstraintID]
-    Source: 'rust/ommx-core/src/id.rs', lines 65:0-65:29
+    Source: 'rust/ommx-core/src/id.rs', lines 71:0-71:29
     Visibility: public -/
 @[reducible]
 def id.ConstraintID := Std.U64
 
 /-- [ommx_core::id::IndicatorConstraintID]
-    Source: 'rust/ommx-core/src/id.rs', lines 111:0-111:38
+    Source: 'rust/ommx-core/src/id.rs', lines 123:0-123:38
     Visibility: public -/
 @[reducible]
 def id.IndicatorConstraintID := Std.U64
 
 /-- [ommx_core::id::OneHotConstraintID]
-    Source: 'rust/ommx-core/src/id.rs', lines 157:0-157:35
+    Source: 'rust/ommx-core/src/id.rs', lines 169:0-169:35
     Visibility: public -/
 @[reducible]
 def id.OneHotConstraintID := Std.U64
 
 /-- [ommx_core::id::Sos1ConstraintID]
-    Source: 'rust/ommx-core/src/id.rs', lines 203:0-203:33
+    Source: 'rust/ommx-core/src/id.rs', lines 215:0-215:33
     Visibility: public -/
 @[reducible]
 def id.Sos1ConstraintID := Std.U64

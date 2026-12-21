@@ -10,13 +10,6 @@ impl Propagate for OneHotConstraint<Created> {
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
         validate_atol(atol)?;
-        let core_tol = ommx_core::Tolerance::new_positive(*atol)
-            .expect("validate_atol guarantees 0 < atol < 0.5");
-        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
-            self.variables.iter().map(|v| v.into_inner()).collect(),
-        );
-        let core_oh = ommx_core::OneHotConstraint::new(core_vars)
-            .expect("valid ommx::OneHotConstraint is non-empty");
         // Project `state` onto only this constraint's members (`O(|self.variables|)`)
         // so chains over large padded instances stay linear in constraint size.
         let mut local_state = BTreeMap::new();
@@ -26,6 +19,17 @@ impl Propagate for OneHotConstraint<Created> {
                 local_state.insert(raw, value);
             }
         }
+        // Zero-allocation fast path when untouched by `state` and not a unit one-hot.
+        if local_state.is_empty() && self.variables.len() > 1 {
+            return Ok((PropagateOutcome::Active(self), crate::v1::State::default()));
+        }
+        let core_tol = ommx_core::Tolerance::new_positive(*atol)
+            .expect("validate_atol guarantees 0 < atol < 0.5");
+        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
+            self.variables.iter().map(|v| v.into_inner()).collect(),
+        );
+        let core_oh = ommx_core::OneHotConstraint::new(core_vars)
+            .expect("valid ommx::OneHotConstraint is non-empty");
         let core_state = ommx_core::OrderedMap::from_raw_btreemap(local_state);
         match core_oh.propagate(&core_state, &core_tol) {
             Ok((outcome, additional)) => {

@@ -6,12 +6,12 @@
 //! trusted adapter strictly limited to read-only queries and type conversions.
 
 use super::{
-    analysis::{used_outside, SolverUseExcept},
-    DecisionVariableUsage, Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim,
+    analysis::used_outside_regular_triple, DecisionVariableUsage, Instance,
+    Sos1BigMPromotionRequest, Sos1BigMSelectorClaim,
 };
 use crate::{
-    ATol, Bound, Bounds, ConstraintID, DecisionVariable, Equality, InfeasibleDetected, Kind,
-    Linear, VariableID, VariableIDSet,
+    ATol, Bound, Bounds, ConstraintID, DecisionVariable, Equality, Function, InfeasibleDetected,
+    Kind, Linear, LinearMonomial, VariableID, VariableIDSet,
 };
 use ommx_core::{
     BatchInfeasibility, OneHotPromotionError, OneHotReifyError, OrderedMap, OrderedSet,
@@ -32,6 +32,7 @@ pub(super) struct OmmxPromotionView<'a> {
 }
 
 impl<'a> OmmxPromotionView<'a> {
+    #[inline]
     pub(super) fn new(instance: &'a Instance) -> Self {
         Self {
             instance,
@@ -40,6 +41,7 @@ impl<'a> OmmxPromotionView<'a> {
     }
 }
 
+#[inline]
 pub(super) fn to_core_equality(equality: Equality) -> ommx_core::Equality {
     match equality {
         Equality::EqualToZero => ommx_core::Equality::EqualToZero,
@@ -47,12 +49,14 @@ pub(super) fn to_core_equality(equality: Equality) -> ommx_core::Equality {
     }
 }
 
+#[inline]
 pub(super) fn to_core_bound(bound: Bound) -> ommx_core::Bound<f64> {
     let lo = bound.lower().is_finite().then_some(bound.lower());
     let hi = bound.upper().is_finite().then_some(bound.upper());
     ommx_core::Bound::new(lo, hi).expect("valid ommx::Bound converts to valid ommx_core::Bound")
 }
 
+#[inline]
 pub(super) fn from_core_bound(bound: &ommx_core::Bound<f64>) -> Bound {
     let lo = bound.lower().copied().unwrap_or(f64::NEG_INFINITY);
     let hi = bound.upper().copied().unwrap_or(f64::INFINITY);
@@ -69,37 +73,45 @@ pub(super) fn from_core_bounds(
         .collect()
 }
 
+#[inline]
 pub(super) fn to_core_decision_variable(dv: &DecisionVariable) -> ommx_core::DecisionVariable<f64> {
-    let b = to_core_bound(dv.bound());
+    let bound = dv.bound();
     match dv.kind() {
-        Kind::Continuous => ommx_core::DecisionVariable::continuous(b),
-        Kind::Integer => ommx_core::DecisionVariable::integer(b),
+        Kind::Binary if bound.lower() == 0.0 && bound.upper() == 1.0 => {
+            ommx_core::DecisionVariable::binary()
+        }
         Kind::Binary => ommx_core::DecisionVariable::new(
             ommx_core::Kind::Binary,
-            b,
+            to_core_bound(bound),
             &ommx_core::Tolerance::exact(),
         )
         .expect("normalized ommx Binary variable has valid binary bound"),
-        Kind::SemiContinuous => ommx_core::DecisionVariable::semi_continuous(b),
-        Kind::SemiInteger => ommx_core::DecisionVariable::semi_integer(b),
-        Kind::FiniteDomain => ommx_core::DecisionVariable::finite_domain(b),
+        Kind::Continuous => ommx_core::DecisionVariable::continuous(to_core_bound(bound)),
+        Kind::Integer => ommx_core::DecisionVariable::integer(to_core_bound(bound)),
+        Kind::SemiContinuous => ommx_core::DecisionVariable::semi_continuous(to_core_bound(bound)),
+        Kind::SemiInteger => ommx_core::DecisionVariable::semi_integer(to_core_bound(bound)),
+        Kind::FiniteDomain => ommx_core::DecisionVariable::finite_domain(to_core_bound(bound)),
     }
 }
 
+#[inline]
 pub(super) fn to_core_linear(linear: &Linear) -> ommx_core::Linear<f64> {
-    let raw_terms: BTreeMap<u64, ommx_core::Coefficient<f64>> = linear
-        .linear_terms()
-        .map(|(var_id, coeff)| {
-            let core_coeff = ommx_core::Coefficient::try_new(coeff.into_inner())
-                .expect("ommx::Coefficient is finite and non-zero");
-            (var_id.into_inner(), core_coeff)
-        })
-        .collect();
-    ommx_core::Linear::from_terms_and_constant(
-        OrderedMap::from_raw_btreemap(raw_terms),
-        linear.constant_term(),
-    )
-    .expect("ommx::Linear constant term is finite")
+    let mut raw_terms = BTreeMap::new();
+    let mut constant = 0.0_f64;
+    for (&monomial, &coeff) in linear.iter() {
+        match monomial {
+            LinearMonomial::Variable(var_id) => {
+                let core_coeff = ommx_core::Coefficient::try_new(coeff.into_inner())
+                    .expect("ommx::Coefficient is finite and non-zero");
+                raw_terms.insert(var_id.into_inner(), core_coeff);
+            }
+            LinearMonomial::Constant => {
+                constant = coeff.into_inner();
+            }
+        }
+    }
+    ommx_core::Linear::from_terms_and_constant(OrderedMap::from_raw_btreemap(raw_terms), constant)
+        .expect("ommx::Linear constant term is finite")
 }
 
 pub(super) fn to_core_tolerance_for_reify(atol: ATol) -> ommx_core::Tolerance<f64> {
@@ -110,11 +122,13 @@ pub(super) fn to_core_tolerance_for_reify(atol: ATol) -> ommx_core::Tolerance<f6
         .unwrap_or_else(|_| ommx_core::Tolerance::new_positive(0.5).unwrap())
 }
 
+#[inline]
 pub(super) fn to_core_var_set(vars: &VariableIDSet) -> OrderedSet<ommx_core::VariableID> {
     let raw: BTreeSet<u64> = vars.iter().map(|v| v.into_inner()).collect();
     OrderedSet::from_raw_btreeset(raw)
 }
 
+#[inline]
 pub(super) fn from_core_var_set(vars: &OrderedSet<ommx_core::VariableID>) -> VariableIDSet {
     vars.as_raw_btreeset()
         .iter()
@@ -167,6 +181,7 @@ pub(super) fn to_core_sos1_request(
 }
 
 impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
+    #[inline]
     fn decision_variable(
         &self,
         var_id: ommx_core::VariableID,
@@ -177,11 +192,13 @@ impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
             .map(to_core_decision_variable)
     }
 
+    #[inline]
     fn fixed_value(&self, var_id: ommx_core::VariableID) -> Option<f64> {
         self.instance
             .fixed_decision_variable_value(VariableID::from(var_id.into_inner()))
     }
 
+    #[inline]
     fn is_dependent(&self, var_id: ommx_core::VariableID) -> bool {
         self.instance
             .decision_variable_dependency
@@ -189,20 +206,34 @@ impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
             .is_some()
     }
 
+    #[inline]
     fn regular_row(&self, row_id: ommx_core::ConstraintID) -> RegularRowLookup<f64> {
         let cid = ConstraintID::from(row_id.into_inner());
         let Some(row) = self.instance.constraint_collection.active().get(&cid) else {
             return RegularRowLookup::Missing;
         };
         let eq = to_core_equality(row.equality);
-        match row.function().as_linear() {
-            Some(lin) => {
-                RegularRowLookup::Linear(ommx_core::Constraint::new(eq, to_core_linear(&lin)))
+        match row.function() {
+            Function::Zero => {
+                RegularRowLookup::Linear(ommx_core::Constraint::new(eq, ommx_core::Linear::zero()))
             }
-            None => RegularRowLookup::NonLinear { equality: eq },
+            Function::Constant(c) => RegularRowLookup::Linear(ommx_core::Constraint::new(
+                eq,
+                ommx_core::Linear::constant(c.into_inner()).expect("ommx::Coefficient is finite"),
+            )),
+            Function::Linear(lin) => {
+                RegularRowLookup::Linear(ommx_core::Constraint::new(eq, to_core_linear(lin)))
+            }
+            other => match other.as_linear() {
+                Some(lin) => {
+                    RegularRowLookup::Linear(ommx_core::Constraint::new(eq, to_core_linear(&lin)))
+                }
+                None => RegularRowLookup::NonLinear { equality: eq },
+            },
         }
     }
 
+    #[inline]
     fn selector_used_outside(
         &self,
         selector: ommx_core::VariableID,
@@ -216,19 +247,15 @@ impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
         let Some(entry) = usage.get(VariableID::from(selector.into_inner())) else {
             return false;
         };
-        used_outside(
+        used_outside_regular_triple(
             entry,
-            &SolverUseExcept {
-                regular_constraints: [Some(cardinality), upper_link, lower_link]
-                    .into_iter()
-                    .flatten()
-                    .map(|id| ConstraintID::from(id.into_inner()))
-                    .collect(),
-                ..Default::default()
-            },
+            ConstraintID::from(cardinality.into_inner()),
+            upper_link.map(|id| ConstraintID::from(id.into_inner())),
+            lower_link.map(|id| ConstraintID::from(id.into_inner())),
         )
     }
 
+    #[inline]
     fn next_constraint_id(&self) -> Option<u64> {
         self.instance.next_constraint_number().ok()
     }

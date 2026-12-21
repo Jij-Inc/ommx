@@ -70,7 +70,7 @@ def bound.Bound.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
 }
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::unbounded]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 94:4-99:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 95:4-100:5
     Visibility: public -/
 def bound.Bound.unbounded
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -96,7 +96,7 @@ def bound.Bound.Insts.CoreDefaultDefault {N : Type} (scalarScalarInst :
 }
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::new]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 74:4-91:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 75:4-92:5
     Visibility: public -/
 def bound.Bound.new
   {N : Type} (scalarScalarInst : scalar.Scalar N) (lower : Option N)
@@ -131,7 +131,7 @@ def bound.Bound.new
     else ok (core.result.Result.Err bound.BoundError.NonFiniteEndpoint)
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::point]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 102:4-111:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 103:4-112:5
     Visibility: public -/
 def bound.Bound.point
   {N : Type} (scalarScalarInst : scalar.Scalar N) (value : N) :
@@ -145,7 +145,7 @@ def bound.Bound.point
   else ok (core.result.Result.Err bound.BoundError.NonFiniteEndpoint)
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::zero]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 114:4-119:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 115:4-120:5
     Visibility: public -/
 def bound.Bound.zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -155,7 +155,7 @@ def bound.Bound.zero
   ok { lower := (some t), upper := (some t) }
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::one]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 122:4-127:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 123:4-128:5
     Visibility: public -/
 def bound.Bound.one
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -165,7 +165,7 @@ def bound.Bound.one
   ok { lower := (some t), upper := (some t) }
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::of_binary]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 130:4-135:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 132:4-137:5
     Visibility: public -/
 def bound.Bound.of_binary
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -176,7 +176,7 @@ def bound.Bound.of_binary
   ok { lower := (some t), upper := (some t1) }
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::lower]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 138:4-143:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 141:4-146:5
     Visibility: public -/
 def bound.Bound.impl.lower
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N) :
@@ -187,7 +187,7 @@ def bound.Bound.impl.lower
   | some _ => ok self.lower
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::upper]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 146:4-151:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 150:4-155:5
     Visibility: public -/
 def bound.Bound.impl.upper
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N) :
@@ -198,7 +198,7 @@ def bound.Bound.impl.upper
   | some _ => ok self.upper
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::is_finite]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 154:4-156:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 158:4-160:5
     Visibility: public -/
 def bound.Bound.is_finite
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N) :
@@ -210,7 +210,7 @@ def bound.Bound.is_finite
   else ok false
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::eq_ref]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 159:4-173:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 163:4-177:5
     Visibility: public -/
 def bound.Bound.eq_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -239,7 +239,7 @@ def bound.Bound.eq_ref
   else ok false
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::intersection]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 176:4-205:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 180:4-209:5
     Visibility: public -/
 def bound.Bound.intersection
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -367,7 +367,7 @@ def bound.Bound.intersection
           else ok none
 
 /-- [ommx_core::tolerance::{ommx_core::tolerance::Tolerance<N>}::approx_eq]:
-    Source: 'rust/ommx-core/src/tolerance.rs', lines 87:4-96:5
+    Source: 'rust/ommx-core/src/tolerance.rs', lines 89:4-98:5
     Visibility: public -/
 def tolerance.Tolerance.approx_eq
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -391,7 +391,7 @@ def tolerance.Tolerance.approx_eq
   else ok false
 
 /-- [ommx_core::tolerance::{ommx_core::tolerance::Tolerance<N>}::approx_le]:
-    Source: 'rust/ommx-core/src/tolerance.rs', lines 109:4-114:5
+    Source: 'rust/ommx-core/src/tolerance.rs', lines 111:4-116:5
     Visibility: public -/
 def tolerance.Tolerance.approx_le
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -412,7 +412,7 @@ def tolerance.Tolerance.approx_le
   else tolerance.Tolerance.approx_eq scalarScalarInst self lhs rhs
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::contains]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 214:4-229:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 218:4-233:5
     Visibility: public -/
 def bound.Bound.contains
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -446,7 +446,7 @@ def bound.Bound.contains
   else ok false
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::add_ref]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 236:4-246:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 240:4-250:5
     Visibility: public -/
 def bound.Bound.add_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -474,7 +474,7 @@ def bound.Bound.add_ref
   bound.Bound.new scalarScalarInst lower upper
 
 /-- [ommx_core::bound::{ommx_core::bound::Bound<N>}::scale_ref]:
-    Source: 'rust/ommx-core/src/bound.rs', lines 255:4-284:5
+    Source: 'rust/ommx-core/src/bound.rs', lines 259:4-288:5
     Visibility: public -/
 def bound.Bound.scale_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : bound.Bound N)
@@ -573,7 +573,7 @@ def coefficient.Coefficient.Insts.CoreCloneClone {N : Type} (corecloneCloneInst
 }
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::try_new]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 47:4-55:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 48:4-56:5
     Visibility: public -/
 def coefficient.Coefficient.try_new
   {N : Type} (scalarScalarInst : scalar.Scalar N) (value : N) :
@@ -590,7 +590,7 @@ def coefficient.Coefficient.try_new
   else ok (core.result.Result.Err coefficient.CoefficientError.NonFinite)
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::one]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 58:4-60:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 59:4-61:5
     Visibility: public -/
 def coefficient.Coefficient.one
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -600,7 +600,7 @@ def coefficient.Coefficient.one
   ok t
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::value]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 63:4-65:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 65:4-67:5
     Visibility: public -/
 def coefficient.Coefficient.value
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -610,7 +610,7 @@ def coefficient.Coefficient.value
   ok self
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::into_inner]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 68:4-70:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 71:4-73:5
     Visibility: public -/
 def coefficient.Coefficient.into_inner
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -620,7 +620,7 @@ def coefficient.Coefficient.into_inner
   ok self
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::neg_ref]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 74:4-76:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 77:4-79:5
     Visibility: public -/
 def coefficient.Coefficient.neg_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -631,7 +631,7 @@ def coefficient.Coefficient.neg_ref
   ok t
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::abs_ref]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 79:4-81:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 82:4-84:5
     Visibility: public -/
 def coefficient.Coefficient.abs_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -642,7 +642,7 @@ def coefficient.Coefficient.abs_ref
   ok t
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::classify]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 83:4-91:5 -/
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 86:4-94:5 -/
 def coefficient.Coefficient.classify
   {N : Type} (scalarScalarInst : scalar.Scalar N) (value : N) :
   Result (core.result.Result (Option (coefficient.Coefficient N))
@@ -658,7 +658,7 @@ def coefficient.Coefficient.classify
   else ok (core.result.Result.Err coefficient.CoefficientError.NonFinite)
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::add_ref]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 94:4-96:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 97:4-99:5
     Visibility: public -/
 def coefficient.Coefficient.add_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -670,7 +670,7 @@ def coefficient.Coefficient.add_ref
   coefficient.Coefficient.classify scalarScalarInst t
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::sub_ref]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 99:4-101:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 102:4-104:5
     Visibility: public -/
 def coefficient.Coefficient.sub_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -682,7 +682,7 @@ def coefficient.Coefficient.sub_ref
   coefficient.Coefficient.classify scalarScalarInst t
 
 /-- [ommx_core::coefficient::{ommx_core::coefficient::Coefficient<N>}::mul_ref]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 104:4-106:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 107:4-109:5
     Visibility: public -/
 def coefficient.Coefficient.mul_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -694,7 +694,7 @@ def coefficient.Coefficient.mul_ref
   coefficient.Coefficient.classify scalarScalarInst t
 
 /-- [ommx_core::coefficient::{impl core::ops::arith::Neg<ommx_core::coefficient::Coefficient<N>> for ommx_core::coefficient::Coefficient<N>}::neg]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 112:4-114:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 115:4-117:5
     Visibility: public -/
 def coefficient.Coefficient.Insts.CoreOpsArithNegCoefficient.neg
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -704,7 +704,7 @@ def coefficient.Coefficient.Insts.CoreOpsArithNegCoefficient.neg
   coefficient.Coefficient.neg_ref scalarScalarInst self
 
 /-- Trait implementation: [ommx_core::coefficient::{impl core::ops::arith::Neg<ommx_core::coefficient::Coefficient<N>> for ommx_core::coefficient::Coefficient<N>}]
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 109:0-115:1 -/
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 112:0-118:1 -/
 @[reducible]
 def coefficient.Coefficient.Insts.CoreOpsArithNegCoefficient {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Neg
@@ -714,7 +714,7 @@ def coefficient.Coefficient.Insts.CoreOpsArithNegCoefficient {N : Type}
 }
 
 /-- [ommx_core::coefficient::{impl core::ops::arith::Add<ommx_core::coefficient::Coefficient<N>, core::result::Result<core::option::Option<ommx_core::coefficient::Coefficient<N>>, ommx_core::coefficient::CoefficientError>> for ommx_core::coefficient::Coefficient<N>}::add]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 120:4-122:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 123:4-125:5
     Visibility: public -/
 def
   coefficient.Coefficient.Insts.CoreOpsArithAddCoefficientResultOptionCoefficientCoefficientError.add
@@ -726,7 +726,7 @@ def
   coefficient.Coefficient.add_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::coefficient::{impl core::ops::arith::Add<ommx_core::coefficient::Coefficient<N>, core::result::Result<core::option::Option<ommx_core::coefficient::Coefficient<N>>, ommx_core::coefficient::CoefficientError>> for ommx_core::coefficient::Coefficient<N>}]
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 117:0-123:1 -/
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 120:0-126:1 -/
 @[reducible]
 def
   coefficient.Coefficient.Insts.CoreOpsArithAddCoefficientResultOptionCoefficientCoefficientError
@@ -739,7 +739,7 @@ def
 }
 
 /-- [ommx_core::coefficient::{impl core::ops::arith::Sub<ommx_core::coefficient::Coefficient<N>, core::result::Result<core::option::Option<ommx_core::coefficient::Coefficient<N>>, ommx_core::coefficient::CoefficientError>> for ommx_core::coefficient::Coefficient<N>}::sub]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 128:4-130:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 131:4-133:5
     Visibility: public -/
 def
   coefficient.Coefficient.Insts.CoreOpsArithSubCoefficientResultOptionCoefficientCoefficientError.sub
@@ -751,7 +751,7 @@ def
   coefficient.Coefficient.sub_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::coefficient::{impl core::ops::arith::Sub<ommx_core::coefficient::Coefficient<N>, core::result::Result<core::option::Option<ommx_core::coefficient::Coefficient<N>>, ommx_core::coefficient::CoefficientError>> for ommx_core::coefficient::Coefficient<N>}]
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 125:0-131:1 -/
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 128:0-134:1 -/
 @[reducible]
 def
   coefficient.Coefficient.Insts.CoreOpsArithSubCoefficientResultOptionCoefficientCoefficientError
@@ -764,7 +764,7 @@ def
 }
 
 /-- [ommx_core::coefficient::{impl core::ops::arith::Mul<ommx_core::coefficient::Coefficient<N>, core::result::Result<core::option::Option<ommx_core::coefficient::Coefficient<N>>, ommx_core::coefficient::CoefficientError>> for ommx_core::coefficient::Coefficient<N>}::mul]:
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 136:4-138:5
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 139:4-141:5
     Visibility: public -/
 def
   coefficient.Coefficient.Insts.CoreOpsArithMulCoefficientResultOptionCoefficientCoefficientError.mul
@@ -776,7 +776,7 @@ def
   coefficient.Coefficient.mul_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::coefficient::{impl core::ops::arith::Mul<ommx_core::coefficient::Coefficient<N>, core::result::Result<core::option::Option<ommx_core::coefficient::Coefficient<N>>, ommx_core::coefficient::CoefficientError>> for ommx_core::coefficient::Coefficient<N>}]
-    Source: 'rust/ommx-core/src/coefficient.rs', lines 133:0-139:1 -/
+    Source: 'rust/ommx-core/src/coefficient.rs', lines 136:0-142:1 -/
 @[reducible]
 def
   coefficient.Coefficient.Insts.CoreOpsArithMulCoefficientResultOptionCoefficientCoefficientError
@@ -986,7 +986,7 @@ def constraint.Constraint.less_than_or_equal_to_zero
   ok { equality := constraint.Equality.LessThanOrEqualToZero, function }
 
 /-- [ommx_core::constraint::{ommx_core::constraint::Constraint<N>}::equality]:
-    Source: 'rust/ommx-core/src/constraint.rs', lines 60:4-62:5
+    Source: 'rust/ommx-core/src/constraint.rs', lines 61:4-63:5
     Visibility: public -/
 def constraint.Constraint.impl.equality
   {N : Type} (self : constraint.Constraint N) :
@@ -995,7 +995,7 @@ def constraint.Constraint.impl.equality
   ok self.equality
 
 /-- [ommx_core::constraint::{ommx_core::constraint::Constraint<N>}::function]:
-    Source: 'rust/ommx-core/src/constraint.rs', lines 65:4-67:5
+    Source: 'rust/ommx-core/src/constraint.rs', lines 67:4-69:5
     Visibility: public -/
 def constraint.Constraint.impl.function
   {N : Type} (self : constraint.Constraint N) : Result (linear.Linear N) := do
@@ -1250,7 +1250,7 @@ def decision_variable.DecisionVariable.new
   | some b => ok (core.result.Result.Ok { kind, bound := b })
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::binary]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 186:4-191:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 187:4-192:5
     Visibility: public -/
 def decision_variable.DecisionVariable.binary
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -1260,7 +1260,7 @@ def decision_variable.DecisionVariable.binary
   ok { kind := decision_variable.Kind.Binary, bound := b }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::continuous]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 194:4-199:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 196:4-201:5
     Visibility: public -/
 def decision_variable.DecisionVariable.continuous
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1269,7 +1269,7 @@ def decision_variable.DecisionVariable.continuous
   ok { kind := decision_variable.Kind.Continuous, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::integer]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 202:4-207:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 205:4-210:5
     Visibility: public -/
 def decision_variable.DecisionVariable.integer
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1278,7 +1278,7 @@ def decision_variable.DecisionVariable.integer
   ok { kind := decision_variable.Kind.Integer, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::semi_continuous]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 210:4-215:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 213:4-218:5
     Visibility: public -/
 def decision_variable.DecisionVariable.semi_continuous
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1287,7 +1287,7 @@ def decision_variable.DecisionVariable.semi_continuous
   ok { kind := decision_variable.Kind.SemiContinuous, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::semi_integer]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 218:4-223:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 221:4-226:5
     Visibility: public -/
 def decision_variable.DecisionVariable.semi_integer
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
@@ -1296,7 +1296,7 @@ def decision_variable.DecisionVariable.semi_integer
   ok { kind := decision_variable.Kind.SemiInteger, bound := interval }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::finite_domain]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 226:4-231:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 229:4-234:5
     Visibility: public -/
 def decision_variable.DecisionVariable.finite_domain
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
@@ -1305,7 +1305,7 @@ def decision_variable.DecisionVariable.finite_domain
   ok { kind := decision_variable.Kind.FiniteDomain, bound := interval }
 
 /-- [ommx_core::tolerance::{ommx_core::tolerance::Tolerance<N>}::approx_is_zero]:
-    Source: 'rust/ommx-core/src/tolerance.rs', lines 99:4-102:5
+    Source: 'rust/ommx-core/src/tolerance.rs', lines 101:4-104:5
     Visibility: public -/
 def tolerance.Tolerance.approx_is_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1316,7 +1316,7 @@ def tolerance.Tolerance.approx_is_zero
   tolerance.Tolerance.approx_eq scalarScalarInst self value zero
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::check_value_consistency]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 243:4-261:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 246:4-264:5
     Visibility: public -/
 def decision_variable.DecisionVariable.check_value_consistency
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1357,7 +1357,7 @@ def decision_variable.DecisionVariable.check_value_consistency
   else ok false
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::kind]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 264:4-266:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 267:4-269:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.kind
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1367,7 +1367,7 @@ def decision_variable.DecisionVariable.impl.kind
   ok self.kind
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 269:4-271:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 272:4-274:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1377,7 +1377,7 @@ def decision_variable.DecisionVariable.impl.bound
   ok self.bound
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::clip_bound_exact]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 276:4-282:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 279:4-285:5
     Visibility: public -/
 def decision_variable.DecisionVariable.clip_bound_exact
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1391,7 +1391,7 @@ def decision_variable.DecisionVariable.clip_bound_exact
     decision_variable.Kind.consistent_bound_exact scalarScalarInst self.kind b
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::with_bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 285:4-290:5 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 288:4-293:5 -/
 def decision_variable.DecisionVariable.with_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (self : decision_variable.DecisionVariable N) (interval : bound.Bound N) :
@@ -1446,26 +1446,26 @@ def id.VariableID.Insts.CoreCmpEq : core.cmp.Eq id.VariableID := {
 }
 
 /-- [ommx_core::id::{ommx_core::id::VariableID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 23:4-25:5
+    Source: 'rust/ommx-core/src/id.rs', lines 24:4-26:5
     Visibility: public -/
 def id.VariableID.new (raw : Std.U64) : Result id.VariableID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::VariableID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 28:4-30:5
+    Source: 'rust/ommx-core/src/id.rs', lines 30:4-32:5
     Visibility: public -/
 def id.VariableID.into_inner (self : id.VariableID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::VariableID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 34:4-36:5
+    Source: 'rust/ommx-core/src/id.rs', lines 37:4-39:5
     Visibility: public -/
 def id.VariableID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.VariableID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 33:0-37:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 35:0-40:1 -/
 @[reducible]
 def id.VariableID.Insts.CoreConvertFromU64 : core.convert.From id.VariableID
   Std.U64 := {
@@ -1473,14 +1473,14 @@ def id.VariableID.Insts.CoreConvertFromU64 : core.convert.From id.VariableID
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::VariableID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 40:4-42:5
+    Source: 'rust/ommx-core/src/id.rs', lines 44:4-46:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromVariableID.from
   (value : id.VariableID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::VariableID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 39:0-43:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 42:0-47:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromVariableID : core.convert.From Std.U64
   id.VariableID := {
@@ -1488,21 +1488,21 @@ def U64.Insts.CoreConvertFromVariableID : core.convert.From Std.U64
 }
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::VariableID}::from_raw]:
-    Source: 'rust/ommx-core/src/id.rs', lines 50:4-52:5
+    Source: 'rust/ommx-core/src/id.rs', lines 56:4-58:5
     Visibility: public -/
 def id.VariableID.Insts.Ommx_coreIdIdKey.from_raw
   (raw : Std.U64) : Result id.VariableID := do
   ok raw
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::VariableID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 46:4-48:5
+    Source: 'rust/ommx-core/src/id.rs', lines 51:4-53:5
     Visibility: public -/
 def id.VariableID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.VariableID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::VariableID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 45:0-53:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 49:0-59:1 -/
 @[reducible]
 def id.VariableID.Insts.Ommx_coreIdIdKey : id.IdKey id.VariableID := {
   coremarkerCopyInst := id.VariableID.Insts.CoreMarkerCopy
@@ -1511,14 +1511,14 @@ def id.VariableID.Insts.Ommx_coreIdIdKey : id.IdKey id.VariableID := {
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::ConstraintID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 63:9-63:14
+    Source: 'rust/ommx-core/src/id.rs', lines 69:9-69:14
     Visibility: public -/
 def id.ConstraintID.Insts.CoreCloneClone.clone
   (self : id.ConstraintID) : Result id.ConstraintID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 63:9-63:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 69:9-69:14 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreCloneClone : core.clone.Clone id.ConstraintID
   := {
@@ -1526,7 +1526,7 @@ def id.ConstraintID.Insts.CoreCloneClone : core.clone.Clone id.ConstraintID
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 63:16-63:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 69:16-69:20 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy id.ConstraintID
   := {
@@ -1534,21 +1534,21 @@ def id.ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy id.ConstraintID
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 63:22-63:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 69:22-69:31 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.ConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::ConstraintID> for ommx_core::id::ConstraintID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 63:22-63:31
+    Source: 'rust/ommx-core/src/id.rs', lines 69:22-69:31
     Visibility: public -/
 def id.ConstraintID.Insts.CoreCmpPartialEqConstraintID.eq
   (self : id.ConstraintID) (other : id.ConstraintID) : Result Bool := do
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::ConstraintID> for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 63:22-63:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 69:22-69:31 -/
 @[reducible]
 impl_def id.ConstraintID.Insts.CoreCmpPartialEqConstraintID :
   core.cmp.PartialEq id.ConstraintID id.ConstraintID := {
@@ -1558,14 +1558,14 @@ impl_def id.ConstraintID.Insts.CoreCmpPartialEqConstraintID :
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::ConstraintID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 63:33-63:35
+    Source: 'rust/ommx-core/src/id.rs', lines 69:33-69:35
     Visibility: public -/
 def id.ConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.ConstraintID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 63:33-63:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 69:33-69:35 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.ConstraintID := {
   partialEqInst := id.ConstraintID.Insts.CoreCmpPartialEqConstraintID
@@ -1573,26 +1573,26 @@ def id.ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.ConstraintID := {
 }
 
 /-- [ommx_core::id::{ommx_core::id::ConstraintID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 69:4-71:5
+    Source: 'rust/ommx-core/src/id.rs', lines 76:4-78:5
     Visibility: public -/
 def id.ConstraintID.new (raw : Std.U64) : Result id.ConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::ConstraintID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 74:4-76:5
+    Source: 'rust/ommx-core/src/id.rs', lines 82:4-84:5
     Visibility: public -/
 def id.ConstraintID.into_inner (self : id.ConstraintID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::ConstraintID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 80:4-82:5
+    Source: 'rust/ommx-core/src/id.rs', lines 89:4-91:5
     Visibility: public -/
 def id.ConstraintID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.ConstraintID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 79:0-83:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 87:0-92:1 -/
 @[reducible]
 def id.ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
   id.ConstraintID Std.U64 := {
@@ -1600,14 +1600,14 @@ def id.ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::ConstraintID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 86:4-88:5
+    Source: 'rust/ommx-core/src/id.rs', lines 96:4-98:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromConstraintID.from
   (value : id.ConstraintID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::ConstraintID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 85:0-89:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 94:0-99:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromConstraintID : core.convert.From Std.U64
   id.ConstraintID := {
@@ -1615,21 +1615,21 @@ def U64.Insts.CoreConvertFromConstraintID : core.convert.From Std.U64
 }
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::ConstraintID}::from_raw]:
-    Source: 'rust/ommx-core/src/id.rs', lines 96:4-98:5
+    Source: 'rust/ommx-core/src/id.rs', lines 108:4-110:5
     Visibility: public -/
 def id.ConstraintID.Insts.Ommx_coreIdIdKey.from_raw
   (raw : Std.U64) : Result id.ConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::ConstraintID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 92:4-94:5
+    Source: 'rust/ommx-core/src/id.rs', lines 103:4-105:5
     Visibility: public -/
 def id.ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.ConstraintID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 91:0-99:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 101:0-111:1 -/
 @[reducible]
 def id.ConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey id.ConstraintID := {
   coremarkerCopyInst := id.ConstraintID.Insts.CoreMarkerCopy
@@ -1638,14 +1638,14 @@ def id.ConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey id.ConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::IndicatorConstraintID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 109:9-109:14
+    Source: 'rust/ommx-core/src/id.rs', lines 121:9-121:14
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreCloneClone.clone
   (self : id.IndicatorConstraintID) : Result id.IndicatorConstraintID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 109:9-109:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 121:9-121:14 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreCloneClone : core.clone.Clone
   id.IndicatorConstraintID := {
@@ -1653,7 +1653,7 @@ def id.IndicatorConstraintID.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 109:16-109:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 121:16-121:20 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
   id.IndicatorConstraintID := {
@@ -1661,14 +1661,14 @@ def id.IndicatorConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 109:22-109:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 121:22-121:31 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.IndicatorConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::IndicatorConstraintID> for ommx_core::id::IndicatorConstraintID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 109:22-109:31
+    Source: 'rust/ommx-core/src/id.rs', lines 121:22-121:31
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID.eq
   (self : id.IndicatorConstraintID) (other : id.IndicatorConstraintID) :
@@ -1677,7 +1677,7 @@ def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID.eq
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::IndicatorConstraintID> for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 109:22-109:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 121:22-121:31 -/
 @[reducible]
 impl_def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID :
   core.cmp.PartialEq id.IndicatorConstraintID id.IndicatorConstraintID := {
@@ -1687,14 +1687,14 @@ impl_def id.IndicatorConstraintID.Insts.CoreCmpPartialEqIndicatorConstraintID :
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::IndicatorConstraintID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 109:33-109:35
+    Source: 'rust/ommx-core/src/id.rs', lines 121:33-121:35
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.IndicatorConstraintID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 109:33-109:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 121:33-121:35 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreCmpEq : core.cmp.Eq
   id.IndicatorConstraintID := {
@@ -1705,28 +1705,28 @@ def id.IndicatorConstraintID.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [ommx_core::id::{ommx_core::id::IndicatorConstraintID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 115:4-117:5
+    Source: 'rust/ommx-core/src/id.rs', lines 127:4-129:5
     Visibility: public -/
 def id.IndicatorConstraintID.new
   (raw : Std.U64) : Result id.IndicatorConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::IndicatorConstraintID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 120:4-122:5
+    Source: 'rust/ommx-core/src/id.rs', lines 132:4-134:5
     Visibility: public -/
 def id.IndicatorConstraintID.into_inner
   (self : id.IndicatorConstraintID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::IndicatorConstraintID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 126:4-128:5
+    Source: 'rust/ommx-core/src/id.rs', lines 138:4-140:5
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.IndicatorConstraintID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 125:0-129:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 137:0-141:1 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.CoreConvertFromU64 : core.convert.From
   id.IndicatorConstraintID Std.U64 := {
@@ -1734,14 +1734,14 @@ def id.IndicatorConstraintID.Insts.CoreConvertFromU64 : core.convert.From
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::IndicatorConstraintID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 132:4-134:5
+    Source: 'rust/ommx-core/src/id.rs', lines 144:4-146:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromIndicatorConstraintID.from
   (value : id.IndicatorConstraintID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::IndicatorConstraintID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 131:0-135:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 143:0-147:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromIndicatorConstraintID : core.convert.From Std.U64
   id.IndicatorConstraintID := {
@@ -1749,21 +1749,21 @@ def U64.Insts.CoreConvertFromIndicatorConstraintID : core.convert.From Std.U64
 }
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::IndicatorConstraintID}::from_raw]:
-    Source: 'rust/ommx-core/src/id.rs', lines 142:4-144:5
+    Source: 'rust/ommx-core/src/id.rs', lines 154:4-156:5
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.from_raw
   (raw : Std.U64) : Result id.IndicatorConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::IndicatorConstraintID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 138:4-140:5
+    Source: 'rust/ommx-core/src/id.rs', lines 150:4-152:5
     Visibility: public -/
 def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.IndicatorConstraintID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::IndicatorConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 137:0-145:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 149:0-157:1 -/
 @[reducible]
 def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey
   id.IndicatorConstraintID := {
@@ -1773,14 +1773,14 @@ def id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::OneHotConstraintID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 155:9-155:14
+    Source: 'rust/ommx-core/src/id.rs', lines 167:9-167:14
     Visibility: public -/
 def id.OneHotConstraintID.Insts.CoreCloneClone.clone
   (self : id.OneHotConstraintID) : Result id.OneHotConstraintID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 155:9-155:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 167:9-167:14 -/
 @[reducible]
 def id.OneHotConstraintID.Insts.CoreCloneClone : core.clone.Clone
   id.OneHotConstraintID := {
@@ -1788,7 +1788,7 @@ def id.OneHotConstraintID.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 155:16-155:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 167:16-167:20 -/
 @[reducible]
 def id.OneHotConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
   id.OneHotConstraintID := {
@@ -1796,14 +1796,14 @@ def id.OneHotConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 155:22-155:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 167:22-167:31 -/
 @[reducible]
 def id.OneHotConstraintID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.OneHotConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::OneHotConstraintID> for ommx_core::id::OneHotConstraintID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 155:22-155:31
+    Source: 'rust/ommx-core/src/id.rs', lines 167:22-167:31
     Visibility: public -/
 def id.OneHotConstraintID.Insts.CoreCmpPartialEqOneHotConstraintID.eq
   (self : id.OneHotConstraintID) (other : id.OneHotConstraintID) :
@@ -1812,7 +1812,7 @@ def id.OneHotConstraintID.Insts.CoreCmpPartialEqOneHotConstraintID.eq
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::OneHotConstraintID> for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 155:22-155:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 167:22-167:31 -/
 @[reducible]
 impl_def id.OneHotConstraintID.Insts.CoreCmpPartialEqOneHotConstraintID :
   core.cmp.PartialEq id.OneHotConstraintID id.OneHotConstraintID := {
@@ -1822,14 +1822,14 @@ impl_def id.OneHotConstraintID.Insts.CoreCmpPartialEqOneHotConstraintID :
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::OneHotConstraintID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 155:33-155:35
+    Source: 'rust/ommx-core/src/id.rs', lines 167:33-167:35
     Visibility: public -/
 def id.OneHotConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.OneHotConstraintID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 155:33-155:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 167:33-167:35 -/
 @[reducible]
 def id.OneHotConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.OneHotConstraintID
   := {
@@ -1840,28 +1840,28 @@ def id.OneHotConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.OneHotConstraintID
 }
 
 /-- [ommx_core::id::{ommx_core::id::OneHotConstraintID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 161:4-163:5
+    Source: 'rust/ommx-core/src/id.rs', lines 173:4-175:5
     Visibility: public -/
 def id.OneHotConstraintID.new
   (raw : Std.U64) : Result id.OneHotConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::OneHotConstraintID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 166:4-168:5
+    Source: 'rust/ommx-core/src/id.rs', lines 178:4-180:5
     Visibility: public -/
 def id.OneHotConstraintID.into_inner
   (self : id.OneHotConstraintID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::OneHotConstraintID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 172:4-174:5
+    Source: 'rust/ommx-core/src/id.rs', lines 184:4-186:5
     Visibility: public -/
 def id.OneHotConstraintID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.OneHotConstraintID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 171:0-175:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 183:0-187:1 -/
 @[reducible]
 def id.OneHotConstraintID.Insts.CoreConvertFromU64 : core.convert.From
   id.OneHotConstraintID Std.U64 := {
@@ -1869,14 +1869,14 @@ def id.OneHotConstraintID.Insts.CoreConvertFromU64 : core.convert.From
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::OneHotConstraintID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 178:4-180:5
+    Source: 'rust/ommx-core/src/id.rs', lines 190:4-192:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromOneHotConstraintID.from
   (value : id.OneHotConstraintID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::OneHotConstraintID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 177:0-181:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 189:0-193:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromOneHotConstraintID : core.convert.From Std.U64
   id.OneHotConstraintID := {
@@ -1884,21 +1884,21 @@ def U64.Insts.CoreConvertFromOneHotConstraintID : core.convert.From Std.U64
 }
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::OneHotConstraintID}::from_raw]:
-    Source: 'rust/ommx-core/src/id.rs', lines 188:4-190:5
+    Source: 'rust/ommx-core/src/id.rs', lines 200:4-202:5
     Visibility: public -/
 def id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.from_raw
   (raw : Std.U64) : Result id.OneHotConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::OneHotConstraintID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 184:4-186:5
+    Source: 'rust/ommx-core/src/id.rs', lines 196:4-198:5
     Visibility: public -/
 def id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.OneHotConstraintID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::OneHotConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 183:0-191:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 195:0-203:1 -/
 @[reducible]
 def id.OneHotConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey
   id.OneHotConstraintID := {
@@ -1908,14 +1908,14 @@ def id.OneHotConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey
 }
 
 /-- [ommx_core::id::{impl core::clone::Clone for ommx_core::id::Sos1ConstraintID}::clone]:
-    Source: 'rust/ommx-core/src/id.rs', lines 201:9-201:14
+    Source: 'rust/ommx-core/src/id.rs', lines 213:9-213:14
     Visibility: public -/
 def id.Sos1ConstraintID.Insts.CoreCloneClone.clone
   (self : id.Sos1ConstraintID) : Result id.Sos1ConstraintID := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl core::clone::Clone for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 201:9-201:14 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 213:9-213:14 -/
 @[reducible]
 def id.Sos1ConstraintID.Insts.CoreCloneClone : core.clone.Clone
   id.Sos1ConstraintID := {
@@ -1923,7 +1923,7 @@ def id.Sos1ConstraintID.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::Copy for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 201:16-201:20 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 213:16-213:20 -/
 @[reducible]
 def id.Sos1ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
   id.Sos1ConstraintID := {
@@ -1931,14 +1931,14 @@ def id.Sos1ConstraintID.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [ommx_core::id::{impl core::marker::StructuralPartialEq for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 201:22-201:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 213:22-213:31 -/
 @[reducible]
 def id.Sos1ConstraintID.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq id.Sos1ConstraintID := {
 }
 
 /-- [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::Sos1ConstraintID> for ommx_core::id::Sos1ConstraintID}::eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 201:22-201:31
+    Source: 'rust/ommx-core/src/id.rs', lines 213:22-213:31
     Visibility: public -/
 def id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID.eq
   (self : id.Sos1ConstraintID) (other : id.Sos1ConstraintID) :
@@ -1947,7 +1947,7 @@ def id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID.eq
   ok (self = other)
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::PartialEq<ommx_core::id::Sos1ConstraintID> for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 201:22-201:31 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 213:22-213:31 -/
 @[reducible]
 impl_def id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID :
   core.cmp.PartialEq id.Sos1ConstraintID id.Sos1ConstraintID := {
@@ -1957,14 +1957,14 @@ impl_def id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID :
 }
 
 /-- [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::Sos1ConstraintID}::assert_fields_are_eq]:
-    Source: 'rust/ommx-core/src/id.rs', lines 201:33-201:35
+    Source: 'rust/ommx-core/src/id.rs', lines 213:33-213:35
     Visibility: public -/
 def id.Sos1ConstraintID.Insts.CoreCmpEq.assert_fields_are_eq
   (self : id.Sos1ConstraintID) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [ommx_core::id::{impl core::cmp::Eq for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 201:33-201:35 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 213:33-213:35 -/
 @[reducible]
 def id.Sos1ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.Sos1ConstraintID := {
   partialEqInst := id.Sos1ConstraintID.Insts.CoreCmpPartialEqSos1ConstraintID
@@ -1973,27 +1973,27 @@ def id.Sos1ConstraintID.Insts.CoreCmpEq : core.cmp.Eq id.Sos1ConstraintID := {
 }
 
 /-- [ommx_core::id::{ommx_core::id::Sos1ConstraintID}::new]:
-    Source: 'rust/ommx-core/src/id.rs', lines 207:4-209:5
+    Source: 'rust/ommx-core/src/id.rs', lines 219:4-221:5
     Visibility: public -/
 def id.Sos1ConstraintID.new (raw : Std.U64) : Result id.Sos1ConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{ommx_core::id::Sos1ConstraintID}::into_inner]:
-    Source: 'rust/ommx-core/src/id.rs', lines 212:4-214:5
+    Source: 'rust/ommx-core/src/id.rs', lines 224:4-226:5
     Visibility: public -/
 def id.Sos1ConstraintID.into_inner
   (self : id.Sos1ConstraintID) : Result Std.U64 := do
   ok self
 
 /-- [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::Sos1ConstraintID}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 218:4-220:5
+    Source: 'rust/ommx-core/src/id.rs', lines 230:4-232:5
     Visibility: public -/
 def id.Sos1ConstraintID.Insts.CoreConvertFromU64.from
   (raw : Std.U64) : Result id.Sos1ConstraintID := do
   ok raw
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<u64> for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 217:0-221:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 229:0-233:1 -/
 @[reducible]
 def id.Sos1ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
   id.Sos1ConstraintID Std.U64 := {
@@ -2001,14 +2001,14 @@ def id.Sos1ConstraintID.Insts.CoreConvertFromU64 : core.convert.From
 }
 
 /-- [ommx_core::id::{impl core::convert::From<ommx_core::id::Sos1ConstraintID> for u64}::from]:
-    Source: 'rust/ommx-core/src/id.rs', lines 224:4-226:5
+    Source: 'rust/ommx-core/src/id.rs', lines 236:4-238:5
     Visibility: public -/
 def U64.Insts.CoreConvertFromSos1ConstraintID.from
   (value : id.Sos1ConstraintID) : Result Std.U64 := do
   ok value
 
 /-- Trait implementation: [ommx_core::id::{impl core::convert::From<ommx_core::id::Sos1ConstraintID> for u64}]
-    Source: 'rust/ommx-core/src/id.rs', lines 223:0-227:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 235:0-239:1 -/
 @[reducible]
 def U64.Insts.CoreConvertFromSos1ConstraintID : core.convert.From Std.U64
   id.Sos1ConstraintID := {
@@ -2016,21 +2016,21 @@ def U64.Insts.CoreConvertFromSos1ConstraintID : core.convert.From Std.U64
 }
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::Sos1ConstraintID}::from_raw]:
-    Source: 'rust/ommx-core/src/id.rs', lines 234:4-236:5
+    Source: 'rust/ommx-core/src/id.rs', lines 246:4-248:5
     Visibility: public -/
 def id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.from_raw
   (raw : Std.U64) : Result id.Sos1ConstraintID := do
   ok raw
 
 /-- [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::Sos1ConstraintID}::raw_id]:
-    Source: 'rust/ommx-core/src/id.rs', lines 230:4-232:5
+    Source: 'rust/ommx-core/src/id.rs', lines 242:4-244:5
     Visibility: public -/
 def id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey.raw_id
   (self : id.Sos1ConstraintID) : Result Std.U64 := do
   ok self
 
 /-- Trait implementation: [ommx_core::id::{impl ommx_core::id::IdKey for ommx_core::id::Sos1ConstraintID}]
-    Source: 'rust/ommx-core/src/id.rs', lines 229:0-237:1 -/
+    Source: 'rust/ommx-core/src/id.rs', lines 241:0-249:1 -/
 @[reducible]
 def id.Sos1ConstraintID.Insts.Ommx_coreIdIdKey : id.IdKey id.Sos1ConstraintID
   := {
@@ -2247,7 +2247,7 @@ def indicator.IndicatorConstraint.impl.function
   ok self.function
 
 /-- [ommx_core::linear::partial_evaluate_terms]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 311:4-336:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 316:4-341:1 -/
 @[rust_loop]
 def linear.partial_evaluate_terms_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -2297,7 +2297,7 @@ def linear.partial_evaluate_terms_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::partial_evaluate_terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 304:0-336:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 309:0-341:1 -/
 def linear.partial_evaluate_terms
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -2313,7 +2313,7 @@ def linear.partial_evaluate_terms
     remaining
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::partial_evaluate]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 282:4-284:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 287:4-289:5
     Visibility: public -/
 def linear.Linear.partial_evaluate
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -2576,7 +2576,7 @@ def instance.Instance.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 156:4-158:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 160:4-162:5
     Visibility: public -/
 def linear.Linear.impl.terms
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -4489,7 +4489,7 @@ def instance.merge_propagated_fixes
     guarded
 
 /-- [ommx_core::tolerance::{ommx_core::tolerance::Tolerance<N>}::eps]:
-    Source: 'rust/ommx-core/src/tolerance.rs', lines 79:4-81:5
+    Source: 'rust/ommx-core/src/tolerance.rs', lines 80:4-82:5
     Visibility: public -/
 def tolerance.Tolerance.impl.eps
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -7723,7 +7723,7 @@ def promotion.check_common_coeff
   promotion.check_common_coeff_loop scalarScalarInst it expected
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::constant_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 161:4-163:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 166:4-168:5
     Visibility: public -/
 def linear.Linear.constant_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -12007,7 +12007,7 @@ def instance.Instance.reify_and_promote_sos1_big_m
     ok (core.result.Result.Err (promotion.ReifyBatchError.Infeasible inf))
 
 /-- [ommx_core::linear::scale_term_bound]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 338:0-354:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 343:0-359:1 -/
 def linear.scale_term_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   («variables» : collections.OrderedMap id.VariableID
@@ -12037,7 +12037,7 @@ def linear.scale_term_bound
       ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::evaluate_bound_terms]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 362:4-370:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 367:4-375:1 -/
 @[rust_loop]
 def linear.evaluate_bound_terms_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -12069,7 +12069,7 @@ def linear.evaluate_bound_terms_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::evaluate_bound_terms]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 356:0-370:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 361:0-375:1 -/
 def linear.evaluate_bound_terms
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -12082,7 +12082,7 @@ def linear.evaluate_bound_terms
   linear.evaluate_bound_terms_loop scalarScalarInst it «variables» acc
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate_bound]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 292:4-301:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 297:4-306:5
     Visibility: public -/
 def linear.Linear.evaluate_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -12173,7 +12173,7 @@ def linear.merge_terms
   linear.merge_terms_loop scalarScalarInst it acc
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 187:4-197:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 192:4-202:5
     Visibility: public -/
 def linear.Linear.add_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -12200,7 +12200,7 @@ def linear.Linear.add_ref
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::neg_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 174:8-176:9
+    Source: 'rust/ommx-core/src/linear.rs', lines 179:8-181:9
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.neg_ref_loop
@@ -12224,7 +12224,7 @@ def linear.Linear.neg_ref_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::neg_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 171:4-181:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 176:4-186:5
     Visibility: public -/
 def linear.Linear.neg_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -12240,7 +12240,7 @@ def linear.Linear.neg_ref
   ok { terms := next_terms1, constant := t }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::single_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 128:4-135:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 131:4-138:5
     Visibility: public -/
 def linear.Linear.single_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (var : id.VariableID)
@@ -12257,7 +12257,7 @@ def linear.Linear.single_term
   ok { terms := terms1, constant := t }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::constant]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 105:4-113:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 107:4-115:5
     Visibility: public -/
 def linear.Linear.impl.constant
   {N : Type} (scalarScalarInst : scalar.Scalar N) (c : N) :
@@ -13017,7 +13017,7 @@ def linear.Linear.Insts.CoreCloneClone {N : Type} (corecloneCloneInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::zero]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 97:4-102:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 98:4-103:5
     Visibility: public -/
 def linear.Linear.zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -13047,7 +13047,7 @@ def linear.Linear.Insts.CoreDefaultDefault {N : Type} (scalarScalarInst :
 }
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::from_terms_and_constant]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 117:4-125:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 120:4-128:5
     Visibility: public -/
 def linear.Linear.from_terms_and_constant
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -13061,7 +13061,7 @@ def linear.Linear.from_terms_and_constant
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::add_term]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 142:4-153:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 145:4-156:5
     Visibility: public -/
 def linear.Linear.add_term
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -13090,7 +13090,7 @@ def linear.Linear.add_term
     ok (r1, self)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::is_zero]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 166:4-168:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 171:4-173:5
     Visibility: public -/
 def linear.Linear.is_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -13104,7 +13104,7 @@ def linear.Linear.is_zero
   else ok false
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::sub_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 200:4-203:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 205:4-208:5
     Visibility: public -/
 def linear.Linear.sub_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -13115,7 +13115,7 @@ def linear.Linear.sub_ref
   linear.Linear.add_ref scalarScalarInst self neg_rhs
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::scale_ref]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 227:8-241:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 232:8-246:5
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.scale_ref_loop
@@ -13150,7 +13150,7 @@ def linear.Linear.scale_ref_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::scale_ref]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 209:4-241:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 214:4-246:5
     Visibility: public -/
 def linear.Linear.scale_ref
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -13187,7 +13187,7 @@ def linear.Linear.scale_ref
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate]: loop 0:
-    Source: 'rust/ommx-core/src/linear.rs', lines 251:8-274:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 256:8-279:5
     Visibility: public -/
 @[rust_loop]
 def linear.Linear.evaluate_loop
@@ -13233,7 +13233,7 @@ def linear.Linear.evaluate_loop
 partial_fixpoint
 
 /-- [ommx_core::linear::{ommx_core::linear::Linear<N>}::evaluate]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 248:4-274:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 253:4-279:5
     Visibility: public -/
 def linear.Linear.evaluate
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -13246,7 +13246,7 @@ def linear.Linear.evaluate
   linear.Linear.evaluate_loop scalarScalarInst it self.constant state acc
 
 /-- [ommx_core::linear::{impl core::ops::arith::Neg<ommx_core::linear::Linear<N>> for ommx_core::linear::Linear<N>}::neg]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 375:4-377:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 380:4-382:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithNegLinear.neg
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N) :
@@ -13255,7 +13255,7 @@ def linear.Linear.Insts.CoreOpsArithNegLinear.neg
   linear.Linear.neg_ref scalarScalarInst self
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Neg<ommx_core::linear::Linear<N>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 372:0-378:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 377:0-383:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithNegLinear {N : Type} (scalarScalarInst :
   scalar.Scalar N) : core.ops.arith.Neg (linear.Linear N) (linear.Linear N)
@@ -13264,7 +13264,7 @@ def linear.Linear.Insts.CoreOpsArithNegLinear {N : Type} (scalarScalarInst :
 }
 
 /-- [ommx_core::linear::{impl core::ops::arith::Add<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}::add]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 383:4-385:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 388:4-390:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError.add
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -13274,7 +13274,7 @@ def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError.add
   linear.Linear.add_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Add<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 380:0-386:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 385:0-391:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Add (linear.Linear N)
@@ -13285,7 +13285,7 @@ def linear.Linear.Insts.CoreOpsArithAddLinearResultLinearLinearError {N : Type}
 }
 
 /-- [ommx_core::linear::{impl core::ops::arith::Sub<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}::sub]:
-    Source: 'rust/ommx-core/src/linear.rs', lines 391:4-393:5
+    Source: 'rust/ommx-core/src/linear.rs', lines 396:4-398:5
     Visibility: public -/
 def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError.sub
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : linear.Linear N)
@@ -13295,7 +13295,7 @@ def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError.sub
   linear.Linear.sub_ref scalarScalarInst self rhs
 
 /-- Trait implementation: [ommx_core::linear::{impl core::ops::arith::Sub<ommx_core::linear::Linear<N>, core::result::Result<ommx_core::linear::Linear<N>, ommx_core::linear::LinearError>> for ommx_core::linear::Linear<N>}]
-    Source: 'rust/ommx-core/src/linear.rs', lines 388:0-394:1 -/
+    Source: 'rust/ommx-core/src/linear.rs', lines 393:0-399:1 -/
 @[reducible]
 def linear.Linear.Insts.CoreOpsArithSubLinearResultLinearLinearError {N : Type}
   (scalarScalarInst : scalar.Scalar N) : core.ops.arith.Sub (linear.Linear N)

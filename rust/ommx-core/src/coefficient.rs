@@ -44,6 +44,7 @@ pub struct Coefficient<N>(N);
 
 impl<N: Scalar> Coefficient<N> {
     /// Validate and construct a finite, non-zero coefficient.
+    #[inline]
     pub fn try_new(value: N) -> Result<Self, CoefficientError> {
         if !value.is_finite() {
             return Err(CoefficientError::NonFinite);
@@ -60,11 +61,13 @@ impl<N: Scalar> Coefficient<N> {
     }
 
     /// Borrow the underlying scalar value.
+    #[inline]
     pub fn value(&self) -> &N {
         &self.0
     }
 
     /// Consume the wrapper and return the underlying scalar value.
+    #[inline]
     pub fn into_inner(self) -> N {
         self.0
     }

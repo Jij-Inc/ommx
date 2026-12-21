@@ -424,3 +424,127 @@ proptest! {
         }
     }
 }
+
+fn ref_f64_div_outward_upper(a: f64, b: f64, floor_to_int: bool) -> Option<f64> {
+    use num::ToPrimitive;
+    if !a.is_finite() || !b.is_finite() || b <= 0.0 {
+        return None;
+    }
+    if a == 0.0 {
+        return Some(0.0);
+    }
+    let num = BigRational::from_float(a)?;
+    let den = BigRational::from_float(b)?;
+    let mut endpoint = num / den;
+    if floor_to_int {
+        endpoint = endpoint.floor();
+    }
+    let mut outward = endpoint.to_f64().filter(|v| v.is_finite())?;
+    if !floor_to_int && a > 0.0 && outward <= 0.0 {
+        return None;
+    }
+    if BigRational::from_float(outward)? < endpoint {
+        outward = outward.next_up();
+        if !outward.is_finite() {
+            return None;
+        }
+    }
+    Some(if outward == 0.0 { 0.0 } else { outward })
+}
+
+fn ref_f64_product_le(a: f64, b: f64, c: f64) -> bool {
+    if !a.is_finite() || !b.is_finite() || !c.is_finite() {
+        return false;
+    }
+    let (Some(ra), Some(rb), Some(rc)) = (
+        BigRational::from_float(a),
+        BigRational::from_float(b),
+        BigRational::from_float(c),
+    ) else {
+        return false;
+    };
+    ra * rb <= rc
+}
+
+#[test]
+fn f64_fast_paths_match_bigrational_on_extremes_and_ulp_boundaries() {
+    let specials = [
+        0.0_f64,
+        -0.0,
+        1.0,
+        -1.0,
+        3.0,
+        -3.0,
+        4.0,
+        -4.0,
+        7.0,
+        0.1,
+        0.3,
+        1.0 / 3.0,
+        1.0 + f64::EPSILON,
+        1.0 - f64::EPSILON / 2.0,
+        1.0e-290,
+        -1.0e-290,
+        1.0e-290_f64.next_down(),
+        f64::MIN_POSITIVE,
+        -f64::MIN_POSITIVE,
+        f64::from_bits(1),
+        -f64::from_bits(1),
+        f64::MAX,
+        -f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ];
+    for &a in &specials {
+        for &b in &specials {
+            for floor_to_int in [false, true] {
+                let got = a.div_outward_upper(&b, floor_to_int);
+                let exp = ref_f64_div_outward_upper(a, b, floor_to_int);
+                assert_eq!(
+                    got.map(f64::to_bits),
+                    exp.map(f64::to_bits),
+                    "div_outward_upper({a:?}, {b:?}, {floor_to_int}) mismatch: got={got:?} exp={exp:?}"
+                );
+            }
+            let p = a * b;
+            for c in [p, p.next_down(), p.next_up(), 0.0, -0.0, 1.0, -1.0] {
+                assert_eq!(
+                    a.product_le(&b, &c),
+                    ref_f64_product_le(a, b, c),
+                    "product_le({a:?}, {b:?}, {c:?}) mismatch"
+                );
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
+    #[test]
+    fn f64_div_outward_upper_and_product_le_match_bigrational(
+        a in prop::num::f64::ANY,
+        b in prop::num::f64::ANY,
+        c_delta in -2i8..=2,
+        floor_to_int in any::<bool>(),
+    ) {
+        let got_div = a.div_outward_upper(&b, floor_to_int);
+        let exp_div = ref_f64_div_outward_upper(a, b, floor_to_int);
+        prop_assert_eq!(got_div.map(f64::to_bits), exp_div.map(f64::to_bits));
+
+        let mut c = a * b;
+        if c.is_finite() {
+            if c_delta < 0 {
+                for _ in 0..(-c_delta) {
+                    c = c.next_down();
+                }
+            } else {
+                for _ in 0..c_delta {
+                    c = c.next_up();
+                }
+            }
+        }
+        prop_assert_eq!(a.product_le(&b, &c), ref_f64_product_le(a, b, c));
+    }
+}

@@ -71,6 +71,7 @@ impl<N: Scalar> Default for Bound<N> {
 
 impl<N: Scalar> Bound<N> {
     /// Validate and construct an interval bound.
+    #[inline]
     pub fn new(lower: Option<N>, upper: Option<N>) -> Result<Self, BoundError> {
         if let Some(ref l) = lower {
             if !l.is_finite() {
@@ -127,6 +128,7 @@ impl<N: Scalar> Bound<N> {
     }
 
     /// Binary variable interval `[0, 1]`.
+    #[inline]
     pub fn of_binary() -> Self {
         Self {
             lower: Some(N::zero()),
@@ -135,6 +137,7 @@ impl<N: Scalar> Bound<N> {
     }
 
     /// Finite lower endpoint, or `None` for `-∞`.
+    #[inline]
     pub fn lower(&self) -> Option<&N> {
         match &self.lower {
             Some(v) => Some(v),
@@ -143,6 +146,7 @@ impl<N: Scalar> Bound<N> {
     }
 
     /// Finite upper endpoint, or `None` for `+∞`.
+    #[inline]
     pub fn upper(&self) -> Option<&N> {
         match &self.upper {
             Some(v) => Some(v),

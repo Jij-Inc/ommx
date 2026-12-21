@@ -183,6 +183,7 @@ impl<N: Scalar> DecisionVariable<N> {
     }
 
     /// Construct a standard binary variable in `[0, 1]`.
+    #[inline]
     pub fn binary() -> Self {
         Self {
             kind: Kind::Binary,
@@ -191,6 +192,7 @@ impl<N: Scalar> DecisionVariable<N> {
     }
 
     /// Construct a continuous variable with the given bound.
+    #[inline]
     pub fn continuous(bound: Bound<N>) -> Self {
         Self {
             kind: Kind::Continuous,
@@ -199,6 +201,7 @@ impl<N: Scalar> DecisionVariable<N> {
     }
 
     /// Construct an integer variable with the given bound.
+    #[inline]
     pub fn integer(bound: Bound<N>) -> Self {
         Self {
             kind: Kind::Integer,

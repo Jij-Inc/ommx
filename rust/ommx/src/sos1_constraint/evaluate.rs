@@ -9,11 +9,8 @@ impl Propagate for Sos1Constraint<Created> {
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
-        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
-            self.variables.iter().map(|v| v.into_inner()).collect(),
-        );
-        let core_sos = ommx_core::Sos1Constraint::new(core_vars)
-            .expect("valid ommx::Sos1Constraint is non-empty");
+        let core_tol = ommx_core::Tolerance::new_positive(*atol)
+            .map_err(|_| crate::error!("SOS1 propagation requires a finite positive tolerance"))?;
         // Project `state` onto `self.variables` in O(|self.variables|).
         let mut core_state = ommx_core::OrderedMap::new();
         for &var_id in &self.variables {
@@ -21,8 +18,15 @@ impl Propagate for Sos1Constraint<Created> {
                 core_state.insert(ommx_core::VariableID::new(var_id.into_inner()), value);
             }
         }
-        let core_tol = ommx_core::Tolerance::new_positive(*atol)
-            .map_err(|_| crate::error!("SOS1 propagation requires a finite positive tolerance"))?;
+        // Zero-allocation fast path when no member of this SOS1 is in `state`.
+        if core_state.is_empty() {
+            return Ok((PropagateOutcome::Active(self), crate::v1::State::default()));
+        }
+        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
+            self.variables.iter().map(|v| v.into_inner()).collect(),
+        );
+        let core_sos = ommx_core::Sos1Constraint::new(core_vars)
+            .expect("valid ommx::Sos1Constraint is non-empty");
 
         match core_sos.propagate(&core_state, &core_tol) {
             Ok((outcome, additional)) => {

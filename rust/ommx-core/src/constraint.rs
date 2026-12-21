@@ -57,11 +57,13 @@ impl<N> Constraint<N> {
     }
 
     /// Return the constraint's comparison relation.
+    #[inline]
     pub fn equality(&self) -> Equality {
         self.equality
     }
 
     /// Borrow the constraint's affine body.
+    #[inline]
     pub fn function(&self) -> &Linear<N> {
         &self.function
     }

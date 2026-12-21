@@ -20,33 +20,39 @@ pub struct VariableID(u64);
 
 impl VariableID {
     /// Construct a `VariableID` from a raw `u64`.
+    #[inline]
     pub fn new(raw: u64) -> Self {
         Self(raw)
     }
 
     /// Return the underlying raw `u64`.
+    #[inline]
     pub fn into_inner(self) -> u64 {
         self.0
     }
 }
 
 impl From<u64> for VariableID {
+    #[inline]
     fn from(raw: u64) -> Self {
         Self(raw)
     }
 }
 
 impl From<VariableID> for u64 {
+    #[inline]
     fn from(value: VariableID) -> Self {
         value.0
     }
 }
 
 impl IdKey for VariableID {
+    #[inline]
     fn raw_id(self) -> u64 {
         self.0
     }
 
+    #[inline]
     fn from_raw(raw: u64) -> Self {
         Self(raw)
     }
@@ -66,33 +72,39 @@ pub struct ConstraintID(u64);
 
 impl ConstraintID {
     /// Construct a `ConstraintID` from a raw `u64`.
+    #[inline]
     pub fn new(raw: u64) -> Self {
         Self(raw)
     }
 
     /// Return the underlying raw `u64`.
+    #[inline]
     pub fn into_inner(self) -> u64 {
         self.0
     }
 }
 
 impl From<u64> for ConstraintID {
+    #[inline]
     fn from(raw: u64) -> Self {
         Self(raw)
     }
 }
 
 impl From<ConstraintID> for u64 {
+    #[inline]
     fn from(value: ConstraintID) -> Self {
         value.0
     }
 }
 
 impl IdKey for ConstraintID {
+    #[inline]
     fn raw_id(self) -> u64 {
         self.0
     }
 
+    #[inline]
     fn from_raw(raw: u64) -> Self {
         Self(raw)
     }

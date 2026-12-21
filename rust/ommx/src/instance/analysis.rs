@@ -321,9 +321,36 @@ macro_rules! define_solver_use_visitors {
             })*
         }
 
-        pub fn used_outside(entry: &DecisionVariableUsageEntry, except: &SolverUseExcept) -> bool {
-            (entry.used_in_objective && !except.objective)
-                $(|| !entry.$usage.is_subset(&except.$except))*
+        /// Zero-allocation active-use check for up to three omitted regular
+        /// constraint IDs (with no other exceptions). Generated from
+        /// `with_constraint_families!` so future constraint families are
+        /// automatically checked.
+        #[inline]
+        pub fn used_outside_regular_triple(
+            entry: &DecisionVariableUsageEntry,
+            first: ConstraintID,
+            second: Option<ConstraintID>,
+            third: Option<ConstraintID>,
+        ) -> bool {
+            if entry.used_in_objective {
+                return true;
+            }
+            let regular_outside = entry
+                .used_in_regular_constraints
+                .iter()
+                .any(|&cid| cid != first && Some(cid) != second && Some(cid) != third);
+            if regular_outside {
+                return true;
+            }
+            // Check every registered family; regular constraints were handled above,
+            // and any other family with an entry counts as an outside use.
+            let mut total_other_families = false;
+            $(
+                if stringify!($usage) != "used_in_regular_constraints" && !entry.$usage.is_empty() {
+                    total_other_families = true;
+                }
+            )*
+            total_other_families
         }
 
         impl DecisionVariableUsageEntry {

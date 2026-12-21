@@ -94,6 +94,7 @@ fn merge_terms<N: Scalar>(
 
 impl<N: Scalar> Linear<N> {
     /// Construct the identically zero affine function (`0`).
+    #[inline]
     pub fn zero() -> Self {
         Self {
             terms: OrderedMap::new(),
@@ -102,6 +103,7 @@ impl<N: Scalar> Linear<N> {
     }
 
     /// Construct a constant affine function (`c`), rejecting non-finite values.
+    #[inline]
     pub fn constant(c: N) -> Result<Self, LinearError> {
         if !c.is_finite() {
             return Err(LinearError::NonFinite);
@@ -114,6 +116,7 @@ impl<N: Scalar> Linear<N> {
 
     /// Construct an affine function from a pre-validated map of non-zero finite
     /// coefficients and a constant term.
+    #[inline]
     pub fn from_terms_and_constant(
         terms: OrderedMap<VariableID, Coefficient<N>>,
         constant: N,
@@ -153,11 +156,13 @@ impl<N: Scalar> Linear<N> {
     }
 
     /// Borrow the ordered map of non-zero variable terms.
+    #[inline]
     pub fn terms(&self) -> &OrderedMap<VariableID, Coefficient<N>> {
         &self.terms
     }
 
     /// Borrow the constant term.
+    #[inline]
     pub fn constant_term(&self) -> &N {
         &self.constant
     }

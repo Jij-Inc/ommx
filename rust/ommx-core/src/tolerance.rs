@@ -76,6 +76,7 @@ impl<N: Scalar> Tolerance<N> {
     }
 
     /// Borrow the underlying non-negative epsilon value.
+    #[inline]
     pub fn eps(&self) -> &N {
         &self.eps
     }
@@ -84,6 +85,7 @@ impl<N: Scalar> Tolerance<N> {
     /// and `|lhs - rhs| <= self.eps`.
     ///
     /// At `eps = 0` on exact rationals, this reduces to `lhs == rhs`.
+    #[inline]
     pub fn approx_eq(&self, lhs: &N, rhs: &N) -> bool {
         if !lhs.is_finite() || !rhs.is_finite() {
             return false;
