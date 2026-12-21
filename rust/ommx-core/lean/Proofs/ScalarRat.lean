@@ -72,6 +72,24 @@ theorem ok_eq_ok_iff {α : Type} {a b : α} : (ok a = ok b) ↔ a = b :=
 @[simp] theorem indicatorConstraintID_from_raw (k : Std.U64) :
     id.IndicatorConstraintID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
 
+@[simp] theorem oneHotConstraintID_raw_id (k : id.OneHotConstraintID) :
+    id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.raw_id k = ok k := rfl
+
+@[simp] theorem oneHotConstraintID_from_raw (k : Std.U64) :
+    id.OneHotConstraintID.Insts.Ommx_coreIdIdKey.from_raw k = ok k := rfl
+
+@[simp] theorem oneHotConstraint_clone_eq_ok (oh : one_hot.OneHotConstraint) :
+    one_hot.OneHotConstraint.Insts.CoreCloneClone.clone oh = ok oh := by
+  unfold one_hot.OneHotConstraint.Insts.CoreCloneClone.clone
+    collections.OrderedSet.Insts.CoreCloneClone.clone
+  simp
+
+@[simp] theorem plannedOneHot_clone_eq_ok (p : promotion.PlannedOneHot) :
+    promotion.PlannedOneHot.Insts.CoreCloneClone.clone p = ok p := by
+  unfold promotion.PlannedOneHot.Insts.CoreCloneClone.clone
+  simp [id.ConstraintID.Insts.CoreCloneClone.clone,
+    id.OneHotConstraintID.Insts.CoreCloneClone.clone]
+
 @[simp] theorem approx_eq_exact (a b : ℚ) :
     tolerance.Tolerance.approx_eq ratScalar exactTol a b = ok (decide (a = b)) := by
   unfold tolerance.Tolerance.approx_eq

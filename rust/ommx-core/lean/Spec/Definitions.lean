@@ -59,19 +59,20 @@ def ValidBound (b : OmmxCore.bound.Bound ℚ) : Prop :=
 - `Continuous`: interval membership `BoundHolds dv.bound v`.
 - `Integer`: integer (`v.den = 1`) and interval membership.
 - `Binary`: `{0, 1}` intersected with `dv.bound` (capturing narrowed `[0, 0]` / `[1, 1]`).
-- `SemiContinuous` / `SemiInteger`: intentionally `none` (rejected by Indicator Big-M). -/
+- `SemiContinuous` / `SemiInteger` / `FiniteDomain`: intentionally `none`
+  (rejected by Indicator Big-M and One-Hot promotion). -/
 def DomainHolds? (dv : OmmxCore.decision_variable.DecisionVariable ℚ) (v : ℚ) :
     Option Prop :=
   match dv.kind with
   | .Continuous => some (BoundHolds dv.bound v)
   | .Integer => some (v.den = 1 ∧ BoundHolds dv.bound v)
   | .Binary => some ((v = 0 ∨ v = 1) ∧ BoundHolds dv.bound v)
-  | .SemiContinuous | .SemiInteger => none
+  | .SemiContinuous | .SemiInteger | .FiniteDomain => none
 
 /-- Decision-variable kinds given an exact domain semantics above. -/
 def SupportedKind : OmmxCore.decision_variable.Kind → Prop
   | .Continuous | .Integer | .Binary => True
-  | .SemiContinuous | .SemiInteger => False
+  | .SemiContinuous | .SemiInteger | .FiniteDomain => False
 
 /-- Every decision variable in `inst` has a supported domain kind (prevents
 vacuous feasibility via `DomainHolds? = none`). -/
@@ -104,18 +105,61 @@ def IndicatorHolds (ic : OmmxCore.indicator.IndicatorConstraint ℚ)
   TriggerActive ic.trigger_value (x ic.indicator_variable) →
     EqualityHolds ic.equality (evalLinear ic.function x)
 
-/-- Exact feasibility of an assignment `x` for an extracted `Instance ℚ`. -/
-def Feasible (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : Prop :=
+/-- Exact satisfaction of a structural one-hot constraint: some member equals
+`1` and every other member equals `0`. -/
+def OneHotHolds (oh : OmmxCore.one_hot.OneHotConstraint) (x : Assignment) : Prop :=
+  ∃ u ∈ oh.variables.entries, x u = 1 ∧ ∀ v ∈ oh.variables.entries, v ≠ u → x v = 0
+
+/-- Reconstruct a full variable assignment from a solver assignment `raw` by
+overlaying `inst.fixed_values`. -/
+def populateState (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : Assignment :=
+  fun v => match OmmxCore.Spec.BTreeModel.mapLookup v inst.fixed_values.entries with
+    | some c => c
+    | none => raw v
+
+/-- Exact full-space feasibility of an assignment `x` for an extracted `Instance ℚ`:
+declared variable domains, stored `fixed_values`, and all active regular,
+indicator, and one-hot constraints. -/
+def FullFeasible (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : Prop :=
   (∀ p ∈ inst.decision_variables.entries,
     match DomainHolds? p.2 (x p.1) with
     | some P => P
     | none => False) ∧
+  (∀ p ∈ inst.fixed_values.entries, x p.1 = p.2) ∧
   (∀ p ∈ inst.constraints.entries, ConstraintHolds p.2 x) ∧
-  (∀ p ∈ inst.indicator_constraints.entries, IndicatorHolds p.2 x)
+  (∀ p ∈ inst.indicator_constraints.entries, IndicatorHolds p.2 x) ∧
+  (∀ p ∈ inst.one_hot_constraints.entries, OneHotHolds p.2 x)
+
+/-- Alias for `FullFeasible` retained for Milestone 1 theorem readability. -/
+abbrev Feasible := FullFeasible
 
 /-- Exact objective value of an extracted `Instance ℚ` under `x`. -/
 def ObjectiveValue (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : ℚ :=
   evalLinear inst.objective x
+
+/-- Observable feasibility of a solver assignment `raw` after `populateState`. -/
+def ActiveFeasible (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : Prop :=
+  FullFeasible inst (populateState inst raw)
+
+/-- Observable objective value of a solver assignment `raw` after `populateState`. -/
+def EvalObjective (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : ℚ :=
+  ObjectiveValue inst (populateState inst raw)
+
+/-- Consistency of an arbitrary read-only `PromotionView` implementation with
+an exact `Instance ℚ` (allowing non-linear rows outside `inst.constraints` so
+the `ommx` host adapter is directly covered). -/
+def ViewConsistent {V : Type} (pvInst : OmmxCore.promotion.PromotionView V ℚ)
+    (view : V) (inst : OmmxCore.instance.Instance ℚ) : Prop :=
+  (∀ v, pvInst.decision_variable view v =
+    ok (OmmxCore.Spec.BTreeModel.mapLookup v inst.decision_variables.entries)) ∧
+  (∀ v, pvInst.fixed_value view v =
+    ok (OmmxCore.Spec.BTreeModel.mapLookup v inst.fixed_values.entries)) ∧
+  (∀ cid, match OmmxCore.Spec.BTreeModel.mapLookup cid inst.constraints.entries with
+    | some c => pvInst.regular_row view cid = ok (.Linear c)
+    | none =>
+      pvInst.regular_row view cid = ok .Missing ∨
+        ∃ eq, pvInst.regular_row view cid = ok (.NonLinear eq)) ∧
+  pvInst.next_constraint_id view = ok inst.next_constraint_id
 
 /-- Structural invariant of an extracted `Linear ℚ`: every stored coefficient is
 non-zero (key ordering is intrinsic to `OrderedMap`). -/
@@ -123,18 +167,18 @@ def WellFormedLinear (f : OmmxCore.linear.Linear ℚ) : Prop :=
   ∀ p ∈ f.terms.entries, p.2 ≠ 0
 
 /-- Host invariants of an extracted `Instance ℚ`: non-zero linear terms, valid
-variable bounds, and acceptance by the extracted Rust constructor
-`Instance::with_reserved_constraint_id` (map key ordering is intrinsic to
-`OrderedMap`). -/
+variable bounds, non-empty one-hot constraints, and acceptance by the extracted
+Rust constructor `Instance::from_parts`. -/
 def WellFormed (inst : OmmxCore.instance.Instance ℚ) : Prop :=
   WellFormedLinear inst.objective ∧
   (∀ p ∈ inst.decision_variables.entries, ValidBound p.2.bound) ∧
   (∀ p ∈ inst.constraints.entries, WellFormedLinear p.2.function) ∧
   (∀ p ∈ inst.indicator_constraints.entries, WellFormedLinear p.2.function) ∧
+  (∀ p ∈ inst.one_hot_constraints.entries, p.2.variables.entries ≠ []) ∧
   ∃ reserved,
-    OmmxCore.instance.Instance.with_reserved_constraint_id ratScalar
-      inst.sense inst.objective inst.decision_variables
-      inst.constraints inst.indicator_constraints reserved =
+    OmmxCore.instance.Instance.from_parts ratScalar
+      inst.sense inst.objective inst.decision_variables inst.fixed_values
+      inst.constraints inst.indicator_constraints inst.one_hot_constraints reserved =
     ok (.Ok inst)
 
 end OmmxCore.Spec

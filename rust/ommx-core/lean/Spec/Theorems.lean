@@ -2,6 +2,8 @@ import Spec.Definitions
 import Proofs.Bound
 import Proofs.Linear
 import Proofs.IndicatorBigM
+import Proofs.OneHotPlan
+import Proofs.OneHotReification
 
 /-!
 # Human-Reviewed Specification Theorems for `ommx-core`
@@ -82,9 +84,10 @@ theorem convert_indicator_error_atomic
   OmmxCore.Proofs.convert_indicator_error_atomic hwf h
 
 /-- Explicit rejection of unsupported domains: if a `WellFormed` instance has an
-active indicator whose body references a `SemiContinuous` or `SemiInteger`
-variable, `convert_indicator_to_constraint` rejects it with
-`UnsupportedVariableKind` and leaves the instance unchanged. -/
+active indicator whose body references an unsupported variable kind
+(`SemiContinuous`, `SemiInteger`, or `FiniteDomain`),
+`convert_indicator_to_constraint` rejects it with `UnsupportedVariableKind` and
+leaves the instance unchanged. -/
 theorem convert_indicator_rejects_semi_kind
     {inst : OmmxCore.instance.Instance ℚ} (hwf : WellFormed inst)
     {indicator_id : OmmxCore.id.IndicatorConstraintID}
@@ -94,11 +97,11 @@ theorem convert_indicator_rejects_semi_kind
     {dv : OmmxCore.decision_variable.DecisionVariable ℚ}
     (hterm : (vid, coeff) ∈ ic.function.terms.entries)
     (hdv : (vid, dv) ∈ inst.decision_variables.entries)
-    (hsemi : dv.kind = .SemiContinuous ∨ dv.kind = .SemiInteger) :
-    ∃ vid' k, (k = .SemiContinuous ∨ k = .SemiInteger) ∧
+    (hunsupp : ¬ SupportedKind dv.kind) :
+    ∃ vid' k, ¬ SupportedKind k ∧
       OmmxCore.instance.Instance.convert_indicator_to_constraint ratScalar inst indicator_id =
         ok (.Err (.UnsupportedVariableKind vid' k), inst) :=
-  OmmxCore.Proofs.convert_indicator_rejects_semi_kind hwf hic hterm hdv hsemi
+  OmmxCore.Proofs.convert_indicator_rejects_semi_kind hwf hic hterm hdv hunsupp
 
 /-- Main soundness theorem: on any `WellFormed` rational instance with
 `SupportedDomains`, a successful `Instance::convert_indicator_to_constraint`
@@ -116,5 +119,93 @@ theorem convert_indicator_sound
       (∀ x : Assignment, ObjectiveValue inst_after x = ObjectiveValue inst x) ∧
       (∀ x : Assignment, Feasible inst_after x ↔ Feasible inst x) :=
   OmmxCore.Proofs.convert_indicator_sound hwf hsupp hconv
+
+/-! ## Extracted One-Hot reification and promotion -/
+
+/-- View-generic planner soundness: for **any** `PromotionView` implementation
+`view` satisfying `ViewConsistent pvInst view inst` (covering both
+`ommx_core::Instance` and `ommx`'s `OmmxPromotionView`), extracted
+`plan_reify_and_promote_one_hot` at exact zero tolerance produces only honest
+`Infeasible` reports, valid derived variable fixes, and feasibility-preserving
+one-hot promotion candidates. -/
+theorem plan_reify_one_hot_view_sound {V : Type}
+    (pvInst : OmmxCore.promotion.PromotionView V ℚ) (view : V)
+    (inst : OmmxCore.instance.Instance ℚ)
+    (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
+    (request : collections.OrderedMap OmmxCore.id.ConstraintID
+      (collections.OrderedSet OmmxCore.id.VariableID))
+    {res : core.result.Result (OmmxCore.promotion.OneHotReificationPlan ℚ)
+      (OmmxCore.promotion.BatchInfeasibility ℚ)}
+    (hplan : OmmxCore.promotion.plan_reify_and_promote_one_hot
+      ratScalar pvInst view request exactTol = ok res) :
+    match res with
+    | .Err _ => ∀ x : Assignment, ¬ FullFeasible inst x
+    | .Ok plan =>
+      (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
+        ∀ x : Assignment, ¬ FullFeasible inst x) ∧
+      (∀ p ∈ plan.derived_fixes.entries,
+        ∀ x : Assignment, FullFeasible inst x → x p.1 = p.2) ∧
+      (∀ pl ∈ plan.promotions.val,
+        ∃ c, (pl.source_constraint_id, c) ∈ inst.constraints.entries ∧
+          (∀ x : Assignment, FullFeasible inst x → OneHotHolds pl.one_hot_constraint x) ∧
+          (∀ x : Assignment,
+            (∀ q ∈ inst.decision_variables.entries,
+              match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+            OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x)) :=
+  OmmxCore.Proofs.plan_reify_one_hot_view_sound pvInst view inst hvc hwf request hplan
+
+/-- Theorem (a) — Observable soundness & completeness: whenever extracted
+`Instance::reify_and_promote_one_hot` succeeds on a `WellFormed` rational
+instance at exact zero tolerance, it preserves sense, exact `FullFeasible` set,
+objective value on feasible assignments, observable `ActiveFeasible` /
+`EvalObjective` via `populateState`, and fixes every claimed variable of every
+`Determined` request. -/
+theorem reify_promote_one_hot_observable_sound
+    {inst inst_after : OmmxCore.instance.Instance ℚ}
+    (hwf : WellFormed inst)
+    (request : collections.OrderedMap OmmxCore.id.ConstraintID
+      (collections.OrderedSet OmmxCore.id.VariableID))
+    {report : collections.OrderedMap OmmxCore.id.ConstraintID
+      (OmmxCore.promotion.ReifiedPromotion OmmxCore.id.OneHotConstraintID
+        (OmmxCore.promotion.OneHotReifyError ℚ))}
+    (hok : OmmxCore.instance.Instance.reify_and_promote_one_hot
+      ratScalar inst request exactTol = ok (.Ok (inst_after, report))) :
+    inst_after.sense = inst.sense ∧
+    (∀ x : Assignment, FullFeasible inst_after x ↔ FullFeasible inst x) ∧
+    (∀ x : Assignment, FullFeasible inst x →
+      ObjectiveValue inst_after x = ObjectiveValue inst x) ∧
+    (∀ raw : Assignment, ActiveFeasible inst_after raw →
+      FullFeasible inst (populateState inst_after raw) ∧
+      ObjectiveValue inst (populateState inst_after raw) = EvalObjective inst_after raw) ∧
+    (∀ x : Assignment, FullFeasible inst x →
+      ActiveFeasible inst_after x ∧
+      EvalObjective inst_after x = ObjectiveValue inst x ∧
+      populateState inst_after x = x) ∧
+    (∀ p ∈ report.entries, p.2 = .Determined →
+      ∀ members, (p.1, members) ∈ request.entries →
+        ∀ v ∈ members.entries, ∃ val, (v, val) ∈ inst_after.fixed_values.entries) :=
+  OmmxCore.Proofs.reify_promote_one_hot_observable_sound hwf request hok
+
+/-- Theorem (c) — Honesty of typed `Infeasible`: on any `WellFormed` rational
+instance at exact zero tolerance, both a per-request
+`ReifiedPromotion.Infeasible` entry in `report` and an outer
+`ReifyBatchError.Infeasible` error imply that the input instance `inst` has no
+feasible assignment (`FullFeasible` or `ActiveFeasible`). -/
+theorem reify_promote_one_hot_infeasible_honest
+    {inst : OmmxCore.instance.Instance ℚ} (hwf : WellFormed inst)
+    (request : collections.OrderedMap OmmxCore.id.ConstraintID
+      (collections.OrderedSet OmmxCore.id.VariableID)) :
+    (∀ inst_after report row_id cid,
+      OmmxCore.instance.Instance.reify_and_promote_one_hot
+        ratScalar inst request exactTol = ok (.Ok (inst_after, report)) →
+      (row_id, .Infeasible cid) ∈ report.entries →
+      (∀ x : Assignment, ¬ FullFeasible inst x) ∧
+      (∀ raw : Assignment, ¬ ActiveFeasible inst raw)) ∧
+    (∀ inf,
+      OmmxCore.instance.Instance.reify_and_promote_one_hot
+        ratScalar inst request exactTol = ok (.Err (.Infeasible inf)) →
+      (∀ x : Assignment, ¬ FullFeasible inst x) ∧
+      (∀ raw : Assignment, ¬ ActiveFeasible inst raw)) :=
+  OmmxCore.Proofs.reify_promote_one_hot_infeasible_honest hwf request
 
 end OmmxCore.Spec

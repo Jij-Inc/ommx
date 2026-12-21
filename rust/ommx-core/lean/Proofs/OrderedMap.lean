@@ -36,6 +36,34 @@ theorem vec_index_eq_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize)
   rw [alloc.vec.Vec.index_slice_index]
   simp [alloc.vec.Vec.index_usize, hi]
 
+theorem slice_len_val {α : Type} (s : Slice α) :
+    (Slice.len s).val = s.val.length := by
+  simp [Slice.len]
+
+theorem slice_index_eq_ok {α : Type} (s : Slice α) (i : Usize)
+    (hi : i.val < s.val.length) :
+    Slice.index_usize s i = ok (s.val[i.val]'hi) := by
+  simp [Slice.index_usize, hi]
+
+theorem setInsertList_mem_iff {l : List Std.U64}
+    (hs : l.Pairwise (fun a b => a.val < b.val)) (k x : Std.U64) :
+    x ∈ (setInsertList k l).2 ↔ x = k ∨ x ∈ l := by
+  induction l with
+  | nil => simp [setInsertList]
+  | cons k' rest ih =>
+    rcases List.pairwise_cons.mp hs with ⟨hhd, htl⟩
+    simp only [setInsertList]
+    split_ifs with hlt heq
+    · simp [List.mem_cons]
+    · subst heq
+      constructor
+      · intro hx; exact Or.inr hx
+      · rintro (rfl | hx)
+        · exact List.mem_cons_self
+        · exact hx
+    · rw [List.mem_cons, ih htl, List.mem_cons]
+      tauto
+
 theorem usize_add_one_eq_ok {n : Nat} (i : Usize) (hi : i.val < n) (hn : n ≤ Usize.max) :
     ∃ i1 : Usize, i + 1#usize = ok i1 ∧ i1.val = i.val + 1 := by
   have hlt : i.val + (1#usize).val ≤ UScalar.max .Usize := by

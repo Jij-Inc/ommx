@@ -74,7 +74,10 @@ private def expectedSpecTheorems : List Name :=
     `OmmxCore.Spec.linear_evaluate_bound_sound,
     `OmmxCore.Spec.convert_indicator_error_atomic,
     `OmmxCore.Spec.convert_indicator_rejects_semi_kind,
-    `OmmxCore.Spec.convert_indicator_sound ]
+    `OmmxCore.Spec.convert_indicator_sound,
+    `OmmxCore.Spec.plan_reify_one_hot_view_sound,
+    `OmmxCore.Spec.reify_promote_one_hot_observable_sound,
+    `OmmxCore.Spec.reify_promote_one_hot_infeasible_honest ]
 
 private def auditSpecTheoremAxioms (env : Environment) : CommandElabM Unit := do
   let some thmsIdx := env.getModuleIdx? `Spec.Theorems

@@ -399,4 +399,85 @@ theorem linear_add_ref_spec (lhs rhs : linear.Linear ℚ)
     rw [evalLinear_eq, h x, evalLinear_eq, evalLinear_eq]
     ring
 
+/-! ## Extracted `Linear::partial_evaluate` specification -/
+
+private theorem partial_evaluate_terms_loop_spec
+    (fixed : collections.OrderedMap id.VariableID ℚ)
+    (it : List (Std.U64 × ℚ)) (hit : it.Pairwise (fun a b => a.1.val < b.1.val))
+    (constant : ℚ) (remaining : collections.OrderedMap id.VariableID ℚ)
+    (hdisj : ∀ p ∈ remaining.entries, ∀ q ∈ it, p.1 ≠ q.1)
+    (hrem_unfixed : ∀ p ∈ remaining.entries, mapLookup p.1 fixed.entries = none) :
+    ∃ out, linear.partial_evaluate_terms_loop ratScalar it fixed constant remaining = ok (.Ok out) ∧
+      (∀ p ∈ out.terms.entries, mapLookup p.1 fixed.entries = none) ∧
+      ∀ x : Assignment,
+        (∀ p ∈ fixed.entries, x p.1 = p.2) →
+        evalLinear out x = evalTerms remaining.entries x + evalTerms it x + constant := by
+  induction it generalizing constant remaining with
+  | nil =>
+    unfold linear.partial_evaluate_terms_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair]
+    refine ⟨{ terms := remaining, constant := constant }, rfl, hrem_unfixed, fun x _ => ?_⟩
+    simp [evalLinear_eq]
+  | cons hd tl ih =>
+    rcases hd with ⟨cur_k, cur_v⟩
+    rcases List.pairwise_cons.mp hit with ⟨hhd, htl⟩
+    unfold linear.partial_evaluate_terms_loop collections.MapIter.next collections.OrderedMap.get
+    simp only [variableID_from_raw, variableID_raw_id, bind_ok, uncurry_apply_pair]
+    cases hlu : mapLookup cur_k fixed.entries with
+    | some fval =>
+      simp only [ratScalar_is_finite, ↓reduceIte, coeff_value_rat, ratScalar_mul_ref,
+        ratScalar_add_ref, bind_ok]
+      have hdisj' : ∀ p ∈ remaining.entries, ∀ q ∈ tl, p.1 ≠ q.1 :=
+        fun p hp q hq => hdisj p hp q (List.mem_cons_of_mem _ hq)
+      rcases ih htl (constant + cur_v * fval) remaining hdisj' hrem_unfixed with
+        ⟨out, hout_eq, hout_unf, hout_eval⟩
+      refine ⟨out, hout_eq, hout_unf, fun x hx => ?_⟩
+      have hmem : (cur_k, fval) ∈ fixed.entries :=
+        (mapLookup_eq_some_iff fixed.sorted cur_k fval).mp hlu
+      have hxk : x cur_k = fval := hx (cur_k, fval) hmem
+      rw [hout_eval x hx, evalTerms_cons, hxk]
+      ring
+    | none =>
+      have hcl : coefficient.Coefficient.Insts.CoreCloneClone.clone
+          ratScalar.corecloneCloneInst cur_v = ok cur_v := coeff_clone_rat cur_v
+      rw [hcl, bind_ok]
+      unfold collections.OrderedMap.insert
+      simp only [variableID_raw_id, bind_ok, uncurry_apply_pair]
+      set rem1 : collections.OrderedMap id.VariableID ℚ :=
+        ⟨(mapInsertList cur_k cur_v remaining.entries).2, _⟩
+      have hfresh : ∀ p ∈ remaining.entries, p.1 ≠ cur_k :=
+        fun p hp => hdisj p hp (cur_k, cur_v) List.mem_cons_self
+      have hdisj1 : ∀ p ∈ rem1.entries, ∀ q ∈ tl, p.1 ≠ q.1 := by
+        intro p hp q hq
+        rcases (mapInsertList_mem_iff remaining.sorted cur_k cur_v p).mp hp with rfl | ⟨hp_old, _⟩
+        · intro heq; have := hhd q hq; rw [← heq] at this; exact Nat.lt_irrefl _ this
+        · exact hdisj p hp_old q (List.mem_cons_of_mem _ hq)
+      have hrem1_unf : ∀ p ∈ rem1.entries, mapLookup p.1 fixed.entries = none := by
+        intro p hp
+        rcases (mapInsertList_mem_iff remaining.sorted cur_k cur_v p).mp hp with rfl | ⟨hp_old, _⟩
+        · exact hlu
+        · exact hrem_unfixed p hp_old
+      rcases ih htl constant rem1 hdisj1 hrem1_unf with ⟨out, hout_eq, hout_unf, hout_eval⟩
+      refine ⟨out, hout_eq, hout_unf, fun x hx => ?_⟩
+      rw [hout_eval x hx]
+      change evalTerms (mapInsertList cur_k cur_v remaining.entries).2 x + evalTerms tl x + constant = _
+      rw [mapInsertList_evalTerms_fresh cur_k cur_v remaining.entries hfresh x, evalTerms_cons]
+      ring
+
+theorem linear_partial_evaluate_spec (f : linear.Linear ℚ)
+    (fixed : collections.OrderedMap id.VariableID ℚ) :
+    ∃ out, linear.Linear.partial_evaluate ratScalar f fixed = ok (.Ok out) ∧
+      (∀ p ∈ out.terms.entries, mapLookup p.1 fixed.entries = none) ∧
+      ∀ x : Assignment,
+        (∀ p ∈ fixed.entries, x p.1 = p.2) →
+        evalLinear out x = evalLinear f x := by
+  unfold linear.Linear.partial_evaluate linear.partial_evaluate_terms
+    collections.OrderedMap.iter collections.OrderedMap.new
+  simp only [ratScalar_clone, bind_ok]
+  rcases partial_evaluate_terms_loop_spec fixed f.terms.entries f.terms.sorted f.constant
+      ⟨[], List.Pairwise.nil⟩ (by simp) (by simp) with ⟨out, hout_eq, hout_unf, hout_eval⟩
+  refine ⟨out, hout_eq, hout_unf, fun x hx => ?_⟩
+  rw [hout_eval x hx, evalLinear_eq]
+  simp
+
 end OmmxCore.Proofs
