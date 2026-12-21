@@ -1,6 +1,7 @@
 import Lean
 import Spec.Theorems
 import Proofs.Transform
+import Proofs.Examples
 
 /-!
 # Elaboration-Time Trust Audit for `OmmxCoreProof`
@@ -123,11 +124,47 @@ private def auditSpecTheoremAxioms (env : Environment) : CommandElabM Unit := do
   unless badBridge.isEmpty do
     throwError "Trust audit failed: bridge theorem `{bridgeDecl}` depends on disallowed axioms: {badBridge}"
 
+private def expectedExampleTheorems : List Name :=
+  [ `OmmxCore.Proofs.Examples.ex1_wellFormed,
+    `OmmxCore.Proofs.Examples.ex1_feasible,
+    `OmmxCore.Proofs.Examples.ex1_reify_promoted,
+    `OmmxCore.Proofs.Examples.ex1_chained_wellFormed_and_sound,
+    `OmmxCore.Proofs.Examples.ex2_wellFormed,
+    `OmmxCore.Proofs.Examples.ex2_feasible_with_semi_bystander,
+    `OmmxCore.Proofs.Examples.ex2_reify_promoted_and_sound,
+    `OmmxCore.Proofs.Examples.ex3_viewConsistent,
+    `OmmxCore.Proofs.Examples.ex3_host_reports_nonbinary_dependent,
+    `OmmxCore.Proofs.Examples.ex3_wellFormed,
+    `OmmxCore.Proofs.Examples.ex3_plan_and_view_sound,
+    `OmmxCore.Proofs.Examples.ex4_ommxProof_transform_bridge ]
+
+private def auditExamplesAxioms (env : Environment) : CommandElabM Unit := do
+  let some exIdx := env.getModuleIdx? `Proofs.Examples
+    | throwError "Trust audit failed: module `Proofs.Examples` not found in environment"
+  for decl in expectedExampleTheorems do
+    unless env.contains decl do
+      throwError "Trust audit failed: expected example witness `{decl}` missing from `Proofs.Examples`"
+  let auditedCount ← env.constants.foldM (init := (0 : Nat)) (fun count declName info => do
+    if env.getModuleIdxFor? declName == some exIdx then
+      match info with
+      | .thmInfo _ =>
+        let axioms ← Lean.collectAxioms declName
+        let disallowed := axioms.toList.filter (fun ax => !allowedAxioms.contains ax)
+        unless disallowed.isEmpty do
+          throwError "Trust audit failed: example theorem `{declName}` depends on disallowed axioms: {disallowed}"
+        return count + 1
+      | _ => return count
+    else
+      return count)
+  if auditedCount < expectedExampleTheorems.length then
+    throwError "Trust audit failed: audited only {auditedCount} theorems in `Proofs.Examples` (expected ≥ {expectedExampleTheorems.length})"
+
 elab "#audit_ommx_core_trust" : command => do
   let env ← getEnv
   auditSpecDefinitionsIsolation env
   auditNoProjectAxioms env
   auditSpecTheoremAxioms env
+  auditExamplesAxioms env
 
 #audit_ommx_core_trust
 
