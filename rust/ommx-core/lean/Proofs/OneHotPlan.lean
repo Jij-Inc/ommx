@@ -249,7 +249,7 @@ theorem instance_view_consistent (inst : instance.Instance ℚ) :
 theorem domain_holds_of_feasible {inst : instance.Instance ℚ} {x : Assignment}
     (hf : FullFeasible inst x) {v : id.VariableID} {dv : decision_variable.DecisionVariable ℚ}
     (hdv : (v, dv) ∈ inst.decision_variables.entries) :
-    match DomainHolds? dv (x v) with | some P => P | none => False :=
+    DomainHolds dv (x v) :=
   hf.1 (v, dv) hdv
 
 theorem binary_val_of_feasible {inst : instance.Instance ℚ} {x : Assignment}
@@ -258,40 +258,52 @@ theorem binary_val_of_feasible {inst : instance.Instance ℚ} {x : Assignment}
     (hbin : dv.kind = .Binary) :
     (x v = 0 ∨ x v = 1) ∧ BoundHolds dv.bound (x v) := by
   have h := domain_holds_of_feasible hf hdv
-  simpa [DomainHolds?, hbin] using h
+  simpa [DomainHolds, hbin] using h
 
 theorem check_value_consistency_of_domain {dv : decision_variable.DecisionVariable ℚ} {val : ℚ}
-    (hdom : match DomainHolds? dv val with | some P => P | none => False) :
+    (hdom : DomainHolds dv val) :
     decision_variable.DecisionVariable.check_value_consistency ratScalar dv val exactTol =
       ok true := by
   unfold decision_variable.DecisionVariable.check_value_consistency
   simp only [ratScalar_is_finite, ↓reduceIte, bind_ok]
   rcases bound_contains_spec dv.bound val with ⟨bc, hbc_eq, hbc_iff⟩
   cases hk : dv.kind with
-  | Continuous =>
-    simp only [DomainHolds?, hk] at hdom
+  | Continuous | FiniteDomain =>
+    simp only [DomainHolds, hk] at hdom
     have hbc_true : bc = true := hbc_iff.mpr hdom
     subst hbc_true
     simp [hbc_eq]
   | Integer =>
-    simp only [DomainHolds?, hk] at hdom
+    simp only [DomainHolds, hk] at hdom
     have hbc_true : bc = true := hbc_iff.mpr hdom.2
     subst hbc_true
     simp [hbc_eq]
   | Binary =>
-    simp only [DomainHolds?, hk] at hdom
+    simp only [DomainHolds, hk] at hdom
     have hbc_true : bc = true := hbc_iff.mpr hdom.2
     subst hbc_true
     rcases hdom.1 with rfl | rfl
     · simp [hbc_eq, tolerance.Tolerance.approx_is_zero]
     · simp [hbc_eq, tolerance.Tolerance.approx_is_zero]
-  | SemiContinuous | SemiInteger | FiniteDomain =>
-    simp [DomainHolds?, hk] at hdom
+  | SemiContinuous =>
+    simp only [DomainHolds, hk] at hdom
+    rcases hdom with rfl | hbh
+    · simp [hbc_eq, tolerance.Tolerance.approx_is_zero]
+    · have hbc_true : bc = true := hbc_iff.mpr hbh
+      subst hbc_true
+      by_cases h0 : val = 0 <;> simp [hbc_eq, tolerance.Tolerance.approx_is_zero, h0]
+  | SemiInteger =>
+    simp only [DomainHolds, hk] at hdom
+    rcases hdom with rfl | hbh
+    · simp [hbc_eq, tolerance.Tolerance.approx_is_zero]
+    · have hbc_true : bc = true := hbc_iff.mpr hbh.2
+      subst hbc_true
+      by_cases h0 : val = 0 <;> simp [hbc_eq, tolerance.Tolerance.approx_is_zero, h0]
 
 theorem check_value_consistency_rat_spec (dv : decision_variable.DecisionVariable ℚ) (val : ℚ) :
     ∃ b, decision_variable.DecisionVariable.check_value_consistency ratScalar dv val exactTol =
-      ok b ∧ (b = false → ¬ (match DomainHolds? dv val with | some P => P | none => False)) := by
-  by_cases h : match DomainHolds? dv val with | some P => P | none => False
+      ok b ∧ (b = false → ¬ DomainHolds dv val) := by
+  by_cases h : DomainHolds dv val
   · exact ⟨true, check_value_consistency_of_domain h, fun hf => by cases hf⟩
   · unfold decision_variable.DecisionVariable.check_value_consistency
     simp only [ratScalar_is_finite, ↓reduceIte, bind_ok]
@@ -310,7 +322,7 @@ theorem check_value_consistency_rat_spec (dv : decision_variable.DecisionVariabl
     · by_cases h0 : val = 0
       · subst h0; cases bc <;> simp [h]
       · cases bc <;> simp [h0, h]
-    · exact h
+    · exact fun _ => h
 
 private theorem equality_ne_eq_zero_spec (e : constraint.Equality) :
     ∃ b, core.cmp.PartialEq.ne.trait_default
@@ -823,7 +835,7 @@ theorem build_one_hot_promotion_candidate_spec {V : Type}
       (∀ x, FullFeasible inst x → OneHotHolds oh x) ∧
       (∀ x,
         (∀ p ∈ inst.decision_variables.entries,
-          match DomainHolds? p.2 (x p.1) with | some P => P | none => False) →
+          DomainHolds p.2 (x p.1)) →
         OneHotHolds oh x → ConstraintHolds c x) := by
   unfold promotion.build_one_hot_promotion_candidate at hok
   have hrow := hvc.2.2.2.1 source_id
@@ -929,7 +941,7 @@ theorem build_one_hot_promotion_candidate_spec {V : Type}
                     intro p hp
                     rcases hbin_all p hp with ⟨dv, hdv_mem, hdv_bin⟩
                     have h := hdom (p.1, dv) hdv_mem
-                    simp only [DomainHolds?, hdv_bin] at h
+                    simp only [DomainHolds, hdv_bin] at h
                     exact h.1
                   have hiff := common_coeff_one_hot_iff c.function fc hfc_ne hcommon hconst x hxb
                   have hoh' : ∃ u ∈ c.function.terms.entries.map Prod.fst,
@@ -947,7 +959,7 @@ def ValidPlannedOneHot (inst : instance.Instance ℚ) (pl : promotion.PlannedOne
     (∀ x, FullFeasible inst x → OneHotHolds pl.one_hot_constraint x) ∧
     (∀ x,
       (∀ p ∈ inst.decision_variables.entries,
-        match DomainHolds? p.2 (x p.1) with | some P => P | none => False) →
+        DomainHolds p.2 (x p.1)) →
       OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x)
 
 private theorem check_one_hot_candidates_loop_spec {V : Type}
@@ -961,7 +973,7 @@ private theorem check_one_hot_candidates_loop_spec {V : Type}
       ∃ c, (p.1, c) ∈ inst.constraints.entries ∧ oh.variables.entries ≠ [] ∧
         (∀ x, FullFeasible inst x → OneHotHolds oh x) ∧
         (∀ x, (∀ q ∈ inst.decision_variables.entries,
-          match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+          DomainHolds q.2 (x q.1)) →
           OneHotHolds oh x → ConstraintHolds c x))
     {out : collections.OrderedMap id.ConstraintID
       (core.result.Result one_hot.OneHotConstraint (promotion.OneHotPromotionError ℚ))}
@@ -972,7 +984,7 @@ private theorem check_one_hot_candidates_loop_spec {V : Type}
       ∃ c, (p.1, c) ∈ inst.constraints.entries ∧ oh.variables.entries ≠ [] ∧
         (∀ x, FullFeasible inst x → OneHotHolds oh x) ∧
         (∀ x, (∀ q ∈ inst.decision_variables.entries,
-          match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+          DomainHolds q.2 (x q.1)) →
           OneHotHolds oh x → ConstraintHolds c x) := by
   induction it generalizing acc cnt with
   | nil =>
@@ -996,7 +1008,7 @@ private theorem check_one_hot_candidates_loop_spec {V : Type}
         ∃ c, (p.1, c) ∈ inst.constraints.entries ∧ oh.variables.entries ≠ [] ∧
           (∀ x, FullFeasible inst x → OneHotHolds oh x) ∧
           (∀ x, (∀ q ∈ inst.decision_variables.entries,
-            match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+            DomainHolds q.2 (x q.1)) →
             OneHotHolds oh x → ConstraintHolds c x) := by
       intro p hp oh hok_p
       rcases (mapInsertList_mem_iff acc.sorted cur res p).mp hp with rfl | ⟨hprev, _⟩
@@ -1104,7 +1116,7 @@ private theorem allocate_one_hot_ids_loop_full (inst : instance.Instance ℚ)
       ∃ c, (p.1, c) ∈ inst.constraints.entries ∧ oh.variables.entries ≠ [] ∧
         (∀ x, FullFeasible inst x → OneHotHolds oh x) ∧
         (∀ x, (∀ q ∈ inst.decision_variables.entries,
-          match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+          DomainHolds q.2 (x q.1)) →
           OneHotHolds oh x → ConstraintHolds c x))
     (hacc_valid : ∀ p ∈ acc.entries, ∀ pl, p.2 = .Ok pl →
       ValidPlannedOneHot inst pl ∧ pl.source_constraint_id = p.1)
@@ -2090,7 +2102,7 @@ theorem plan_reify_one_hot_view_sound {V : Type}
           (∀ x, FullFeasible inst x → OneHotHolds pl.one_hot_constraint x) ∧
           (∀ x,
             (∀ q ∈ inst.decision_variables.entries,
-              match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+              DomainHolds q.2 (x q.1)) →
             OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x)) := by
   have h := plan_reify_one_hot_view_internal pvInst view inst hvc hwf request hplan
   cases res with

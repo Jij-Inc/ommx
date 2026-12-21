@@ -60,24 +60,27 @@ def ValidBound (b : OmmxCore.bound.Bound ℚ) : Prop :=
   | some l, some u => l ≤ u
   | _, _ => True
 
-/-- Domain membership for a `DecisionVariable ℚ`. `Binary` is `{0, 1}` intersected
-with `dv.bound` (capturing narrowed `[0, 0]` / `[1, 1]`); unsupported kinds are `none`. -/
-def DomainHolds? (dv : OmmxCore.decision_variable.DecisionVariable ℚ) (v : ℚ) :
-    Option Prop :=
+/-- Domain membership for a `DecisionVariable ℚ`.
+- `Continuous`: interval membership `BoundHolds dv.bound v`.
+- `Integer`: `v.den = 1 ∧ BoundHolds dv.bound v`.
+- `Binary`: `{0, 1}` intersected with `dv.bound` (capturing narrowed `[0, 0]` / `[1, 1]`).
+- `SemiContinuous`: `{0} ∪ dv.bound`.
+- `SemiInteger`: `{0} ∪ (ℤ ∩ dv.bound)`.
+- `FiniteDomain`: convex-hull over-approximation `BoundHolds dv.bound v` (sound for
+  feasibility relaxation and infeasibility honesty since `ommx-core` does not store
+  the host finite value set). -/
+def DomainHolds (dv : OmmxCore.decision_variable.DecisionVariable ℚ) (v : ℚ) : Prop :=
   match dv.kind with
-  | .Continuous => some (BoundHolds dv.bound v)
-  | .Integer => some (v.den = 1 ∧ BoundHolds dv.bound v)
-  | .Binary => some ((v = 0 ∨ v = 1) ∧ BoundHolds dv.bound v)
-  | .SemiContinuous | .SemiInteger | .FiniteDomain => none
+  | .Continuous | .FiniteDomain => BoundHolds dv.bound v
+  | .Integer => v.den = 1 ∧ BoundHolds dv.bound v
+  | .Binary => (v = 0 ∨ v = 1) ∧ BoundHolds dv.bound v
+  | .SemiContinuous => v = 0 ∨ BoundHolds dv.bound v
+  | .SemiInteger => v = 0 ∨ (v.den = 1 ∧ BoundHolds dv.bound v)
 
-/-- Decision-variable kinds given an exact domain semantics above. -/
+/-- Decision-variable kinds supported by indicator Big-M lowering and SOS1 members. -/
 def SupportedKind : OmmxCore.decision_variable.Kind → Prop
   | .Continuous | .Integer | .Binary => True
   | .SemiContinuous | .SemiInteger | .FiniteDomain => False
-
-/-- Every decision variable in `inst` has a supported domain kind. -/
-def SupportedDomains (inst : OmmxCore.instance.Instance ℚ) : Prop :=
-  ∀ p ∈ inst.decision_variables.entries, SupportedKind p.2.kind
 
 /-- Exact rational evaluation of an extracted `Linear ℚ` under `x`. -/
 def evalLinear (f : OmmxCore.linear.Linear ℚ) (x : Assignment) : ℚ :=
@@ -134,8 +137,7 @@ def populateState (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : A
 /-- Exact full-space feasibility of `x` for an extracted `Instance ℚ`: domains,
 `fixed_values`, `dependencies`, and all active regular/indicator/one-hot/SOS1 rows. -/
 def FullFeasible (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : Prop :=
-  (∀ p ∈ inst.decision_variables.entries,
-    match DomainHolds? p.2 (x p.1) with | some P => P | none => False) ∧
+  (∀ p ∈ inst.decision_variables.entries, DomainHolds p.2 (x p.1)) ∧
   (∀ p ∈ inst.fixed_values.entries, x p.1 = p.2) ∧
   (∀ p ∈ inst.dependencies.entries, x p.1 = evalDep p.2 x) ∧
   (∀ p ∈ inst.constraints.entries, ConstraintHolds p.2 x) ∧
@@ -225,7 +227,8 @@ def WellFormedLinear (f : OmmxCore.linear.Linear ℚ) : Prop :=
   ∀ p ∈ f.terms.entries, p.2 ≠ 0
 
 /-- Host invariants of an extracted `Instance ℚ`: non-zero linear terms, valid
-variable bounds, non-empty one-hot/SOS1 rows, and acceptance by `Instance::from_full_parts`. -/
+variable bounds, non-empty one-hot/SOS1 rows, acceptance by `Instance::from_full_parts`,
+and domain-consistent pre-existing fixed values. -/
 def WellFormed (inst : OmmxCore.instance.Instance ℚ) : Prop :=
   WellFormedLinear inst.objective ∧
   (∀ p ∈ inst.decision_variables.entries, ValidBound p.2.bound) ∧
@@ -233,11 +236,13 @@ def WellFormed (inst : OmmxCore.instance.Instance ℚ) : Prop :=
   (∀ p ∈ inst.indicator_constraints.entries, WellFormedLinear p.2.function) ∧
   (∀ p ∈ inst.one_hot_constraints.entries, p.2.variables.entries ≠ []) ∧
   (∀ p ∈ inst.sos1_constraints.entries, p.2.variables.entries ≠ []) ∧
-  ∃ reserved,
+  (∃ reserved,
     OmmxCore.instance.Instance.from_full_parts ratScalar
       inst.sense inst.objective inst.decision_variables inst.fixed_values
       inst.dependencies inst.constraints inst.indicator_constraints
       inst.one_hot_constraints inst.sos1_constraints reserved =
-    ok (.Ok inst)
+    ok (.Ok inst)) ∧
+  (∀ p ∈ inst.fixed_values.entries, ∀ dv,
+    (p.1, dv) ∈ inst.decision_variables.entries → DomainHolds dv p.2)
 
 end OmmxCore.Spec

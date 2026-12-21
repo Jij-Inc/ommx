@@ -212,7 +212,7 @@ theorem wellFormed_host_invariants {inst : instance.Instance ℚ} (hwf : WellFor
       ∀ p ∈ inst.one_hot_constraints.entries, p.1.val < next.val) ∧
     (∀ next, inst.next_constraint_id = some next →
       ∀ p ∈ inst.sos1_constraints.entries, p.1.val < next.val) := by
-  rcases hwf with ⟨_, _, _, _, _, _, reserved, hhost⟩
+  rcases hwf with ⟨_, _, _, _, _, _, ⟨reserved, hhost⟩, _⟩
   unfold instance.Instance.from_full_parts at hhost
   rcases bind_eq_ok hhost with ⟨r0, _, hhost⟩
   cases r0 with
@@ -529,14 +529,55 @@ private theorem plan_indicator_conversion_mem {inst : instance.Instance ℚ}
   | some ic =>
     exact ⟨ic, (mapLookup_eq_some_iff inst.indicator_constraints.sorted indicator_id ic).mp hlu⟩
 
+private theorem check_indicator_body_kinds_loop_ok_spec
+    (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
+    (it : List (Std.U64 × ℚ))
+    (hok : instance.check_indicator_body_kinds_loop ratScalar it vars = ok (.Ok ())) :
+    ∀ t ∈ it, ∀ dv, (t.1, dv) ∈ vars.entries → SupportedKind dv.kind := by
+  induction it with
+  | nil => intro _ h; cases h
+  | cons hd tl ih =>
+    rcases hd with ⟨vid, coeff⟩
+    unfold instance.check_indicator_body_kinds_loop collections.MapIter.next
+      collections.OrderedMap.get at hok
+    simp only [variableID_from_raw, variableID_raw_id, bind_ok, uncurry_apply_pair] at hok
+    cases hlu : mapLookup vid vars.entries with
+    | none =>
+      rw [hlu] at hok
+      exact absurd (ok_eq_ok_iff.mp hok) (by simp)
+    | some dv0 =>
+      rw [hlu] at hok
+      unfold decision_variable.DecisionVariable.impl.kind at hok
+      simp only [bind_ok] at hok
+      have hsupp0 : SupportedKind dv0.kind := by
+        cases hk : dv0.kind <;> rw [hk] at hok <;>
+          simp [SupportedKind, decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+            decision_variable.Kind.read_discriminant] at hok ⊢
+      have hnext : instance.check_indicator_body_kinds_loop ratScalar tl vars = ok (.Ok ()) := by
+        cases hk : dv0.kind <;> rw [hk] at hok <;>
+          simp [decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+            decision_variable.Kind.read_discriminant] at hok ⊢
+        all_goals exact hok
+      have hrest := ih hnext
+      intro t ht dv hdv
+      rcases List.mem_cons.mp ht with rfl | ht'
+      · have : dv = dv0 := by
+          have h1 := (mapLookup_eq_some_iff vars.sorted vid dv).mpr hdv
+          rw [hlu] at h1; exact Option.some.inj h1.symm
+        subst this; exact hsupp0
+      · exact hrest t ht' dv hdv
+
 private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
     (hwf : WellFormed inst) {indicator_id : id.IndicatorConstraintID}
     {generated : alloc.vec.Vec (constraint.Constraint ℚ)}
     (hplan : instance.Instance.plan_indicator_conversion ratScalar inst indicator_id =
       ok (.Ok generated)) :
     ∃ ic, (indicator_id, ic) ∈ inst.indicator_constraints.entries ∧
+      (∀ t ∈ ic.function.terms.entries, ∀ dv,
+        (t.1, dv) ∈ inst.decision_variables.entries → SupportedKind dv.kind) ∧
       ∀ x : Assignment,
-        (∀ p ∈ inst.decision_variables.entries, BoundHolds p.2.bound (x p.1)) →
+        (∀ t ∈ ic.function.terms.entries, ∀ dv,
+          (t.1, dv) ∈ inst.decision_variables.entries → BoundHolds dv.bound (x t.1)) →
         (x ic.indicator_variable = 0 ∨ x ic.indicator_variable = 1) →
         ((∀ c ∈ generated.val, ConstraintHolds c x) ↔ IndicatorHolds ic x) := by
   have hbounds := hwf.2.1
@@ -550,17 +591,21 @@ private theorem plan_indicator_conversion_spec {inst : instance.Instance ℚ}
     rw [hlu] at hplan
     have hic_mem : (indicator_id, ic) ∈ inst.indicator_constraints.entries :=
       (mapLookup_eq_some_iff inst.indicator_constraints.sorted indicator_id ic).mp hlu
-    refine ⟨ic, hic_mem, ?_⟩
     unfold indicator.IndicatorConstraint.impl.function linear.Linear.impl.terms at hplan
     simp only [bind_ok] at hplan
-    rcases bind_eq_ok hplan with ⟨rchk, _, hplan⟩
+    rcases bind_eq_ok hplan with ⟨rchk, hrchk, hplan⟩
     cases rchk with
     | Err e =>
       simp only [try_branch_err, bind_ok, from_residual_same] at hplan
       exact absurd (ok_eq_ok_iff.mp hplan) (by simp)
     | Ok _ => ?_
     simp only [try_branch_ok, bind_ok] at hplan
-    rcases linear_evaluate_bound_sound ic.function inst.decision_variables hbounds with
+    unfold instance.check_indicator_body_kinds collections.OrderedMap.iter at hrchk
+    simp only [bind_ok] at hrchk
+    have hbody_supp := check_indicator_body_kinds_loop_ok_spec inst.decision_variables
+      ic.function.terms.entries hrchk
+    refine ⟨ic, hic_mem, hbody_supp, ?_⟩
+    rcases linear_evaluate_bound_sound_on_terms ic.function inst.decision_variables hbounds with
       ⟨fbound, hfb_eq, _, hfb_sound⟩
     rw [hfb_eq, bind_ok] at hplan
     simp only [ratScalar_zero, bind_ok] at hplan
@@ -1384,13 +1429,12 @@ theorem convert_indicator_rejects_semi_kind
   simp only [bind_ok, hchk_eq, try_branch_err, from_residual_same]
 
 /-- Main soundness theorem for extracted `Instance::convert_indicator_to_constraint`:
-on any `WellFormed` rational instance with `SupportedDomains`, a successful
-indicator Big-M conversion preserves the optimization sense, the objective value
-of every assignment, and the exact feasible set. -/
+on any `WellFormed` rational instance, a successful indicator Big-M conversion
+preserves the optimization sense, the objective value of every assignment, and
+the exact feasible set (even when bystander `Semi*`/`FiniteDomain` variables exist). -/
 theorem convert_indicator_sound
     {inst inst_after : instance.Instance ℚ}
     (hwf : WellFormed inst)
-    (_hsupp : SupportedDomains inst)
     {indicator_id : id.IndicatorConstraintID}
     {removed : indicator.IndicatorConstraint ℚ}
     {new_ids : alloc.vec.Vec id.ConstraintID}
@@ -1428,7 +1472,7 @@ theorem convert_indicator_sound
             indicator_constraints := inds', one_hot_constraints := ohs',
             sos1_constraints := sos1', next_constraint_id := nxt' } := (Prod.mk.inj hpairs).2.symm
       subst hinst_after
-      rcases plan_indicator_conversion_spec hwf hrplan with ⟨ic, hic_mem, hplan_iff⟩
+      rcases plan_indicator_conversion_spec hwf hrplan with ⟨ic, hic_mem, hbody_supp, hplan_iff⟩
       have ⟨_, hs, hobj, hdvs, hfvs, hdeps, hohs, hsos1, hcons_iff, hinds_iff⟩ :=
         apply_indicator_plan_loop_spec inst hnext_gt indicator_id ic hic_mem
           generated _ 0#usize (Nat.zero_le _) hradv hloop
@@ -1436,21 +1480,22 @@ theorem convert_indicator_sound
       refine ⟨rfl, fun _ => rfl, fun x => ?_⟩
       unfold Feasible FullFeasible
       have hdom_bounds :
-          (∀ p ∈ inst.decision_variables.entries,
-            match DomainHolds? p.2 (x p.1) with | some P => P | none => False) →
-          (∀ p ∈ inst.decision_variables.entries, BoundHolds p.2.bound (x p.1)) ∧
+          (∀ p ∈ inst.decision_variables.entries, DomainHolds p.2 (x p.1)) →
+          (∀ t ∈ ic.function.terms.entries, ∀ dv,
+            (t.1, dv) ∈ inst.decision_variables.entries → BoundHolds dv.bound (x t.1)) ∧
           (x ic.indicator_variable = 0 ∨ x ic.indicator_variable = 1) := by
         intro hdom
         constructor
-        · intro p hp
-          have hp_dom := hdom p hp
-          cases hk : p.2.kind <;> simp [DomainHolds?, hk] at hp_dom
+        · intro t ht dv hdv
+          have hp_dom := hdom (t.1, dv) hdv
+          have hsp := hbody_supp t ht dv hdv
+          cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hp_dom hsp
           · exact hp_dom
           · exact hp_dom.2
           · exact hp_dom.2
         · rcases (hhost_ind (indicator_id, ic) hic_mem).1 with ⟨dv, hdv_mem, hdv_bin⟩
           have hdv_dom := hdom (ic.indicator_variable, dv) hdv_mem
-          simp [DomainHolds?, hdv_bin] at hdv_dom
+          simp [DomainHolds, hdv_bin] at hdv_dom
           exact hdv_dom.1
       constructor
       · rintro ⟨hdom, hfixed, hdeps_holds, hcons_after, hinds_after, hohs_after, hsos1_after⟩

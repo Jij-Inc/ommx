@@ -576,8 +576,7 @@ private theorem commit_sos1_promotions_spec
   refine ⟨hnn_lt, hmid_bip, hfr_in_nd, ?_, ?_⟩
   · -- Reduction: FullFeasible mid y → FullFeasible inst y
     intro y hfy
-    have hdom_inst : ∀ p ∈ inst.decision_variables.entries,
-        match DomainHolds? p.2 (y p.1) with | some P => P | none => False := by
+    have hdom_inst : ∀ p ∈ inst.decision_variables.entries, DomainHolds p.2 (y p.1) := by
       intro ⟨v, dv⟩ hdv
       have hlu_nv := hnv_lu v
       rw [(mapLookup_eq_some_iff inst.decision_variables.sorted v dv).mpr hdv] at hlu_nv
@@ -588,16 +587,14 @@ private theorem commit_sos1_promotions_spec
       | none =>
         rw [hlu_tb] at hdom_y
         simp only [Option.getD_none] at hdom_y
-        cases hdh : DomainHolds? dv (y v) with
-        | none => cases dv; rw [hdh] at hdom_y; exact hdom_y
-        | some P => cases dv; rw [hdh] at hdom_y; exact hdom_y
+        cases dv; exact hdom_y
       | some bt =>
         rw [hlu_tb] at hdom_y; simp only [Option.getD_some] at hdom_y
         have hbt_mem := (mapLookup_eq_some_iff plan.tightened_bounds.sorted v bt).mp hlu_tb
-        rcases htb_inv (v, bt) hbt_mem with ⟨_, dv0, hdv0, hsub, _⟩
+        rcases htb_inv (v, bt) hbt_mem with ⟨_, dv0, hdv0, hsp0, hsub, _⟩
         have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv
         subst dv0
-        cases hk : dv.kind <;> simp [DomainHolds?, hk] at hdom_y ⊢
+        cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_y hsp0 ⊢
         · exact hsub (by simp [SupportedKind, hk]) (y v) hdom_y
         · exact ⟨hdom_y.1, hsub (by simp [SupportedKind, hk]) (y v) hdom_y.2⟩
         · exact ⟨hdom_y.1, hsub (by simp [SupportedKind, hk]) (y v) hdom_y.2⟩
@@ -613,14 +610,14 @@ private theorem commit_sos1_promotions_spec
       have hpl_tb : ∀ q ∈ pl.tightened_bounds.entries, BoundHolds q.2 (y q.1) := by
         intro q hq
         rcases htb_sub pl hpl q hq with ⟨b', hb', hsub'⟩
-        rcases htb_inv (q.1, b') hb' with ⟨_, dv, hdv, _, _⟩
+        rcases htb_inv (q.1, b') hb' with ⟨_, dv, hdv, hsp, _, _⟩
         have hlu_nv := hnv_lu q.1
         rw [(mapLookup_eq_some_iff inst.decision_variables.sorted q.1 dv).mpr hdv,
           (mapLookup_eq_some_iff plan.tightened_bounds.sorted q.1 b').mpr hb'] at hlu_nv
         simp only [Option.map_some, Option.getD_some] at hlu_nv
         have hdom_y := hfy.1 _ ((mapLookup_eq_some_iff nv.sorted q.1 _).mp hlu_nv)
         apply hsub'
-        cases hk : dv.kind <;> simp [DomainHolds?, hk] at hdom_y
+        cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_y hsp
         · exact hdom_y
         · exact hdom_y.2
         · exact hdom_y.2
@@ -660,7 +657,7 @@ private theorem commit_sos1_promotions_spec
           by_cases hfr_v : ∃ pl ∈ plan.promotions.val, ∃ m, (m, v) ∈ pl.fresh_selectors.entries
           · rcases hfr_v with ⟨pl, hpl, m, hm⟩
             have hfr_inv := (hpromos_val pl hpl).2.2.2.2.1 (m, v) hm
-            rcases hfr_inv.2.2.2.1 with ⟨dv_m, hdv_m, hne_m, _, dv_s, hdv_s, hbin_s, hcov⟩
+            rcases hfr_inv.2.2.2.1 with ⟨dv_m, hdv_m, hne_m, hsp_m, dv_s, hdv_s, hbin_s, hcov⟩
             have : dv_s = dv := orderedMap_val_eq inst.decision_variables hdv_s hdv_mem
             subst dv_s
             have hyv : y v = if x m = 0 then 0 else 1 := by
@@ -673,14 +670,14 @@ private theorem commit_sos1_promotions_spec
               cases hlu_m : mapLookup m pl.tightened_bounds.entries with
               | none =>
                 have hdm := hf.1 (m, dv_m) hdv_m
-                cases hk : dv_m.kind <;> simp [DomainHolds?, hk] at hdm
+                cases hk : dv_m.kind <;> simp [DomainHolds, SupportedKind, hk] at hdm hsp_m
                 · exact hdm
                 · exact hdm.2
                 · exact hdm.2
               | some bm =>
                 have hbm_mem := (mapLookup_eq_some_iff pl.tightened_bounds.sorted m bm).mp hlu_m
                 rcases htb_sub pl hpl (m, bm) hbm_mem with ⟨b', hb', hsub'⟩
-                exact hsub' (x m) ((htb_inv (m, b') hb').2.choose_spec.2.2 x hf)
+                exact hsub' (x m) ((htb_inv (m, b') hb').2.choose_spec.2.2.2 x hf)
             have hys_eff : BoundHolds (effBound pl.tightened_bounds v dv.bound) (y v) := by
               rw [hyv]; exact hcov (x m) hxm_eff
             have htb_eq := htb_fr pl hpl (m, v) hm
@@ -688,27 +685,26 @@ private theorem commit_sos1_promotions_spec
                 effBound pl.tightened_bounds v dv.bound := by
               unfold effBound; rw [htb_eq]
               cases mapLookup v pl.tightened_bounds.entries <;> rfl
-            simp only [DomainHolds?, hbin_s, hbound_eq]
+            simp only [DomainHolds, hbin_s, hbound_eq]
             exact ⟨by rw [hyv]; split_ifs <;> simp, hys_eff⟩
           · push Not at hfr_v
             have hyv : y v = x v := hy_agree v hfr_v
             rw [hyv]
-            have hbh : BoundHolds ((mapLookup v plan.tightened_bounds.entries).getD dv.bound) (x v) := by
-              cases hlu_tb : mapLookup v plan.tightened_bounds.entries with
-              | none =>
-                simp only [Option.getD_none]
-                cases hk : dv.kind <;> simp [DomainHolds?, hk] at hdom_x
-                · exact hdom_x
-                · exact hdom_x.2
-                · exact hdom_x.2
-              | some bt =>
-                simp only [Option.getD_some]
-                have hbt_mem := (mapLookup_eq_some_iff plan.tightened_bounds.sorted v bt).mp hlu_tb
-                exact (htb_inv (v, bt) hbt_mem).2.choose_spec.2.2 x hf
-            cases hk : dv.kind <;> simp [DomainHolds?, hk] at hdom_x ⊢
-            · exact hbh
-            · exact ⟨hdom_x.1, hbh⟩
-            · exact ⟨hdom_x.1, hbh⟩
+            cases hlu_tb : mapLookup v plan.tightened_bounds.entries with
+            | none =>
+              simp only [Option.getD_none]
+              cases dv; exact hdom_x
+            | some bt =>
+              simp only [Option.getD_some]
+              have hbt_mem := (mapLookup_eq_some_iff plan.tightened_bounds.sorted v bt).mp hlu_tb
+              rcases htb_inv (v, bt) hbt_mem with ⟨_, dv0, hdv0, hsp0, _, hfwd⟩
+              have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv_mem
+              subst dv0
+              have hbh : BoundHolds bt (x v) := hfwd x hf
+              cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_x hsp0 ⊢
+              · exact hbh
+              · exact ⟨hdom_x.1, hbh⟩
+              · exact ⟨hdom_x.1, hbh⟩
       · -- fixed_values
         intro p hp
         have hyp : y p.1 = x p.1 := by

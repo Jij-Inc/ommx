@@ -148,7 +148,7 @@ private theorem scale_term_bound_sound
     ∃ b', linear.scale_term_bound ratScalar vars var_id coeff = ok (.Ok b') ∧
       ValidBound b' ∧
       ∀ x : Assignment,
-        (∀ p ∈ vars.entries, BoundHolds p.2.bound (x p.1)) →
+        (∀ dv, (var_id, dv) ∈ vars.entries → BoundHolds dv.bound (x var_id)) →
         BoundHolds b' (coeff * x var_id) := by
   unfold linear.scale_term_bound collections.OrderedMap.get
   simp only [variableID_raw_id, bind_ok]
@@ -168,7 +168,7 @@ private theorem scale_term_bound_sound
     rcases bound_scale_ref_sound dv.bound hdv_valid coeff with
       ⟨b', hb'_eq, hb'_valid, hb'_sound⟩
     rw [hb'_eq, bind_ok]
-    exact ⟨b', rfl, hb'_valid, fun x hx => hb'_sound (x var_id) (hx (var_id, dv) hmem)⟩
+    exact ⟨b', rfl, hb'_valid, fun x hx => hb'_sound (x var_id) (hx dv hmem)⟩
 
 private theorem evaluate_bound_terms_loop_sound
     (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
@@ -177,7 +177,7 @@ private theorem evaluate_bound_terms_loop_sound
     ∃ b', linear.evaluate_bound_terms_loop ratScalar it vars acc = ok (.Ok b') ∧
       ValidBound b' ∧
       ∀ (x : Assignment) (v : ℚ),
-        (∀ p ∈ vars.entries, BoundHolds p.2.bound (x p.1)) →
+        (∀ t ∈ it, ∀ dv, (t.1, dv) ∈ vars.entries → BoundHolds dv.bound (x t.1)) →
         BoundHolds acc v →
         BoundHolds b' (v + evalTerms it x) := by
   induction it generalizing acc with
@@ -199,20 +199,20 @@ private theorem evaluate_bound_terms_loop_sound
     rcases ih next_acc hnext_valid with ⟨b', hb'_eq, hb'_valid, hb'_sound⟩
     refine ⟨b', hb'_eq, hb'_valid, fun x v hx hv => ?_⟩
     have hstep : BoundHolds next_acc (v + cur_v * x cur_k) :=
-      hadd_sound v (cur_v * x cur_k) hv (hscaled_sound x hx)
-    have hres := hb'_sound x (v + cur_v * x cur_k) hx hstep
+      hadd_sound v (cur_v * x cur_k) hv (hscaled_sound x (hx (cur_k, cur_v) List.mem_cons_self))
+    have hres := hb'_sound x (v + cur_v * x cur_k)
+      (fun t ht => hx t (List.mem_cons_of_mem _ ht)) hstep
     simpa [evalTerms_cons, add_assoc] using hres
 
-/-- Extracted `Linear::evaluate_bound` always succeeds on valid rational variable
-bounds, returns a `ValidBound`, and soundly bounds `evalLinear f x` for every
-assignment `x` within those variable bounds. -/
-theorem linear_evaluate_bound_sound (f : linear.Linear ℚ)
+/-- Term-localized version of `linear_evaluate_bound_sound`: only variables
+appearing in `f.terms` need to satisfy their declared bounds. -/
+theorem linear_evaluate_bound_sound_on_terms (f : linear.Linear ℚ)
     (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
     (hvalid : ∀ p ∈ vars.entries, ValidBound p.2.bound) :
     ∃ fbound, linear.Linear.evaluate_bound ratScalar f vars = ok (.Ok fbound) ∧
       ValidBound fbound ∧
       ∀ x : Assignment,
-        (∀ p ∈ vars.entries, BoundHolds p.2.bound (x p.1)) →
+        (∀ t ∈ f.terms.entries, ∀ dv, (t.1, dv) ∈ vars.entries → BoundHolds dv.bound (x t.1)) →
         BoundHolds fbound (evalLinear f x) := by
   unfold linear.Linear.evaluate_bound linear.evaluate_bound_terms collections.OrderedMap.iter
   simp only [ratScalar_clone, bound_point_rat, bind_ok]
@@ -225,6 +225,20 @@ theorem linear_evaluate_bound_sound (f : linear.Linear ℚ)
   have h := hfb_sound x f.constant hx hconst
   rw [evalLinear_eq, add_comm]
   exact h
+
+/-- Extracted `Linear::evaluate_bound` always succeeds on valid rational variable
+bounds, returns a `ValidBound`, and soundly bounds `evalLinear f x` for every
+assignment `x` within those variable bounds. -/
+theorem linear_evaluate_bound_sound (f : linear.Linear ℚ)
+    (vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ))
+    (hvalid : ∀ p ∈ vars.entries, ValidBound p.2.bound) :
+    ∃ fbound, linear.Linear.evaluate_bound ratScalar f vars = ok (.Ok fbound) ∧
+      ValidBound fbound ∧
+      ∀ x : Assignment,
+        (∀ p ∈ vars.entries, BoundHolds p.2.bound (x p.1)) →
+        BoundHolds fbound (evalLinear f x) := by
+  rcases linear_evaluate_bound_sound_on_terms f vars hvalid with ⟨fb, h1, h2, h3⟩
+  exact ⟨fb, h1, h2, fun x hx => h3 x (fun t _ dv hdv => hx (t.1, dv) hdv)⟩
 
 /-! ## Extracted `Linear` algebra specifications (for Big-M row evaluation) -/
 

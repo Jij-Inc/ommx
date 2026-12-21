@@ -327,7 +327,7 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
     (h : decision_variable.DecisionVariable.clip_bound_exact ratScalar dv interval = ok (some b)) :
     ValidBound b ∧
     (SupportedKind dv.kind → ∀ v, BoundHolds b v → BoundHolds dv.bound v) ∧
-    (∀ v, (match DomainHolds? dv v with | some P => P | none => False) →
+    (SupportedKind dv.kind → ∀ v, DomainHolds dv v →
       BoundHolds interval v →
       BoundHolds b v) := by
   unfold decision_variable.DecisionVariable.clip_bound_exact at h
@@ -341,14 +341,14 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
     | Continuous =>
       rw [hk] at h
       have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
-      refine ⟨hinter_val, fun _ v hv => ((hinter_iff v).mp hv).1, fun v hd hi => ?_⟩
-      simp only [DomainHolds?, hk] at hd
+      refine ⟨hinter_val, fun _ v hv => ((hinter_iff v).mp hv).1, fun _ v hd hi => ?_⟩
+      simp only [DomainHolds, hk] at hd
       exact (hinter_iff v).mpr ⟨hd, hi⟩
     | Integer =>
       rw [hk] at h
       have ⟨hb_val, hb_to, hb_from⟩ := integer_bound_exact_some_spec h
-      refine ⟨hb_val, fun _ v hv => ((hinter_iff v).mp (hb_to v hv)).1, fun v hd hi => ?_⟩
-      simp only [DomainHolds?, hk] at hd
+      refine ⟨hb_val, fun _ v hv => ((hinter_iff v).mp (hb_to v hv)).1, fun _ v hd hi => ?_⟩
+      simp only [DomainHolds, hk] at hd
       exact hb_from v hd.1 ((hinter_iff v).mpr ⟨hd.2, hi⟩)
     | Binary =>
       rw [hk] at h
@@ -361,8 +361,8 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
         have ⟨_, hinter2_iff⟩ := bound_intersection_some_spec hobin
         have ⟨hb_val, hb_to, hb_from⟩ := integer_bound_exact_some_spec h
         refine ⟨hb_val, fun _ v hv => ((hinter_iff v).mp ((hinter2_iff v).mp (hb_to v hv)).1).1,
-          fun v hd hi => ?_⟩
-        simp only [DomainHolds?, hk] at hd
+          fun _ v hd hi => ?_⟩
+        simp only [DomainHolds, hk] at hd
         have hden : v.den = 1 := by rcases hd.1 with rfl | rfl <;> rfl
         have hbin : BoundHolds { lower := some 0, upper := some 1 } v := by
           rcases hd.1 with rfl | rfl <;> simp [BoundHolds]
@@ -371,7 +371,7 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
       rw [hk] at h
       have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
       exact ⟨hinter_val, fun hs => by simp [SupportedKind] at hs,
-        fun _ hd => by simp [DomainHolds?, hk] at hd⟩
+        fun hs => by simp [SupportedKind] at hs⟩
     | SemiInteger =>
       rw [hk] at h
       rcases bind_eq_ok h with ⟨oi, hoi, h⟩
@@ -380,12 +380,12 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
         simp only [bound_zero_rat, bind_ok] at h
         have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
         exact ⟨by simp [ValidBound], fun hs => by simp [SupportedKind] at hs,
-          fun _ hd => by simp [DomainHolds?, hk] at hd⟩
+          fun hs => by simp [SupportedKind] at hs⟩
       | some b0 =>
         have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
         have ⟨hb_val, _, _⟩ := integer_bound_exact_some_spec hoi
         exact ⟨hb_val, fun hs => by simp [SupportedKind] at hs,
-          fun _ hd => by simp [DomainHolds?, hk] at hd⟩
+          fun hs => by simp [SupportedKind] at hs⟩
     | FiniteDomain =>
       rw [hk] at h; cases ok_eq_ok_iff.mp h
 
@@ -1246,7 +1246,7 @@ private def LinkBoundEntryInv (inst : instance.Instance ℚ)
       (v, claim) ∈ claims.entries ∧
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) ∧
       (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-      (∀ x, FullFeasible inst x → BoundHolds interval (x v)) ∧
+      (SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds interval (x v)) ∧
       (0 ≤ (match dv_s.bound.upper with | none => (1 : ℚ) | some u => u) →
         (interval.lower = dv.bound.lower ∨
           ∃ l, interval.lower = some l ∧ l ≤ 0 ∧ ∀ cur, dv.bound.lower = some cur → cur ≤ l) ∧
@@ -1257,7 +1257,8 @@ private def LinkBoundEntryInv (inst : instance.Instance ℚ)
       (m, claim) ∈ claims.entries ∧
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (v, ul, ll)) ∧
       interval.upper = some (match dv.bound.upper with | none => (1 : ℚ) | some u => u) ∧
-      (∀ x, FullFeasible inst x → (x m ≠ 0 → x v = 1) → BoundHolds interval (x v))))
+      ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+        ∀ x, FullFeasible inst x → (x m ≠ 0 → x v = 1) → BoundHolds interval (x v))))
 
 private theorem clone_bound_upper_or_rat (b : bound.Bound ℚ) (d : ℚ) :
     sos1_promotion.clone_bound_upper_or ratScalar b d =
@@ -1419,11 +1420,11 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                           · cases ok_eq_ok_iff.mp hrb5
                       have ⟨ht1_holds, ht1_orig⟩ := tighten_one_link_side_spec pvInst view inst hvc hne_ms hrt1
                       have ⟨ht2_holds, ht2_orig⟩ := tighten_one_link_side_spec pvInst view inst hvc hne_ms hrt2
-                      have hb5_holds : ∀ x, FullFeasible inst x → BoundHolds b5 (x member) := by
-                        intro x hf
+                      have hb5_holds : SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds b5 (x member) := by
+                        intro hsp x hf
                         have hdom_m := hf.1 (member, dv) hdv_m_mem
                         have hdom_s := hf.1 (selector, dv1) hdv_s_mem
-                        simp only [DomainHolds?, hdv1_bin] at hdom_s
+                        simp only [DomainHolds, hdv1_bin] at hdom_s
                         have hxs_le : x selector ≤ sel_upper := by
                           cases hdu : dv1.bound.upper with
                           | none =>
@@ -1433,12 +1434,12 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                             simp only [sel_upper, hdu]
                             have := hdom_s.2.2; simpa [hdu] using this
                         have hxm_bh : BoundHolds { lower := dv.bound.lower, upper := dv.bound.upper } (x member) := by
-                          cases hk : dv.kind <;> simp [DomainHolds?, hk] at hdom_m
+                          cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_m hsp
                           · exact hdom_m
                           · exact hdom_m.2
                           · exact hdom_m.2
                         have hxm_int : dv.kind = .Integer → (x member).den = 1 := by
-                          intro hk; simp [DomainHolds?, hk] at hdom_m; exact hdom_m.1
+                          intro hk; simp [DomainHolds, hk] at hdom_m; exact hdom_m.1
                         rw [hb5_eq]
                         exact ht2_holds x hf hxm_int hdom_s.1 hxs_le
                           (ht1_holds x hf hxm_int hdom_s.1 hxs_le hxm_bh)
@@ -1478,22 +1479,23 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                           (if b6 = true then ok dv1.bound.lower
                            else do let t ← ratScalar.corecloneCloneInst.clone (1 : ℚ); ok (some t)) =
                             ok sel_lo ∧
-                          (∀ x, FullFeasible inst x → (x member ≠ 0 → x selector = 1) →
-                            match sel_lo with | none => True | some l => l ≤ x selector) := by
+                          ((∀ dv_m, (member, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+                            ∀ x, FullFeasible inst x → (x member ≠ 0 → x selector = 1) →
+                              match sel_lo with | none => True | some l => l ≤ x selector) := by
                         cases b6 with
                         | true =>
                           simp only [↓reduceIte]
                           refine ⟨dv1.bound.lower, rfl, ?_⟩
-                          intro x hf _
+                          intro _ x hf _
                           have hdom_s := hf.1 (selector, dv1) hdv_s_mem
-                          simp only [DomainHolds?, hdv1_bin] at hdom_s
+                          simp only [DomainHolds, hdv1_bin] at hdom_s
                           exact hdom_s.2.1
                         | false =>
                           simp only [Bool.false_eq_true, ↓reduceIte, ratScalar_clone, bind_ok]
                           refine ⟨some 1, rfl, ?_⟩
-                          intro x hf himp
+                          intro hsp_m x hf himp
                           have hxm_ne0 : x member ≠ 0 := fun h0 => by
-                            have := hb5_holds x hf; rw [h0] at this
+                            have := hb5_holds (hsp_m dv hdv_m_mem) x hf; rw [h0] at this
                             exact Bool.false_ne_true (hb6_iff.mpr this)
                           rw [himp hxm_ne0]
                       rcases hsel_lo_spec with ⟨sel_lo, hsel_lo_eq, hsel_lo_holds⟩
@@ -1511,13 +1513,14 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                             · have := ok_eq_ok_iff.mp hrb7; injection this with this; subst this
                               exact ⟨hle, rfl⟩
                             · cases ok_eq_ok_iff.mp hrb7
-                        have hb7_holds : ∀ x, FullFeasible inst x →
+                        have hb7_holds : (∀ dv_m, (member, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+                            ∀ x, FullFeasible inst x →
                             (x member ≠ 0 → x selector = 1) → BoundHolds b7 (x selector) := by
-                          intro x hf himp
+                          intro hsp_m x hf himp
                           rw [hb7_eq]
-                          refine ⟨hsel_lo_holds x hf himp, ?_⟩
+                          refine ⟨hsel_lo_holds hsp_m x hf himp, ?_⟩
                           have hdom_s := hf.1 (selector, dv1) hdv_s_mem
-                          simp only [DomainHolds?, hdv1_bin] at hdom_s
+                          simp only [DomainHolds, hdv1_bin] at hdom_s
                           cases hdu : dv1.bound.upper with
                           | none =>
                             simp only [sel_upper, hdu]
@@ -1717,14 +1720,15 @@ private def ClipBoundInv (inst : instance.Instance ℚ)
         (var_id, claim) ∈ claims.entries ∧
         sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) ∧
         (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-        (∀ x, FullFeasible inst x → BoundHolds b (x var_id)) ∧
+        (SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds b (x var_id)) ∧
         (0 ≤ (match dv_s.bound.upper with | none => (1 : ℚ) | some u => u) →
           (dv.kind = .Continuous ∨ dv.kind = .Integer) → MemberOriginInv dv b)) ∨
      (dv.kind = .Binary ∧
       ∃ m claim ul ll,
         (m, claim) ∈ claims.entries ∧
         sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (var_id, ul, ll)) ∧
-        (∀ x, FullFeasible inst x → (x m ≠ 0 → x var_id = 1) → BoundHolds b (x var_id))))
+        ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+          ∀ x, FullFeasible inst x → (x m ≠ 0 → x var_id = 1) → BoundHolds b (x var_id))))
 
 private theorem clip_link_bounds_loop_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
@@ -1820,15 +1824,16 @@ private theorem clip_link_bounds_loop_spec {V : Type}
                             ⟨hbin, m, claim, ul, ll, hcm, hls, _, hint_holds⟩
           · left
             refine ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb, ?_, ?_⟩
-            · intro x hf
-              exact hb_from (x var_id) (hf.1 (var_id, dv0) hdv_mem) (hint_holds x hf)
+            · intro hsp x hf
+              exact hb_from hsp (x var_id) (hf.1 (var_id, dv0) hdv_mem) (hint_holds hsp x hf)
             · intro hsu_nn hci
               rcases hint_orig hsu_nn with ⟨hlo_o, hhi_o⟩
               exact clip_member_origin_inv hci hlo_o hhi_o ho2
           · right
             refine ⟨hbin, m, claim, ul, ll, hcm, hls, ?_⟩
-            intro x hf himp
-            exact hb_from (x var_id) (hf.1 (var_id, dv0) hdv_mem) (hint_holds x hf himp)
+            intro hsp_m x hf himp
+            exact hb_from (by simp [SupportedKind, hbin]) (x var_id) (hf.1 (var_id, dv0) hdv_mem)
+              (hint_holds hsp_m x hf himp)
         unfold decision_variable.DecisionVariable.impl.bound at hok
         simp only [bind_ok] at hok
         rcases bound_eq_ref_rat_iff b dv.bound with ⟨b2, hb2_eq, hb2_imp⟩
@@ -1934,13 +1939,14 @@ private theorem prepare_sos1_link_bounds_spec {V : Type}
             (p.1, claim) ∈ claims.entries ∧
             sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) ∧
             (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-            (∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
+            (SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
             ((dv.kind = .Continuous ∨ dv.kind = .Integer) → MemberOriginInv dv p.2)) ∨
          (dv.kind = .Binary ∧
           ∃ m claim ul ll,
             (m, claim) ∈ claims.entries ∧
             sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (p.1, ul, ll)) ∧
-            (∀ x, FullFeasible inst x → (x m ≠ 0 → x p.1 = 1) → BoundHolds p.2 (x p.1))))) ∧
+            ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+              ∀ x, FullFeasible inst x → (x m ≠ 0 → x p.1 = 1) → BoundHolds p.2 (x p.1))))) ∧
     (∀ m claim s ul ll, (m, claim) ∈ claims.entries →
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) →
       m ≠ s ∧ s ∉ claims.entries.map Prod.fst ∧
@@ -2283,7 +2289,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
     (resolved : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
     (tightened : collections.OrderedMap id.VariableID (bound.Bound ℚ))
     (htight_member_fwd : ∀ m b, (m, b) ∈ tightened.entries →
-      (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ dv.kind ≠ .Binary) →
+      (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ SupportedKind dv.kind ∧ dv.kind ≠ .Binary) →
       ∀ x, FullFeasible inst x → BoundHolds b (x m))
     (hprep_sel : ∀ m claim s ul ll, (m, claim) ∈ resolved.entries →
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) →
@@ -2308,7 +2314,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
     (hmem_inv : ∀ m ∈ members.entries, ValidatedMemberInv inst tightened fresh m)
     (hrel_bwd : ∀ cid ∈ relaxed.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
       ∀ y, (∀ p ∈ inst.decision_variables.entries,
-          match DomainHolds? p.2 (y p.1) with | some P => P | none => False) →
+          DomainHolds p.2 (y p.1)) →
         (∀ p ∈ tightened.entries, BoundHolds p.2 (y p.1)) →
         (∀ p ∈ fresh.entries, y p.2 = if y p.1 = 0 then 0 else 1) →
         ConstraintHolds c y)
@@ -2333,7 +2339,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
       (m, s) ∈ fresh_out.entries) ∧
     (∀ cid ∈ relaxed_out.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
       ∀ y, (∀ p ∈ inst.decision_variables.entries,
-          match DomainHolds? p.2 (y p.1) with | some P => P | none => False) →
+          DomainHolds p.2 (y p.1)) →
         (∀ p ∈ tightened.entries, BoundHolds p.2 (y p.1)) →
         (∀ p ∈ fresh_out.entries, y p.2 = if y p.1 = 0 then 0 else 1) →
         ConstraintHolds c y) := by
@@ -2516,20 +2522,20 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                             have hm_imp_s : ∀ x, FullFeasible inst x → x member ≠ 0 → x selector = 1 := by
                               intro x hf hne0
                               have hdom_s := hf.1 (selector, dv1) hdv1_mem
-                              simp only [DomainHolds?, hdv1_bin] at hdom_s
+                              simp only [DomainHolds, hdv1_bin] at hdom_s
                               have hdom_m := hf.1 (member, dv) hdv_mem
                               have hxm_bh : BoundHolds (effBound tightened member dv.bound) (x member) := by
                                 unfold effBound
                                 cases hlu_t : mapLookup member tightened.entries with
                                 | none =>
-                                  cases hk : dv.kind <;> simp [DomainHolds?, hk] at hdom_m
+                                  cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_m hsupp
                                   · exact hdom_m
                                   · exact hdom_m.2
                                   · exact hdom_m.2
                                 | some bt =>
                                   exact htight_member_fwd member bt
                                     ((mapLookup_eq_some_iff tightened.sorted member bt).mp hlu_t)
-                                    ⟨dv, hdv_mem, hne_bin⟩ x hf
+                                    ⟨dv, hdv_mem, hsupp, hne_bin⟩ x hf
                               rcases lt_or_gt_of_ne hne0 with hneg | hpos
                               · cases hll : lower_link with
                                 | none =>
@@ -2559,7 +2565,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                                 · intro s hs; rw [hf1_lu, if_neg hne_m] at hs; exact hfr0 s hs
                             have hrel2_bwd : ∀ cid ∈ rel2.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
                                 ∀ y, (∀ p ∈ inst.decision_variables.entries,
-                                    match DomainHolds? p.2 (y p.1) with | some P => P | none => False) →
+                                    DomainHolds p.2 (y p.1)) →
                                   (∀ p ∈ tightened.entries, BoundHolds p.2 (y p.1)) →
                                   (∀ p ∈ fresh1.entries, y p.2 = if y p.1 = 0 then 0 else 1) →
                                   ConstraintHolds c y := by
@@ -2576,13 +2582,13 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                                 | some bt => exact htigh (member, bt) ((mapLookup_eq_some_iff tightened.sorted member bt).mp hlu_t)
                                 | none =>
                                   have hd := hdom (member, dv) hdv_mem
-                                  cases hk : dv.kind <;> simp [DomainHolds?, hk] at hd
+                                  cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hd hsupp
                                   · exact hd
                                   · exact hd.2
                                   · exact hd.2
                               have hys_bin : y selector = 0 ∨ y selector = 1 := by
                                 have hd := hdom (selector, dv1) hdv1_mem
-                                simp [DomainHolds?, hdv1_bin] at hd; exact hd.1
+                                simp [DomainHolds, hdv1_bin] at hd; exact hd.1
                               have hys_ind : y member ≠ 0 → y selector = 1 := fun hne0 => by
                                 have := hfr1 (member, selector) hf1_mem_new
                                 simp [hne0] at this; exact this
@@ -3094,7 +3100,7 @@ def Sos1CandidateSound (inst : instance.Instance ℚ)
   (∀ x, FullFeasible inst x → Sos1Holds cand.sos1_constraint x) ∧
   (∀ y,
     (∀ p ∈ inst.decision_variables.entries,
-      match DomainHolds? p.2 (y p.1) with | some P => P | none => False) →
+      DomainHolds p.2 (y p.1)) →
     (∀ p ∈ cand.tightened_bounds.entries, BoundHolds p.2 (y p.1)) →
     (∀ p ∈ cand.fresh_selectors.entries, y p.2 = if y p.1 = 0 then 0 else 1) →
     Sos1Holds cand.sos1_constraint y →
@@ -3149,9 +3155,9 @@ private theorem build_sos1_candidate_spec {V : Type}
           have hres_nodup : resolved.entries.Pairwise (fun a b => a.1 ≠ b.1) :=
             resolved.sorted.imp (fun h => by intro heq; rw [heq] at h; exact Nat.lt_irrefl _ h)
           have htm_fwd : ∀ m b, (m, b) ∈ tightened.entries →
-              (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ dv.kind ≠ .Binary) →
+              (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ SupportedKind dv.kind ∧ dv.kind ≠ .Binary) →
               ∀ x, FullFeasible inst x → BoundHolds b (x m) := by
-            intro m b hmb ⟨dv0, hdv0, hne0⟩ x hf
+            intro m b hmb ⟨dv0, hdv0, hsp0, hne0⟩ x hf
             rcases hprep_inv (m, b) hmb with ⟨_, dv1, hdv1, _, hdisj⟩
             have hdv_eq : dv1 = dv0 := by
               have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted m dv1).mpr hdv1
@@ -3159,7 +3165,7 @@ private theorem build_sos1_candidate_spec {V : Type}
               rw [h1] at h2; exact Option.some.inj h2
             subst hdv_eq
             rcases hdisj with ⟨_, _, _, _, _, _, _, _, _, hholds, _⟩ | ⟨hbin, _⟩
-            · exact hholds x hf
+            · exact hholds hsp0 x hf
             · exact absurd hbin hne0
           rcases validate_sos1_members_loop_spec pvInst view inst hvc resolved tightened htm_fwd
             hprep_sel resolved.entries hres_nodup (fun _ h => h) ⟨[], List.Pairwise.nil⟩
@@ -3358,13 +3364,20 @@ private theorem build_sos1_candidate_spec {V : Type}
                     rcases hprep_inv (v, b) hvb with ⟨hval, dv, hdv, hsub, hdisj⟩
                     refine ⟨hval, dv, hdv, hsub, ?_, ?_⟩
                     · intro x hf
-                      rcases hdisj with ⟨_, _, _, _, _, _, _, _, _, hholds, _⟩ |
+                      rcases hdisj with ⟨cl, s, ul, ll, _, hclm, hls, _, _, hholds, _⟩ |
                                         ⟨_, m, cl, ul, ll, hclm, hls, hholds⟩
-                      · exact hholds x hf
-                      · apply hholds x hf
-                        have hms := hfr_from_res m cl v ul ll hclm hls
+                      · have hms := hfr_from_res v cl s ul ll hclm hls
+                        have hv_in := hfr_sub (v, s) hms
+                        rcases hmem_inv v hv_in with ⟨dv0, hdv0, hsp0, _, _, _, _⟩
+                        have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv
+                        subst this
+                        exact hholds hsp0 x hf
+                      · have hms := hfr_from_res m cl v ul ll hclm hls
                         have hm_in := hfr_sub (m, v) hms
-                        rcases hmem_inv m hm_in with ⟨_, _, _, _, _, _, hfr_m⟩
+                        rcases hmem_inv m hm_in with ⟨dv_m, hdv_m, hsp_m, _, _, _, hfr_m⟩
+                        apply hholds (fun dv0 hdv0 => by
+                          have : dv0 = dv_m := orderedMap_val_eq inst.decision_variables hdv0 hdv_m
+                          subst this; exact hsp_m) x hf
                         rcases hfr_m v ((mapLookup_eq_some_iff fresh_sels.sorted m v).mpr hms) with
                           ⟨_, _, _, _, himp, _⟩
                         exact himp x hf
@@ -3408,12 +3421,12 @@ private theorem build_sos1_candidate_spec {V : Type}
                       | none =>
                         rw [hlu] at hmatch; subst hmatch
                         have hd := hf.1 (m, dv) hdv
-                        simp [DomainHolds?, hre hlu] at hd; exact hd.1
+                        simp [DomainHolds, hre hlu] at hd; exact hd.1
                       | some sf =>
                         rw [hlu] at hmatch; subst hmatch
                         rcases hfr sf hlu with ⟨_, dv_s, hdv_s, hbin_s, _, _⟩
                         have hd := hf.1 (sf, dv_s) hdv_s
-                        simp [DomainHolds?, hbin_s] at hd; exact hd.1
+                        simp [DomainHolds, hbin_s] at hd; exact hd.1
                     have hamo_sel := at_most_one_of_sum_binary_le_one hkeys_nd x hkeys_bin hsum_le
                     simp only [Sos1Holds]
                     rw [hsos1_vars]
@@ -3477,12 +3490,12 @@ private theorem build_sos1_candidate_spec {V : Type}
                         | none =>
                           rw [hlu] at hmatch; subst hmatch
                           have hd := hdom (m, dv) hdv
-                          simp [DomainHolds?, hre hlu] at hd; exact hd.1
+                          simp [DomainHolds, hre hlu] at hd; exact hd.1
                         | some sf =>
                           rw [hlu] at hmatch; subst hmatch
                           rcases hfr sf hlu with ⟨_, dv_s, hdv_s, hbin_s, _, _⟩
                           have hd := hdom (sf, dv_s) hdv_s
-                          simp [DomainHolds?, hbin_s] at hd; exact hd.1
+                          simp [DomainHolds, hbin_s] at hd; exact hd.1
                       have hamo_sel : ∀ s1 ∈ c_card.function.terms.entries.map Prod.fst,
                           ∀ s2 ∈ c_card.function.terms.entries.map Prod.fst,
                           y s1 ≠ 0 → y s2 ≠ 0 → s1 = s2 := by
@@ -4861,7 +4874,7 @@ theorem wellFormed_fixed_and_dep_invariants {inst : instance.Instance ℚ} (hwf 
         ∃ dv_m, (m, dv_m) ∈ inst.decision_variables.entries ∧ dv_m.kind ≠ .Binary) ∧
     (∀ p ∈ inst.constraints.entries, ∀ t ∈ p.2.function.terms.entries,
       mapLookup t.1 inst.fixed_values.entries = none) := by
-  rcases hwf with ⟨_, _, _, _, _, _, reserved, hhost⟩
+  rcases hwf with ⟨_, _, _, _, _, _, ⟨reserved, hhost⟩, _⟩
   unfold instance.Instance.from_full_parts at hhost
   rcases bind_eq_ok hhost with ⟨r0, _, hhost⟩
   cases r0 with
@@ -5305,7 +5318,7 @@ private theorem check_substituted_link_spec {V : Type}
             simp only [ConstraintHolds, EqualityHolds, hc_eq, heval_c] at hch
             rcases hy_bin with ⟨dv, hdv, hbk⟩
             have hd := hf.1 (y, dv) hdv
-            simp only [DomainHolds?, hbk] at hd
+            simp only [DomainHolds, hbk] at hd
             rcases hd.1 with h | h <;> rw [h] at hch <;> linarith
           · simp only [hsum, decide_false, Bool.false_eq_true, ↓reduceIte] at hok
             have hr := ok_eq_ok_iff.mp hok; subst hr
@@ -5323,7 +5336,7 @@ private theorem check_substituted_link_spec {V : Type}
             simp only [ConstraintHolds, EqualityHolds, hc_eq, heval_c] at hch
             rcases hy_bin with ⟨dv, hdv, hbk⟩
             have hd := hf.1 (y, dv) hdv
-            simp only [DomainHolds?, hbk] at hd
+            simp only [DomainHolds, hbk] at hd
             rcases hd.1 with h0 | h1
             · rw [h0] at hch; linarith
             · exact h1
@@ -5499,18 +5512,18 @@ private theorem off_implies_zero_spec {V : Type}
       simp only [hdep, Bool.false_eq_true, ↓reduceIte] at hok
       unfold decision_variable.DecisionVariable.impl.kind at hok
       simp only [bind_ok] at hok
-      have hdom_bound : ∀ x, FullFeasible inst x → BoundHolds dv.bound (x x_id) := by
-        intro x hf
-        have hd := hf.1 (x_id, dv) hdv_mem
-        cases hk : dv.kind <;> simp [DomainHolds?, hk] at hd
-        · exact hd
-        · exact hd.2
-        · exact hd.2
       rcases bind_eq_ok hok with ⟨b1, hb1, hok⟩
       cases b1 with
       | false => rw [if_neg (by decide)] at hok; cases ok_eq_ok_iff.mp hok
       | true =>
         rw [if_pos rfl] at hok
+        have hdom_bound : ∀ x, FullFeasible inst x → BoundHolds dv.bound (x x_id) := by
+          intro x hf
+          have hd := hf.1 (x_id, dv) hdv_mem
+          cases hk : dv.kind <;> rw [hk] at hb1 <;>
+            simp [DomainHolds, hk] at hd hb1
+          · exact hd.2
+          · exact hd.2
         unfold decision_variable.DecisionVariable.impl.bound at hok
         simp only [ratScalar_zero, bind_ok] at hok
         rcases bind_eq_ok hok with ⟨pos0, hpos0, hok⟩
@@ -5576,7 +5589,7 @@ private theorem selector_lower_is_one_spec {V : Type}
       have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv_mem
       subst dv0
       have hd := hf.1 (y, dv) hdv_mem
-      simp only [DomainHolds?, hbk, BoundHolds, hl, hlo] at hd
+      simp only [DomainHolds, hbk, BoundHolds, hl, hlo] at hd
       rcases hd.1 with h0 | h1
       · linarith [hd.2.1]
       · exact h1
@@ -6024,7 +6037,7 @@ private theorem scan_sos1_reify_claims_loop_spec {V : Type}
                     intro x hf
                     rcases hy_bin with ⟨dv_y, hdv_y, hbk_y⟩
                     have hdom_y := hf.1 (y, dv_y) hdv_y
-                    simp only [DomainHolds?, hbk_y] at hdom_y
+                    simp only [DomainHolds, hbk_y] at hdom_y
                     rcases hdom_y.1 with h0 | h1
                     · exact absurd (hoff_z x hf h0) (hx_not_zero x hf)
                     · exact h1
@@ -6456,7 +6469,7 @@ private theorem reify_sos1_row_spec {V : Type}
                     have hlive_01 : ∀ x, FullFeasible inst x → ∀ z ∈ live.entries, x z = 0 ∨ x z = 1 := by
                       intro x hf z hz
                       rcases hlive_bin z hz with ⟨dv, hdv, hbk⟩
-                      have hd := hf.1 (z, dv) hdv; simp [DomainHolds?, hbk] at hd; exact hd.1
+                      have hd := hf.1 (z, dv) hdv; simp [DomainHolds, hbk] at hd; exact hd.1
                     have hlive_sum_ge0 : ∀ x, FullFeasible inst x → 0 ≤ (live.entries.map x).sum := by
                       intro x hf
                       apply List.sum_nonneg
@@ -6921,6 +6934,7 @@ def Sos1PlanInternalSpec (inst : instance.Instance ℚ)
     (∀ p ∈ plan.tightened_bounds.entries,
       ValidBound p.2 ∧
       ∃ dv, (p.1, dv) ∈ inst.decision_variables.entries ∧
+        SupportedKind dv.kind ∧
         (SupportedKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
         (∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1))) ∧
     (∀ pl ∈ plan.promotions.val, ∀ q ∈ pl.tightened_bounds.entries,
@@ -6989,8 +7003,10 @@ theorem plan_reify_sos1_view_internal {V : Type}
       rcases hpl_in_nat pl2 h2 with ⟨p2, hp2, h2eq, hs2⟩
       exact hnat_disj p1 hp1 pl1 h1eq p2 hp2 pl2 h2eq (by rw [← hs1, ← hs2]; exact hne)
     · intro q hq
-      rcases hnat_tb_inv q hq with ⟨hval, dv, hdv, hsub, hfwd, _⟩
-      exact ⟨hval, dv, hdv, hsub, hfwd⟩
+      rcases hnat_tb_inv q hq with ⟨hval, dv, hdv, hsub, hfwd, hkd⟩
+      have hsp : SupportedKind dv.kind := by
+        rcases hkd with ⟨h | h, _⟩ | h <;> simp [SupportedKind, h]
+      exact ⟨hval, dv, hdv, hsp, hsub, hfwd⟩
     · intro pl hpl; rcases hpl_in_nat pl hpl with ⟨p, hp, hpeq, _⟩; exact hnat_tb_sub p hp pl hpeq
     · intro pl hpl; rcases hpl_in_nat pl hpl with ⟨p, hp, hpeq, _⟩; exact hnat_tb_fr p hp pl hpeq
 
@@ -7018,7 +7034,7 @@ theorem plan_reify_sos1_view_sound {V : Type}
         (∀ x : Assignment, FullFeasible inst x → Sos1Holds pl.sos1_constraint x) ∧
         (∀ y : Assignment,
           (∀ q ∈ inst.decision_variables.entries,
-            match DomainHolds? q.2 (y q.1) with | some P => P | none => False) →
+            DomainHolds q.2 (y q.1)) →
           (∀ q ∈ pl.tightened_bounds.entries, BoundHolds q.2 (y q.1)) →
           (∀ q ∈ pl.fresh_selectors.entries, y q.2 = if y q.1 = 0 then 0 else 1) →
           Sos1Holds pl.sos1_constraint y →
@@ -7029,7 +7045,7 @@ theorem plan_reify_sos1_view_sound {V : Type}
   | Err _ => exact h
   | Ok plan =>
     rcases h with ⟨hinf, _, hval, _, _, _, _, htb, _, _, hfix⟩
-    refine ⟨hinf, fun p hp => (hfix p hp).2, fun p hp => (htb p hp).2.choose_spec.2.2,
+    refine ⟨hinf, fun p hp => (hfix p hp).2, fun p hp => (htb p hp).2.choose_spec.2.2.2,
       fun pl hpl => ⟨(hval pl hpl).2.2.2.2.2.2.1, (hval pl hpl).2.2.2.2.2.2.2⟩⟩
 
 end OmmxCore.Proofs

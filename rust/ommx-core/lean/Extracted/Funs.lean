@@ -1316,7 +1316,7 @@ def tolerance.Tolerance.approx_is_zero
   tolerance.Tolerance.approx_eq scalarScalarInst self value zero
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::check_value_consistency]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 246:4-264:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 247:4-266:5
     Visibility: public -/
 def decision_variable.DecisionVariable.check_value_consistency
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1353,11 +1353,12 @@ def decision_variable.DecisionVariable.check_value_consistency
       if b1
       then ok true
       else bound.Bound.contains scalarScalarInst self.bound value tol
-    | decision_variable.Kind.FiniteDomain => ok false
+    | decision_variable.Kind.FiniteDomain =>
+      bound.Bound.contains scalarScalarInst self.bound value tol
   else ok false
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::kind]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 267:4-269:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 269:4-271:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.kind
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1367,7 +1368,7 @@ def decision_variable.DecisionVariable.impl.kind
   ok self.kind
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 272:4-274:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 274:4-276:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1377,7 +1378,7 @@ def decision_variable.DecisionVariable.impl.bound
   ok self.bound
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::clip_bound_exact]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 279:4-285:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 281:4-287:5
     Visibility: public -/
 def decision_variable.DecisionVariable.clip_bound_exact
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1391,7 +1392,7 @@ def decision_variable.DecisionVariable.clip_bound_exact
     decision_variable.Kind.consistent_bound_exact scalarScalarInst self.kind b
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::with_bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 288:4-293:5 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 290:4-295:5 -/
 def decision_variable.DecisionVariable.with_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (self : decision_variable.DecisionVariable N) (interval : bound.Bound N) :

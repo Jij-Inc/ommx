@@ -239,10 +239,11 @@ impl<N: Scalar> DecisionVariable<N> {
     /// - Requires `value.is_finite()`.
     /// - For [`Kind::Binary`], requires `self.bound.contains(value, tol)` and
     ///   `tol.approx_is_zero(value) || tol.approx_eq(value, &N::one())`.
-    /// - For [`Kind::Continuous`] and [`Kind::Integer`], checks `self.bound.contains(value, tol)`.
+    /// - For [`Kind::Continuous`], [`Kind::Integer`], and [`Kind::FiniteDomain`],
+    ///   checks `self.bound.contains(value, tol)` (for `FiniteDomain`, checking
+    ///   its convex-hull bound is a sound necessary condition for infeasibility
+    ///   while exact finite-set membership remains owned by the outer host).
     /// - For [`Kind::SemiContinuous`] and [`Kind::SemiInteger`], accepts `0` or `bound`.
-    /// - For [`Kind::FiniteDomain`], returns `false` (finite-domain membership
-    ///   is owned by the outer host).
     pub fn check_value_consistency(&self, value: &N, tol: &Tolerance<N>) -> bool {
         if !value.is_finite() {
             return false;
@@ -255,11 +256,12 @@ impl<N: Scalar> DecisionVariable<N> {
                 let one = N::one();
                 tol.approx_is_zero(value) || tol.approx_eq(value, &one)
             }
-            Kind::Continuous | Kind::Integer => self.bound.contains(value, tol),
+            Kind::Continuous | Kind::Integer | Kind::FiniteDomain => {
+                self.bound.contains(value, tol)
+            }
             Kind::SemiContinuous | Kind::SemiInteger => {
                 tol.approx_is_zero(value) || self.bound.contains(value, tol)
             }
-            Kind::FiniteDomain => false,
         }
     }
 

@@ -93,10 +93,11 @@ theorem convert_indicator_rejects_semi_kind
         ok (.Err (.UnsupportedVariableKind vid' k), inst) :=
   OmmxCore.Proofs.convert_indicator_rejects_semi_kind hwf hic hterm hdv hunsupp
 
-/-- Soundness of `Instance::convert_indicator_to_constraint` on `SupportedDomains`. -/
+/-- Soundness of `Instance::convert_indicator_to_constraint` (works even in the
+presence of bystander `Semi*`/`FiniteDomain` variables outside the indicator body). -/
 theorem convert_indicator_sound
     {inst inst_after : OmmxCore.instance.Instance ℚ}
-    (hwf : WellFormed inst) (hsupp : SupportedDomains inst)
+    (hwf : WellFormed inst)
     {indicator_id : OmmxCore.id.IndicatorConstraintID}
     {removed : OmmxCore.indicator.IndicatorConstraint ℚ}
     {new_ids : alloc.vec.Vec OmmxCore.id.ConstraintID}
@@ -105,7 +106,7 @@ theorem convert_indicator_sound
     inst_after.sense = inst.sense ∧
       (∀ x : Assignment, ObjectiveValue inst_after x = ObjectiveValue inst x) ∧
       (∀ x : Assignment, Feasible inst_after x ↔ Feasible inst x) :=
-  OmmxCore.Proofs.convert_indicator_sound hwf hsupp hconv
+  OmmxCore.Proofs.convert_indicator_sound hwf hconv
 
 /-! ## Extracted One-Hot reification and promotion -/
 
@@ -131,8 +132,7 @@ theorem plan_reify_one_hot_view_sound {V : Type}
         ∃ c, (pl.source_constraint_id, c) ∈ inst.constraints.entries ∧
           (∀ x : Assignment, FullFeasible inst x → OneHotHolds pl.one_hot_constraint x) ∧
           (∀ x : Assignment,
-            (∀ q ∈ inst.decision_variables.entries,
-              match DomainHolds? q.2 (x q.1) with | some P => P | none => False) →
+            (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (x q.1)) →
             OneHotHolds pl.one_hot_constraint x → ConstraintHolds c x)) :=
   OmmxCore.Proofs.plan_reify_one_hot_view_sound pvInst view inst hvc hwf request hplan
 
@@ -225,8 +225,7 @@ theorem plan_reify_sos1_view_sound {V : Type}
       (∀ pl ∈ plan.promotions.val,
         (∀ x : Assignment, FullFeasible inst x → Sos1Holds pl.sos1_constraint x) ∧
         (∀ y : Assignment,
-          (∀ q ∈ inst.decision_variables.entries,
-            match DomainHolds? q.2 (y q.1) with | some P => P | none => False) →
+          (∀ q ∈ inst.decision_variables.entries, DomainHolds q.2 (y q.1)) →
           (∀ q ∈ pl.tightened_bounds.entries, BoundHolds q.2 (y q.1)) →
           (∀ q ∈ pl.fresh_selectors.entries, y q.2 = if y q.1 = 0 then 0 else 1) →
           Sos1Holds pl.sos1_constraint y →
