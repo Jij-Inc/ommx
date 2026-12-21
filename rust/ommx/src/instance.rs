@@ -33,7 +33,7 @@ mod preparation;
 mod qubo;
 mod reduce_binary_power;
 mod reification;
-pub use reification::ReifiedPromotion;
+pub use reification::{ReificationReport, ReifiedPromotion};
 mod serialize;
 mod setter;
 mod slack;

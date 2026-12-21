@@ -8,94 +8,143 @@ use crate::{
     v1::State, ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
     OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
 };
-use std::{
-    borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::{borrow::Cow, collections::BTreeMap};
 
 type Claims = BTreeMap<VariableID, Claim>;
 
-/// Each source maps to its promoted ID, `Ok(None)` if left regular, or a rejection.
-/// An ID records a promotion even if propagation then deactivated the new row.
-/// Reduced requests have the same projection and tolerance limits as native promotion.
-/// Propagation conflicts concern the instance after this and earlier promotions,
-/// whose original rows may admit more points at the same tolerance.
-pub type ReifiedPromotion<ID> = BTreeMap<ConstraintID, Result<Option<ID>>>;
+/// Outcome for one source row after substitution.
+#[derive(Debug)]
+pub enum ReifiedPromotion<Id> {
+    /// Propagation may already have deactivated the new constraint.
+    Promoted(Id),
+    /// All claimed members and selectors are fixed.
+    Determined,
+    /// The row stays regular and at least one claimed variable is still unfixed.
+    LeftRegular,
+    /// The source rows and fixed values alone prove a contradiction.
+    Infeasible(InfeasibleDetected),
+    /// The claimed formulation could not be verified.
+    Rejected(crate::Error),
+}
+
+/// One outcome per requested regular constraint ID.
+pub type ReificationReport<Id> = BTreeMap<ConstraintID, ReifiedPromotion<Id>>;
 
 impl Instance {
     /// Promote OneHot equalities using the member IDs from before substitution.
     /// Use the same tolerance for substitution, promotion, and evaluation.
     ///
-    /// This consumes the instance even on failure. Downcast the outer error to
-    /// [`InfeasibleDetected`] to distinguish contradictory fixes from other errors.
+    /// A local contradiction is a [`ReifiedPromotion::Infeasible`] outcome.
+    /// Failure to apply the combined fixes consumes the instance. Downcast
+    /// the outer error to [`InfeasibleDetected`] to identify a conflict.
+    /// A conflict concerns the instance after this and earlier promotions,
+    /// whose original rows may admit more points at the same tolerance.
     pub fn reify_and_promote_one_hot(
-        mut self,
+        self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
         atol: ATol,
-    ) -> Result<(Self, ReifiedPromotion<OneHotConstraintID>)> {
-        let mut pending = BTreeSet::new();
-        let mut report = BTreeMap::new();
-        let mut fixes = State::default();
-        for (&id, members) in request {
-            let outcome = self.reify_one_hot(id, members, atol, &mut fixes);
-            if pending_request(&mut report, id, outcome)?.is_some() {
-                pending.insert(id);
-            }
-        }
-        let promoted = self.promote_one_hot(&pending);
-        self.finish_reification(atol, fixes, report, promoted)
+    ) -> Result<(Self, ReificationReport<OneHotConstraintID>)> {
+        self.reify_batch(
+            request,
+            atol,
+            Self::reify_one_hot,
+            |model, rows| model.promote_one_hot(&rows.into_keys().collect()),
+            |model, members| {
+                members
+                    .iter()
+                    .all(|v| model.fixed_decision_variable_values().contains_key(v))
+            },
+        )
     }
 
     /// Promote SOS1 formulations using the claims made before substitution.
     /// Links of fixed members and selectors remain regular constraints.
-    /// As in native promotion, retained checks can observe reconstructed selectors.
+    /// As in [`Self::promote_sos1_big_m`], retained checks can observe reconstructed selectors.
     /// Only discrete off members are fixed directly. Native SOS1 propagation can
     /// still set a continuous member to zero.
-    /// Use the same tolerance for substitution, promotion, and evaluation.
     ///
-    /// This consumes the instance even on failure. Downcast the outer error to
-    /// [`InfeasibleDetected`] to distinguish contradictory fixes from other errors.
+    /// The tolerance and instance-consuming error contract is the same as for
+    /// [`Self::reify_and_promote_one_hot`].
     pub fn reify_and_promote_sos1_big_m(
-        mut self,
+        self,
         request: &Sos1BigMPromotionRequest,
         atol: ATol,
-    ) -> Result<(Self, ReifiedPromotion<Sos1ConstraintID>)> {
-        let mut pending = BTreeMap::new();
-        let mut report = BTreeMap::new();
-        let mut fixes = State::default();
-        for (&id, claims) in request {
-            let outcome = self.reify_sos1(id, claims, atol, &mut fixes);
-            if let Some(reduced) = pending_request(&mut report, id, outcome)? {
-                pending.insert(id, reduced);
-            }
-        }
-        let promoted = self.promote_sos1_big_m(&pending);
-        self.finish_reification(atol, fixes, report, promoted)
+    ) -> Result<(Self, ReificationReport<Sos1ConstraintID>)> {
+        self.reify_batch(
+            request,
+            atol,
+            Self::reify_sos1,
+            |model, rows| model.promote_sos1_big_m(&rows),
+            |model, claims| {
+                let fixed = model.fixed_decision_variable_values();
+                claims.iter().all(|(&x, &c)| {
+                    fixed.contains_key(&x) && fixed.contains_key(&selector_id(x, c))
+                })
+            },
+        )
     }
 
-    fn finish_reification<ID>(
-        self,
+    fn reify_batch<R, T, Id>(
+        mut self,
+        request: &BTreeMap<ConstraintID, R>,
         atol: ATol,
-        fixes: State,
-        mut report: ReifiedPromotion<ID>,
-        promoted: BTreeMap<ConstraintID, Result<ID>>,
-    ) -> Result<(Self, ReifiedPromotion<ID>)> {
-        report.extend(
-            promoted
-                .into_iter()
-                .map(|(id, result)| (id, result.map(Some))),
-        );
-        let instance = if fixes.entries.is_empty() {
-            self
-        } else {
-            self.into_partial_evaluated(&fixes, atol).map_err(|e| {
+        reify: impl Fn(&Self, ConstraintID, &R, ATol, &mut State) -> Result<Option<T>>,
+        promote: impl FnOnce(&mut Self, BTreeMap<ConstraintID, T>) -> BTreeMap<ConstraintID, Result<Id>>,
+        determined: impl Fn(&Self, &R) -> bool,
+    ) -> Result<(Self, ReificationReport<Id>)> {
+        use ReifiedPromotion::*;
+        let mut pending = BTreeMap::new();
+        let mut report = BTreeMap::new();
+        let mut derived = Vec::new();
+        for (&id, original) in request {
+            // Keep tentative fixes private until the whole request has passed.
+            let mut local = State::default();
+            match reify(&self, id, original, atol, &mut local) {
+                Ok(Some(reduced)) => {
+                    pending.insert(id, reduced);
+                }
+                Ok(None) => {
+                    report.insert(id, LeftRegular);
+                }
+                Err(error) => {
+                    let outcome = match error.downcast::<InfeasibleDetected>() {
+                        Ok(reason) => Infeasible(reason),
+                        Err(other) => Rejected(other),
+                    };
+                    report.insert(id, outcome);
+                    continue;
+                }
+            }
+            if !local.entries.is_empty() {
+                derived.push((id, local));
+            }
+        }
+        for (id, result) in promote(&mut self, pending) {
+            report.insert(id, result.map_or_else(Rejected, Promoted));
+        }
+        let mut fixes = State::default();
+        for (id, local) in derived {
+            if matches!(report[&id], Rejected(_)) {
+                continue;
+            }
+            for (v, value) in local.entries {
+                self.fix(&mut fixes, v.into(), value, atol)?;
+            }
+        }
+        if !fixes.entries.is_empty() {
+            self = self.into_partial_evaluated(&fixes, atol).map_err(|e| {
                 match e.downcast::<crate::infeasibility::PropagationConflict>() {
                     Ok(conflict) => InfeasibleDetected::fixed_values(conflict.0).into(),
                     Err(other) => other,
                 }
-            })?
-        };
-        Ok((instance, report))
+            })?;
+        }
+        for (&id, outcome) in &mut report {
+            if matches!(outcome, LeftRegular) && determined(&self, &request[&id]) {
+                *outcome = Determined;
+            }
+        }
+        Ok((self, report))
     }
 
     fn residual(&self, id: ConstraintID, equality: Equality) -> Result<Cow<'_, Linear>> {
@@ -336,21 +385,6 @@ fn coefficient(row: &Linear, v: VariableID) -> f64 {
 fn contradiction(id: ConstraintID) -> crate::Error {
     InfeasibleDetected::fixed_values(format!("Fixed values contradict the formulation at {id:?}"))
         .into()
-}
-
-fn pending_request<T, ID>(
-    report: &mut ReifiedPromotion<ID>,
-    id: ConstraintID,
-    outcome: Result<Option<T>>,
-) -> Result<Option<T>> {
-    let result = match outcome {
-        Ok(Some(request)) => return Ok(Some(request)),
-        Ok(None) => Ok(None),
-        Err(error) if error.is::<InfeasibleDetected>() => return Err(error),
-        Err(error) => Err(error),
-    };
-    report.insert(id, result);
-    Ok(None)
 }
 
 #[cfg(test)]

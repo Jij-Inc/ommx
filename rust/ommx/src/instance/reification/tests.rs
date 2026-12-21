@@ -1,5 +1,14 @@
 use super::*;
 use crate::{Bound, Coefficient, Constraint, DecisionVariable as Dv, Evaluate, Function, Sense};
+use std::collections::BTreeSet;
+use ReifiedPromotion::*;
+
+fn promoted<Id: Copy>(outcome: &ReifiedPromotion<Id>) -> Id {
+    let Promoted(id) = outcome else {
+        panic!("expected a promotion")
+    };
+    *id
+}
 
 fn linear(terms: &[(u64, f64)], constant: f64) -> Function {
     let mut row = Linear::default();
@@ -100,10 +109,10 @@ fn untouched_requests_match_ordinary_promotion() {
     let expected = original.promote_one_hot(&request.keys().copied().collect());
     assert_eq!(actual, original);
     assert_eq!(
-        result[&10.into()].as_ref().unwrap().as_ref(),
-        expected[&10.into()].as_ref().ok()
+        promoted(&result[&10.into()]),
+        *expected[&10.into()].as_ref().unwrap()
     );
-    assert!(result[&11.into()].is_err() && expected[&11.into()].is_err());
+    assert!(matches!(result[&11.into()], Rejected(_)) && expected[&11.into()].is_err());
 
     let (mut original, request) = big_m(Kind::Integer, 1.);
     let (actual, result) = original
@@ -113,8 +122,8 @@ fn untouched_requests_match_ordinary_promotion() {
     let expected = original.promote_sos1_big_m(&request);
     assert_eq!(actual, original);
     assert_eq!(
-        result[&100.into()].as_ref().unwrap().as_ref(),
-        expected[&100.into()].as_ref().ok()
+        promoted(&result[&100.into()]),
+        *expected[&100.into()].as_ref().unwrap()
     );
 }
 
@@ -127,19 +136,23 @@ fn one_hot_shrinks_or_propagates() {
         fix(instance.clone(), entries, atol).reify_and_promote_one_hot(&request, atol)
     };
     let (out, report) = run(&[(1, 0.)]).unwrap();
-    let target = report[&10.into()].as_ref().unwrap().unwrap();
+    let target = promoted(&report[&10.into()]);
     assert_eq!(
         out.active_one_hot_constraints()[&target].variables,
         variables(&[2, 3])
     );
     for (entries, expected) in [(vec![(1, 1.)], 0.), (vec![(1, 0.), (2, 0.)], 1.)] {
         let (out, report) = run(&entries).unwrap();
-        assert!(matches!(report[&10.into()], Ok(None)));
+        assert!(matches!(report[&10.into()], Determined));
         assert_eq!(out.fixed_decision_variable_value(3.into()), Some(expected));
         assert!(out.active_constraints().contains_key(&10.into()));
     }
     for entries in [vec![(1, 1.), (2, 1.)], vec![(1, 0.), (2, 0.), (3, 0.)]] {
-        assert!(run(&entries).unwrap_err().is::<InfeasibleDetected>());
+        let (_, report) = run(&entries).unwrap();
+        assert!(matches!(
+            report[&10.into()],
+            Infeasible(InfeasibleDetected::FixedValues { .. })
+        ));
     }
 }
 
@@ -151,7 +164,7 @@ fn claims_alone_cannot_imply_a_fix_or_contradiction() {
         .clone()
         .reify_and_promote_one_hot(&BTreeMap::from([(10.into(), variables(&[1, 2, 3]))]), atol)
         .unwrap();
-    assert!(report[&10.into()].is_err());
+    assert!(matches!(report[&10.into()], Rejected(_)));
     assert_eq!(out, original);
     let (instance, mut request) = big_m(Kind::Integer, 1.);
     request
@@ -216,7 +229,7 @@ fn fixed_selector_spends_the_budget_without_fixing_its_own_member() {
     let (out, report) = fix(instance, &[(11, 1.)], atol)
         .reify_and_promote_sos1_big_m(&request, atol)
         .unwrap();
-    assert!(matches!(report[&100.into()], Ok(None)));
+    assert!(matches!(report[&100.into()], LeftRegular));
     assert_eq!(out.fixed_decision_variable_value(1.into()), None);
     assert_eq!(out.fixed_decision_variable_value(2.into()), Some(0.));
     assert_eq!(out.fixed_decision_variable_value(12.into()), Some(0.));
@@ -253,7 +266,7 @@ fn fixed_member_is_judged_by_the_substituted_link() {
             .reify_and_promote_sos1_big_m(&request, atol)
             .unwrap();
         if scale == 1. {
-            let id = report[&100.into()].as_ref().unwrap().unwrap();
+            let id = promoted(&report[&100.into()]);
             assert_eq!(
                 out.active_sos1_constraints()[&id].variables,
                 variables(&[11, 2])
@@ -279,10 +292,10 @@ fn two_required_selectors_or_an_impossible_link_are_infeasible() {
         [(11, 1.), (12, 1.)],
     ] {
         let (instance, request) = big_m(Kind::Continuous, 1000.);
-        assert!(fix(instance, &entries, atol)
+        let (_, report) = fix(instance, &entries, atol)
             .reify_and_promote_sos1_big_m(&request, atol)
-            .unwrap_err()
-            .is::<InfeasibleDetected>());
+            .unwrap();
+        assert!(matches!(report[&100.into()], Infeasible(_)));
     }
 }
 
@@ -313,7 +326,7 @@ fn shared_member_keeps_both_dependencies_after_shrinking() {
     let (out, report) = instance
         .reify_and_promote_sos1_big_m(&request, atol)
         .unwrap();
-    assert!(report.values().all(|entry| matches!(entry, Ok(Some(_)))));
+    assert!(report.values().all(|entry| matches!(entry, Promoted(_))));
     for i in [11, 12] {
         assert!(out.decision_variable_dependency().get(&i.into()).is_some());
     }
@@ -333,7 +346,7 @@ fn one_hot_coefficient_no_larger_than_tolerance_cannot_force_a_bit() {
     let (out, report) = model
         .reify_and_promote_one_hot(&BTreeMap::from([(id, variables(&[1, 2]))]), atol)
         .unwrap();
-    assert!(report[&id].is_err());
+    assert!(matches!(report[&id], Rejected(_)));
     assert!(out
         .evaluate(&State::from_iter([(2, 1.)]), atol)
         .unwrap()
@@ -386,9 +399,10 @@ fn a_scaled_reduced_request_does_not_block_unrelated_fixes() {
     );
     let model = fix(model, &[(12, 0.), (20, 1.)], atol);
     let (out, report) = model.reify_and_promote_sos1_big_m(&request, atol).unwrap();
-    assert!(matches!(report[&100.into()], Ok(Some(_))));
+    assert!(matches!(report[&100.into()], Promoted(_)));
     assert_eq!(out.fixed_decision_variable_value(2.into()), Some(0.));
     assert_eq!(out.fixed_decision_variable_value(21.into()), Some(0.));
+    assert!(matches!(report[&card], Determined));
 }
 
 #[test]
@@ -397,7 +411,7 @@ fn off_selector_drops_out_but_its_link_stays_active() {
     let (model, request) = big_m(Kind::Integer, 1.);
     let model = fix(model, &[(11, 0.)], atol);
     let (out, report) = model.reify_and_promote_sos1_big_m(&request, atol).unwrap();
-    let id = report[&100.into()].as_ref().unwrap().unwrap();
+    let id = promoted(&report[&100.into()]);
     assert_eq!(
         out.active_sos1_constraints()[&id].variables,
         variables(&[2])
@@ -444,7 +458,7 @@ fn tiny_equality_does_not_suppress_an_independent_fix() {
     let model = fix(instance, &[(1, 1.), (3, 0.)], atol);
     let request = BTreeMap::from([(10.into(), variables(&[1, 2])), (id, variables(&[3, 4]))]);
     let (out, report) = model.reify_and_promote_one_hot(&request, atol).unwrap();
-    assert!(matches!(report[&id], Ok(Some(_))));
+    assert!(matches!(report[&id], Promoted(_)));
     assert_eq!(out.fixed_decision_variable_value(2.into()), Some(0.));
 }
 
@@ -458,4 +472,45 @@ fn rejecting_a_trial_assignment_does_not_certify_model_infeasibility() {
         .into_partial_evaluated(&State::from_iter([(1, 0.), (2, 0.)]), ATol::default())
         .unwrap_err();
     assert!(!err.is::<InfeasibleDetected>());
+}
+
+#[test]
+fn local_conflict_discards_only_its_own_tentative_fixes() {
+    let atol = ATol::default();
+    let mut vars: BTreeMap<VariableID, Dv> = (1..=5).map(|i| (i.into(), Dv::binary())).collect();
+    vars.insert(
+        3.into(),
+        Dv::new(Kind::Binary, Bound::new(1., 1.).unwrap(), atol).unwrap(),
+    );
+    let rows = BTreeMap::from([
+        (10.into(), Constraint::equal_to_zero(sum(&[1, 2, 3], -1.))),
+        (11.into(), Constraint::equal_to_zero(sum(&[4, 5], -1.))),
+    ]);
+    let instance = Instance::new(Sense::Minimize, Function::Zero, vars, rows).unwrap();
+    let model = fix(instance, &[(1, 1.)], atol);
+    let request = BTreeMap::from([
+        (10.into(), variables(&[1, 2, 3])),
+        (11.into(), variables(&[4, 5])),
+    ]);
+    let (out, report) = model.reify_and_promote_one_hot(&request, atol).unwrap();
+    assert!(matches!(report[&10.into()], Infeasible(_)));
+    assert!(matches!(report[&11.into()], Promoted(_)));
+    assert_eq!(out.fixed_decision_variable_value(2.into()), None);
+    assert!(out.active_constraints().contains_key(&10.into()));
+}
+
+#[test]
+fn incompatible_fixes_from_different_requests_are_a_batch_conflict() {
+    let atol = ATol::default();
+    let model = fix(
+        binary(&[(10, &[1, 2], -1.), (11, &[2, 3], -1.)]),
+        &[(1, 1.), (3, 0.)],
+        atol,
+    );
+    let request = BTreeMap::from([
+        (10.into(), variables(&[1, 2])),
+        (11.into(), variables(&[2, 3])),
+    ]);
+    let err = model.reify_and_promote_one_hot(&request, atol).unwrap_err();
+    assert!(err.is::<InfeasibleDetected>());
 }
