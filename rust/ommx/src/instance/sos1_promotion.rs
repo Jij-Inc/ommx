@@ -59,6 +59,30 @@ pub enum Sos1BigMSelectorClaim {
         /// `-member - M * selector <= 0`, when required.
         lower_link: Option<ConstraintID>,
     },
+    /// A separate private binary selector is claimed when `selector` is
+    /// isolated to this formulation's claimed rows (and neither fixed nor
+    /// dependent); otherwise this resolves to [`Self::Reused`] of `selector`
+    /// and its link rows stay ordinary active rows.
+    FreshIfIsolated {
+        /// Binary selector associated with the member.
+        selector: VariableID,
+        /// Upper link whose positive normalization is
+        /// `member - M * selector <= 0`, when resolved as fresh.
+        upper_link: Option<ConstraintID>,
+        /// Lower link whose positive normalization is
+        /// `-member - M * selector <= 0`, when resolved as fresh.
+        lower_link: Option<ConstraintID>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResolvedSos1BigMSelectorClaim {
+    Reused,
+    Fresh {
+        selector: VariableID,
+        upper_link: Option<ConstraintID>,
+        lower_link: Option<ConstraintID>,
+    },
 }
 
 /// Untrusted stable-ID request for a batch of SOS1 Big-M promotions.
@@ -1064,17 +1088,94 @@ impl Instance {
         self.plan_promote_sos1_big_m(request).apply_if_fully_valid()
     }
 
+    fn is_selector_isolated_for_sos1_promotion(
+        &self,
+        usage: &super::analysis::DecisionVariableUsage<'_>,
+        selector: VariableID,
+        cardinality_constraint: ConstraintID,
+        upper_link: Option<ConstraintID>,
+        lower_link: Option<ConstraintID>,
+    ) -> bool {
+        let used_outside = usage.get(selector).is_some_and(|entry| {
+            super::analysis::used_outside_regular_constraints(entry, |c| {
+                c == cardinality_constraint || Some(c) == upper_link || Some(c) == lower_link
+            })
+        });
+        !used_outside
+            && self.decision_variable_dependency.get(&selector).is_none()
+            && !self
+                .fixed_decision_variable_values()
+                .contains_key(&selector)
+    }
+
+    fn resolve_sos1_big_m_selector_claims(
+        &self,
+        cardinality_constraint: ConstraintID,
+        selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        usage: &super::analysis::DecisionVariableUsage<'_>,
+    ) -> crate::Result<BTreeMap<VariableID, ResolvedSos1BigMSelectorClaim>> {
+        let mut resolved = BTreeMap::new();
+        for (&member, &claim) in selector_claims {
+            let (resolved_member, resolved_claim) = match claim {
+                Sos1BigMSelectorClaim::Reused => (member, ResolvedSos1BigMSelectorClaim::Reused),
+                Sos1BigMSelectorClaim::Fresh {
+                    selector,
+                    upper_link,
+                    lower_link,
+                } => (
+                    member,
+                    ResolvedSos1BigMSelectorClaim::Fresh {
+                        selector,
+                        upper_link,
+                        lower_link,
+                    },
+                ),
+                Sos1BigMSelectorClaim::FreshIfIsolated {
+                    selector,
+                    upper_link,
+                    lower_link,
+                } => {
+                    if self.is_selector_isolated_for_sos1_promotion(
+                        usage,
+                        selector,
+                        cardinality_constraint,
+                        upper_link,
+                        lower_link,
+                    ) {
+                        (
+                            member,
+                            ResolvedSos1BigMSelectorClaim::Fresh {
+                                selector,
+                                upper_link,
+                                lower_link,
+                            },
+                        )
+                    } else {
+                        (selector, ResolvedSos1BigMSelectorClaim::Reused)
+                    }
+                }
+            };
+            if resolved.insert(resolved_member, resolved_claim).is_some() {
+                crate::bail!(
+                    { ?resolved_member },
+                    "Resolved SOS1 member {resolved_member:?} is claimed more than once"
+                );
+            }
+        }
+        Ok(resolved)
+    }
+
     /// Derive the mathematical domain projection of the claimed links without
     /// changing the source instance. This SOS1-specific inference shares the
     /// validated link shape and exact coefficient semantics with promotion.
     fn prepare_sos1_link_bounds(
         &self,
-        claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        claims: &BTreeMap<VariableID, ResolvedSos1BigMSelectorClaim>,
     ) -> crate::Result<Bounds> {
         let mut link_bounds = Bounds::new();
         let mut selectors = VariableIDSet::new();
         for (&member, &claim) in claims {
-            let Sos1BigMSelectorClaim::Fresh {
+            let ResolvedSos1BigMSelectorClaim::Fresh {
                 selector,
                 upper_link,
                 lower_link,
@@ -1161,13 +1262,18 @@ impl Instance {
             crate::bail!("SOS1 Big-M promotion request must contain at least one member");
         }
 
-        let tightened_bounds = self.prepare_sos1_link_bounds(selector_claims)?;
-        let members = selector_claims.keys().copied().collect::<VariableIDSet>();
+        let resolved_claims = self.resolve_sos1_big_m_selector_claims(
+            cardinality_constraint,
+            selector_claims,
+            usage,
+        )?;
+        let tightened_bounds = self.prepare_sos1_link_bounds(&resolved_claims)?;
+        let members = resolved_claims.keys().copied().collect::<VariableIDSet>();
         let mut fresh_selectors = BTreeMap::new();
         let mut fresh_selector_ids = VariableIDSet::new();
         let mut relaxed_constraint_ids = BTreeSet::new();
 
-        for (&member, &claim) in selector_claims {
+        for (&member, &claim) in &resolved_claims {
             let variable = self.decision_variables().get(&member).ok_or_else(|| {
                 crate::error!(
                     { ?member },
@@ -1205,7 +1311,7 @@ impl Instance {
 
             let is_binary = variable.kind() == Kind::Binary;
             match claim {
-                Sos1BigMSelectorClaim::Reused => {
+                ResolvedSos1BigMSelectorClaim::Reused => {
                     if !is_binary {
                         crate::bail!(
                             { ?member, kind = ?variable.kind(), ?bound },
@@ -1213,7 +1319,7 @@ impl Instance {
                         );
                     }
                 }
-                Sos1BigMSelectorClaim::Fresh {
+                ResolvedSos1BigMSelectorClaim::Fresh {
                     selector,
                     upper_link,
                     lower_link,
@@ -1282,9 +1388,9 @@ impl Instance {
                 "SOS1 cardinality constraint is also claimed as a member link"
             );
         }
-        let selector_ids = selector_claims.iter().map(|(&member, claim)| match claim {
-            Sos1BigMSelectorClaim::Reused => member,
-            Sos1BigMSelectorClaim::Fresh { selector, .. } => *selector,
+        let selector_ids = resolved_claims.iter().map(|(&member, claim)| match claim {
+            ResolvedSos1BigMSelectorClaim::Reused => member,
+            ResolvedSos1BigMSelectorClaim::Fresh { selector, .. } => *selector,
         });
         let expected_cardinality = canonical_sos1_big_m_cardinality(selector_ids)?;
         self.ensure_exact_sos1_formulation_row(
@@ -3960,5 +4066,460 @@ mod tests {
             reason: "test".to_string(),
             parameters: Default::default(),
         }
+    }
+
+    #[test]
+    fn fresh_if_isolated_promotes_isolated_selector_as_fresh() {
+        let member = integer(0.0, 10.0);
+        let constraints = BTreeMap::from([
+            (upper_row_id(), upper_link(1.0, 4.0)),
+            (
+                cardinality_row_id(),
+                canonical_sos1_big_m_cardinality([selector_id()]).unwrap(),
+            ),
+        ]);
+        let base = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (member_integer_id(), member),
+                (selector_id(), DecisionVariable::binary()),
+            ]))
+            .active_constraints(constraints)
+            .build()
+            .unwrap();
+        let request = BTreeMap::from([(
+            cardinality_row_id(),
+            BTreeMap::from([(
+                member_integer_id(),
+                Sos1BigMSelectorClaim::FreshIfIsolated {
+                    selector: selector_id(),
+                    upper_link: Some(upper_row_id()),
+                    lower_link: None,
+                },
+            )]),
+        )]);
+
+        let mut native = base.clone();
+        let sos1_id = promote_one(&mut native, &request).unwrap();
+        assert_eq!(
+            native.active_sos1_constraints()[&sos1_id].variables,
+            VariableIDSet::from([member_integer_id()])
+        );
+        assert_eq!(
+            native.decision_variable_role(selector_id()),
+            Some(DecisionVariableRole::Dependent)
+        );
+        assert!(native.active_constraints().is_empty());
+        assert_eq!(
+            native.decision_variables()[&member_integer_id()].bound(),
+            Bound::new(0.0, 4.0).unwrap()
+        );
+
+        let mut v1_instance = base;
+        let hints = v1_instance
+            .plan_promote_sos1_big_m(&request)
+            .apply_bound_tightening_and_convert_to_v1_hints_if_fully_valid()
+            .unwrap();
+        assert_eq!(hints.sos1_constraints.len(), 1);
+        let hint = &hints.sos1_constraints[0];
+        assert_eq!(hint.binary_constraint_id, cardinality_row_id().into_inner());
+        assert_eq!(
+            hint.decision_variables,
+            vec![member_integer_id().into_inner()]
+        );
+        assert_eq!(hint.big_m_constraint_ids, vec![upper_row_id().into_inner()]);
+        assert_eq!(
+            v1_instance.decision_variables()[&member_integer_id()].bound(),
+            Bound::new(0.0, 4.0).unwrap()
+        );
+    }
+
+    #[test]
+    fn fresh_if_isolated_promotes_selector_used_in_another_row_as_reused() {
+        let fixing_row_id = ConstraintID::from(150);
+        let fixing_row = Constraint::equal_to_zero(Function::from(
+            (linear!(selector_id().into_inner()) + coeff!(-1.0)).unwrap(),
+        ));
+        let constraints = BTreeMap::from([
+            (upper_row_id(), upper_link(1.0, 4.0)),
+            (
+                cardinality_row_id(),
+                canonical_sos1_big_m_cardinality([selector_id()]).unwrap(),
+            ),
+            (fixing_row_id, fixing_row),
+        ]);
+        let base = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (member_integer_id(), integer(0.0, 10.0)),
+                (selector_id(), DecisionVariable::binary()),
+            ]))
+            .active_constraints(constraints)
+            .build()
+            .unwrap();
+        let request = BTreeMap::from([(
+            cardinality_row_id(),
+            BTreeMap::from([(
+                member_integer_id(),
+                Sos1BigMSelectorClaim::FreshIfIsolated {
+                    selector: selector_id(),
+                    upper_link: Some(upper_row_id()),
+                    lower_link: None,
+                },
+            )]),
+        )]);
+
+        let mut native = base.clone();
+        let sos1_id = promote_one(&mut native, &request).unwrap();
+        assert_eq!(
+            native.active_sos1_constraints()[&sos1_id].variables,
+            VariableIDSet::from([selector_id()])
+        );
+        assert_eq!(
+            native.decision_variable_role(selector_id()),
+            Some(DecisionVariableRole::Active)
+        );
+        assert!(native.decision_variable_dependency().is_empty());
+        assert_eq!(
+            native
+                .active_constraints()
+                .keys()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([upper_row_id(), fixing_row_id])
+        );
+        assert_eq!(
+            native
+                .inactive_constraints()
+                .keys()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([cardinality_row_id()])
+        );
+        assert_eq!(
+            native.decision_variables()[&member_integer_id()].bound(),
+            Bound::new(0.0, 10.0).unwrap()
+        );
+
+        let mut v1_instance = base;
+        let hints = v1_instance
+            .plan_promote_sos1_big_m(&request)
+            .apply_bound_tightening_and_convert_to_v1_hints_if_fully_valid()
+            .unwrap();
+        assert_eq!(hints.sos1_constraints.len(), 1);
+        let hint = &hints.sos1_constraints[0];
+        assert_eq!(hint.binary_constraint_id, cardinality_row_id().into_inner());
+        assert_eq!(hint.decision_variables, vec![selector_id().into_inner()]);
+        assert!(hint.big_m_constraint_ids.is_empty());
+        assert_eq!(
+            v1_instance.decision_variables()[&member_integer_id()].bound(),
+            Bound::new(0.0, 10.0).unwrap()
+        );
+    }
+
+    #[test]
+    fn fresh_if_isolated_handles_mixed_isolated_and_non_isolated_selectors() {
+        let m1 = VariableID::from(1);
+        let m2 = VariableID::from(2);
+        let s1 = VariableID::from(11);
+        let s2 = VariableID::from(12);
+        let link1 = ConstraintID::from(101);
+        let link2 = ConstraintID::from(102);
+        let fixing2 = ConstraintID::from(103);
+        let card = ConstraintID::from(100);
+
+        let base = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (m1, integer(0.0, 10.0)),
+                (m2, integer(0.0, 10.0)),
+                (s1, DecisionVariable::binary()),
+                (s2, DecisionVariable::binary()),
+            ]))
+            .active_constraints(BTreeMap::from([
+                (link1, two_term_link_for(m1, s1, 1.0, -4.0)),
+                (link2, two_term_link_for(m2, s2, 1.0, -5.0)),
+                (
+                    fixing2,
+                    Constraint::equal_to_zero(Function::from(
+                        (linear!(s2.into_inner()) + coeff!(-1.0)).unwrap(),
+                    )),
+                ),
+                (card, canonical_sos1_big_m_cardinality([s1, s2]).unwrap()),
+            ]))
+            .build()
+            .unwrap();
+        let request = BTreeMap::from([(
+            card,
+            BTreeMap::from([
+                (
+                    m1,
+                    Sos1BigMSelectorClaim::FreshIfIsolated {
+                        selector: s1,
+                        upper_link: Some(link1),
+                        lower_link: None,
+                    },
+                ),
+                (
+                    m2,
+                    Sos1BigMSelectorClaim::FreshIfIsolated {
+                        selector: s2,
+                        upper_link: Some(link2),
+                        lower_link: None,
+                    },
+                ),
+            ]),
+        )]);
+
+        let mut native = base.clone();
+        let sos1_id = promote_one(&mut native, &request).unwrap();
+        assert_eq!(
+            native.active_sos1_constraints()[&sos1_id].variables,
+            VariableIDSet::from([m1, s2])
+        );
+        assert_eq!(
+            native.decision_variable_role(s1),
+            Some(DecisionVariableRole::Dependent)
+        );
+        assert_eq!(
+            native.decision_variable_role(s2),
+            Some(DecisionVariableRole::Active)
+        );
+        assert_eq!(
+            native
+                .active_constraints()
+                .keys()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([link2, fixing2])
+        );
+        assert_eq!(
+            native
+                .inactive_constraints()
+                .keys()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([card, link1])
+        );
+        assert_eq!(
+            native.decision_variables()[&m1].bound(),
+            Bound::new(0.0, 4.0).unwrap()
+        );
+        assert_eq!(
+            native.decision_variables()[&m2].bound(),
+            Bound::new(0.0, 10.0).unwrap()
+        );
+
+        let mut v1_instance = base;
+        let hints = v1_instance
+            .plan_promote_sos1_big_m(&request)
+            .apply_bound_tightening_and_convert_to_v1_hints_if_fully_valid()
+            .unwrap();
+        assert_eq!(hints.sos1_constraints.len(), 1);
+        let hint = &hints.sos1_constraints[0];
+        assert_eq!(hint.binary_constraint_id, card.into_inner());
+        assert_eq!(
+            hint.decision_variables,
+            vec![m1.into_inner(), s2.into_inner()]
+        );
+        assert_eq!(hint.big_m_constraint_ids, vec![link1.into_inner()]);
+        assert_eq!(
+            v1_instance.decision_variables()[&m1].bound(),
+            Bound::new(0.0, 4.0).unwrap()
+        );
+        assert_eq!(
+            v1_instance.decision_variables()[&m2].bound(),
+            Bound::new(0.0, 10.0).unwrap()
+        );
+    }
+
+    #[test]
+    fn fresh_if_isolated_rejects_duplicate_resolved_members_and_non_binary_fallback() {
+        let m1 = VariableID::from(1);
+        let m2 = VariableID::from(2);
+        let s = VariableID::from(11);
+        let link1 = ConstraintID::from(101);
+        let link2 = ConstraintID::from(102);
+        let fixing = ConstraintID::from(103);
+        let card = ConstraintID::from(100);
+
+        let duplicate_instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (m1, integer(0.0, 5.0)),
+                (m2, integer(0.0, 5.0)),
+                (s, DecisionVariable::binary()),
+            ]))
+            .active_constraints(BTreeMap::from([
+                (link1, two_term_link_for(m1, s, 1.0, -5.0)),
+                (link2, two_term_link_for(m2, s, 1.0, -5.0)),
+                (
+                    fixing,
+                    Constraint::equal_to_zero(Function::from(
+                        (linear!(s.into_inner()) + coeff!(-1.0)).unwrap(),
+                    )),
+                ),
+                (card, canonical_sos1_big_m_cardinality([s]).unwrap()),
+            ]))
+            .build()
+            .unwrap();
+        let duplicate_request = BTreeMap::from([(
+            card,
+            BTreeMap::from([
+                (
+                    m1,
+                    Sos1BigMSelectorClaim::FreshIfIsolated {
+                        selector: s,
+                        upper_link: Some(link1),
+                        lower_link: None,
+                    },
+                ),
+                (s, Sos1BigMSelectorClaim::Reused),
+            ]),
+        )]);
+        assert_atomic_rejection(
+            duplicate_instance,
+            &duplicate_request,
+            "claimed more than once",
+        );
+
+        let non_binary_instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (m1, integer(0.0, 5.0)),
+                (s, integer(0.0, 1.0)),
+            ]))
+            .active_constraints(BTreeMap::from([
+                (link1, two_term_link_for(m1, s, 1.0, -5.0)),
+                (
+                    fixing,
+                    Constraint::equal_to_zero(Function::from(
+                        (linear!(s.into_inner()) + coeff!(-1.0)).unwrap(),
+                    )),
+                ),
+                (card, canonical_sos1_big_m_cardinality([s]).unwrap()),
+            ]))
+            .build()
+            .unwrap();
+        let non_binary_request = BTreeMap::from([(
+            card,
+            BTreeMap::from([(
+                m1,
+                Sos1BigMSelectorClaim::FreshIfIsolated {
+                    selector: s,
+                    upper_link: Some(link1),
+                    lower_link: None,
+                },
+            )]),
+        )]);
+        assert_atomic_rejection(non_binary_instance, &non_binary_request, "is not binary");
+    }
+
+    #[test]
+    fn fresh_if_isolated_allows_shared_selector_across_batch_candidates_as_reused() {
+        let m1 = VariableID::from(1);
+        let m2 = VariableID::from(2);
+        let s_shared = VariableID::from(10);
+        let s1 = VariableID::from(11);
+        let s2 = VariableID::from(12);
+        let link_shared = ConstraintID::from(101);
+        let link1 = ConstraintID::from(102);
+        let link2 = ConstraintID::from(103);
+        let card1 = ConstraintID::from(100);
+        let card2 = ConstraintID::from(200);
+
+        let mut instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(BTreeMap::from([
+                (m1, integer(0.0, 5.0)),
+                (m2, integer(0.0, 5.0)),
+                (s_shared, DecisionVariable::binary()),
+                (s1, DecisionVariable::binary()),
+                (s2, DecisionVariable::binary()),
+            ]))
+            .active_constraints(BTreeMap::from([
+                (link_shared, two_term_link_for(m1, s_shared, 1.0, -5.0)),
+                (link1, two_term_link_for(m1, s1, 1.0, -5.0)),
+                (link2, two_term_link_for(m2, s2, 1.0, -5.0)),
+                (
+                    card1,
+                    canonical_sos1_big_m_cardinality([s_shared, s1]).unwrap(),
+                ),
+                (
+                    card2,
+                    canonical_sos1_big_m_cardinality([s_shared, s2]).unwrap(),
+                ),
+            ]))
+            .build()
+            .unwrap();
+        let request = BTreeMap::from([
+            (
+                card1,
+                BTreeMap::from([
+                    (
+                        m1,
+                        Sos1BigMSelectorClaim::FreshIfIsolated {
+                            selector: s1,
+                            upper_link: Some(link1),
+                            lower_link: None,
+                        },
+                    ),
+                    (
+                        m2,
+                        Sos1BigMSelectorClaim::FreshIfIsolated {
+                            selector: s_shared,
+                            upper_link: Some(link_shared),
+                            lower_link: None,
+                        },
+                    ),
+                ]),
+            ),
+            (
+                card2,
+                BTreeMap::from([
+                    (
+                        m2,
+                        Sos1BigMSelectorClaim::FreshIfIsolated {
+                            selector: s2,
+                            upper_link: Some(link2),
+                            lower_link: None,
+                        },
+                    ),
+                    (
+                        m1,
+                        Sos1BigMSelectorClaim::FreshIfIsolated {
+                            selector: s_shared,
+                            upper_link: Some(link_shared),
+                            lower_link: None,
+                        },
+                    ),
+                ]),
+            ),
+        ]);
+        let outcomes = instance
+            .promote_sos1_big_m_if_fully_valid(&request)
+            .unwrap();
+        assert_eq!(
+            instance.active_sos1_constraints()[outcomes[&card1].as_ref().unwrap()].variables,
+            VariableIDSet::from([m1, s_shared])
+        );
+        assert_eq!(
+            instance.active_sos1_constraints()[outcomes[&card2].as_ref().unwrap()].variables,
+            VariableIDSet::from([m2, s_shared])
+        );
+        assert_eq!(
+            instance
+                .active_constraints()
+                .keys()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([link_shared])
+        );
     }
 }
