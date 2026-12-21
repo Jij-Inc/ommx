@@ -316,7 +316,7 @@ def test_fixed_trigger_propagates_and_preserves_inactive_condition(
     assert IndicatorConstraintID(7) not in source.active_constraints
     inactive = source.inactive_constraints[IndicatorConstraintID(7)]
     assert inactive.trigger_value == trigger_value
-    assert inactive.inactive_reason == "ommx.Instance.partial_evaluate.unit_propagation"
+    assert inactive.inactive_reason == "ommx.Instance.partial_evaluate"
     if indicator_on:
         promoted_id = ConstraintID(8)
         assert inactive.inactive_reason_parameters == {"constraint_id": "8"}
@@ -331,9 +331,12 @@ def test_fixed_trigger_propagates_and_preserves_inactive_condition(
     assert source.evaluate({1: 3}).feasible == (not indicator_on)
     assert source.evaluate({1: 3}).feasible_relaxed == (not indicator_on)
     restored = Instance.from_v2_bytes(source.to_v2_bytes())
+    restored_inactive = restored.inactive_constraints[IndicatorConstraintID(7)]
+    assert restored_inactive.trigger_value == trigger_value
+    assert restored_inactive.inactive_reason == inactive.inactive_reason
     assert (
-        restored.inactive_constraints[IndicatorConstraintID(7)].trigger_value
-        == trigger_value
+        restored_inactive.inactive_reason_parameters
+        == inactive.inactive_reason_parameters
     )
     assert restored.evaluate({1: 3}).feasible == (not indicator_on)
     assert restored.evaluate({1: 3}).feasible_relaxed == (not indicator_on)
@@ -366,7 +369,7 @@ def test_partial_evaluate_indicator_with_simultaneous_body_fixing(trigger_value)
     # 1. Triggered + body variable x fixed simultaneously -> promoted regular constraint
     promoted_instance = source.partial_evaluate({0: trigger_value, 1: 1.0})
     inactive = promoted_instance.inactive_constraints[IndicatorConstraintID(7)]
-    assert inactive.inactive_reason == "ommx.Instance.partial_evaluate.unit_propagation"
+    assert inactive.inactive_reason == "ommx.Instance.partial_evaluate"
     assert inactive.inactive_reason_parameters == {"constraint_id": "8"}
     promoted = promoted_instance.active_constraints[ConstraintID(8)]
     assert promoted.name == "cap"

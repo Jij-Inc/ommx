@@ -199,22 +199,20 @@ struct PreparedStatePopulation<'a> {
     irrelevant_defaults: Vec<(VariableID, f64)>,
 }
 
-fn unit_propagation_inactive_metadata() -> InactiveConstraintMetadata {
+fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
     InactiveConstraintMetadata {
         skip_feasibility_check: false,
-        reason: "ommx.Instance.partial_evaluate.unit_propagation".to_string(),
+        reason: "ommx.Instance.partial_evaluate".to_string(),
         parameters: Default::default(),
     }
 }
 
 fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstraintMetadata {
-    let mut parameters = fnv::FnvHashMap::default();
-    parameters.insert("constraint_id".to_string(), new_id.into_inner().to_string());
-    InactiveConstraintMetadata {
-        skip_feasibility_check: false,
-        reason: "ommx.Instance.partial_evaluate.unit_propagation".to_string(),
-        parameters,
-    }
+    let mut metadata = partial_evaluate_inactive_metadata();
+    metadata
+        .parameters
+        .insert("constraint_id".to_string(), new_id.into_inner().to_string());
+    metadata
 }
 
 enum PartialEvaluatePlan {
@@ -270,7 +268,7 @@ impl PartialEvaluatePlan {
                     active_indicator_replacements.insert(id, replacement);
                 }
                 IndicatorPartialEvaluateOutcome::Deactivate => {
-                    indicator_deactivations.insert(id, unit_propagation_inactive_metadata());
+                    indicator_deactivations.insert(id, partial_evaluate_inactive_metadata());
                 }
                 IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
                     pending_promotions.push((id, constraint));
@@ -1003,7 +1001,7 @@ impl Instance {
         let mut expanded = state.clone();
         let mut changed = true;
 
-        let propagation_reason = unit_propagation_inactive_metadata();
+        let inactive_metadata = partial_evaluate_inactive_metadata();
 
         while changed {
             changed = false;
@@ -1017,7 +1015,7 @@ impl Instance {
                     Ok(match outcome {
                         PropagateOutcome::Active(one_hot) => ActiveRowRewrite::Active(one_hot),
                         PropagateOutcome::Consumed(one_hot) => {
-                            ActiveRowRewrite::Inactive(one_hot, propagation_reason.clone())
+                            ActiveRowRewrite::Inactive(one_hot, inactive_metadata.clone())
                         }
                         PropagateOutcome::Transformed { new, .. } => match new {},
                     })
@@ -1031,7 +1029,7 @@ impl Instance {
                 Ok(match outcome {
                     PropagateOutcome::Active(sos1) => ActiveRowRewrite::Active(sos1),
                     PropagateOutcome::Consumed(sos1) => {
-                        ActiveRowRewrite::Inactive(sos1, propagation_reason.clone())
+                        ActiveRowRewrite::Inactive(sos1, inactive_metadata.clone())
                     }
                     PropagateOutcome::Transformed { new, .. } => match new {},
                 })
@@ -1048,7 +1046,7 @@ impl Instance {
                     Ok(match outcome {
                         PropagateOutcome::Active(indicator) => ActiveRowRewrite::Active(indicator),
                         PropagateOutcome::Consumed(indicator) => {
-                            ActiveRowRewrite::Inactive(indicator, propagation_reason.clone())
+                            ActiveRowRewrite::Inactive(indicator, inactive_metadata.clone())
                         }
                         PropagateOutcome::Transformed {
                             original,
@@ -3412,10 +3410,7 @@ mod tests {
             .inactive()
             .get(&IndicatorConstraintID::from(100))
             .unwrap();
-        assert_eq!(
-            inactive_metadata.reason,
-            "ommx.Instance.partial_evaluate.unit_propagation"
-        );
+        assert_eq!(inactive_metadata.reason, "ommx.Instance.partial_evaluate");
         assert!(!inactive_metadata.skip_feasibility_check);
         assert_eq!(
             inactive_metadata
@@ -3552,10 +3547,7 @@ mod tests {
             .inactive()
             .get(&IndicatorConstraintID::from(1))
             .unwrap();
-        assert_eq!(
-            inactive_metadata.reason,
-            "ommx.Instance.partial_evaluate.unit_propagation"
-        );
+        assert_eq!(inactive_metadata.reason, "ommx.Instance.partial_evaluate");
         assert!(inactive_metadata.parameters.is_empty());
         // No new regular constraint should be added
         assert!(instance.constraint_collection.active().is_empty());
@@ -3646,10 +3638,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(inactive_ic.trigger_value, trigger_value);
                 assert_eq!(inactive_ic.function(), &body);
-                assert_eq!(
-                    inactive_meta.reason,
-                    "ommx.Instance.partial_evaluate.unit_propagation"
-                );
+                assert_eq!(inactive_meta.reason, "ommx.Instance.partial_evaluate");
                 let new_id = ConstraintID::from(51);
                 assert_eq!(
                     inactive_meta
@@ -3721,10 +3710,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(inactive_ic.trigger_value, trigger_value);
                 assert_eq!(inactive_ic.function(), &body);
-                assert_eq!(
-                    inactive_meta.reason,
-                    "ommx.Instance.partial_evaluate.unit_propagation"
-                );
+                assert_eq!(inactive_meta.reason, "ommx.Instance.partial_evaluate");
                 assert!(inactive_meta.parameters.is_empty());
 
                 let actual = deactivated
@@ -4182,10 +4168,7 @@ mod tests {
             .inactive()
             .get(&indicator_id)
             .unwrap();
-        assert_eq!(
-            inactive_meta.reason,
-            "ommx.Instance.partial_evaluate.unit_propagation"
-        );
+        assert_eq!(inactive_meta.reason, "ommx.Instance.partial_evaluate");
         assert_eq!(
             inactive_meta
                 .parameters
