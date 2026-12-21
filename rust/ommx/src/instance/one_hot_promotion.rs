@@ -124,9 +124,8 @@ pub type ReifiedOneHotPromotionRequest = BTreeMap<ConstraintID, VariableIDSet>;
 pub type ReifiedOneHotPromotion =
     BTreeMap<ConstraintID, ReifiedPromotionOutcome<OneHotConstraintID>>;
 
-/// Pure per-request reification decision before target ID allocation or mutation.
 #[derive(Debug, Clone, PartialEq)]
-enum OneHotReificationDecision {
+enum PromotableOneHotReification {
     Active {
         one_hot_constraint: OneHotConstraint,
     },
@@ -134,6 +133,12 @@ enum OneHotReificationDecision {
         inactive_one_hot_constraint: OneHotConstraint,
         derived_fixings: BTreeMap<VariableID, f64>,
     },
+}
+
+/// Pure per-request reification decision before target ID allocation or mutation.
+#[derive(Debug, Clone, PartialEq)]
+enum OneHotReificationDecision {
+    Promotable(PromotableOneHotReification),
     Infeasible(InfeasibleDetected),
 }
 
@@ -193,13 +198,7 @@ impl<'a> ReifiedOneHotPromotionPlan<'a> {
 
         let promotion_count = checked
             .values()
-            .filter(|res| {
-                matches!(
-                    res,
-                    Ok(OneHotReificationDecision::Active { .. }
-                        | OneHotReificationDecision::Consumed { .. })
-                )
-            })
+            .filter(|res| matches!(res, Ok(OneHotReificationDecision::Promotable(_))))
             .count();
 
         if let Err(error) = instance.ensure_constraint_id_capacity(promotion_count) {
@@ -208,13 +207,12 @@ impl<'a> ReifiedOneHotPromotionPlan<'a> {
                 .into_iter()
                 .map(|(source_constraint_id, result)| {
                     let entry = match result {
-                        Ok(
-                            OneHotReificationDecision::Active { .. }
-                            | OneHotReificationDecision::Consumed { .. },
-                        ) => PlannedReifiedOneHot::Rejected(crate::error!(
-                            { ?source_constraint_id, promotion_count },
-                            "Cannot allocate OneHot constraint IDs for the compatible promotion batch: {message}"
-                        )),
+                        Ok(OneHotReificationDecision::Promotable(_)) => {
+                            PlannedReifiedOneHot::Rejected(crate::error!(
+                                { ?source_constraint_id, promotion_count },
+                                "Cannot allocate OneHot constraint IDs for the compatible promotion batch: {message}"
+                            ))
+                        }
                         Ok(OneHotReificationDecision::Infeasible(infeasible)) => {
                             PlannedReifiedOneHot::Infeasible(infeasible)
                         }
@@ -242,7 +240,7 @@ impl<'a> ReifiedOneHotPromotionPlan<'a> {
             .into_iter()
             .map(|(source_constraint_id, result)| {
                 let entry = match result {
-                    Ok(OneHotReificationDecision::Active { one_hot_constraint }) => {
+                    Ok(OneHotReificationDecision::Promotable(promotable)) => {
                         let one_hot_constraint_id = OneHotConstraintID::from(
                             first_id
                                 .expect("non-empty batch has a first OneHot ID")
@@ -254,36 +252,28 @@ impl<'a> ReifiedOneHotPromotionPlan<'a> {
                             .constraint_collection
                             .context()
                             .collect_for(source_constraint_id);
+                        let (insert, derived_fixings) = match promotable {
+                            PromotableOneHotReification::Active { one_hot_constraint } => (
+                                BatchSpecialInsert::Active {
+                                    constraint: one_hot_constraint,
+                                    context,
+                                },
+                                BTreeMap::new(),
+                            ),
+                            PromotableOneHotReification::Consumed {
+                                inactive_one_hot_constraint,
+                                derived_fixings,
+                            } => (
+                                BatchSpecialInsert::Consumed {
+                                    inactive_constraint: inactive_one_hot_constraint,
+                                    context,
+                                },
+                                derived_fixings,
+                            ),
+                        };
                         PlannedReifiedOneHot::Promoted {
                             one_hot_constraint_id,
-                            insert: BatchSpecialInsert::Active {
-                                constraint: one_hot_constraint,
-                                context,
-                            },
-                            derived_fixings: BTreeMap::new(),
-                        }
-                    }
-                    Ok(OneHotReificationDecision::Consumed {
-                        inactive_one_hot_constraint,
-                        derived_fixings,
-                    }) => {
-                        let one_hot_constraint_id = OneHotConstraintID::from(
-                            first_id
-                                .expect("non-empty batch has a first OneHot ID")
-                                .checked_add(offset)
-                                .expect("batch ID capacity was validated"),
-                        );
-                        offset += 1;
-                        let context = instance
-                            .constraint_collection
-                            .context()
-                            .collect_for(source_constraint_id);
-                        PlannedReifiedOneHot::Promoted {
-                            one_hot_constraint_id,
-                            insert: BatchSpecialInsert::Consumed {
-                                inactive_constraint: inactive_one_hot_constraint,
-                                context,
-                            },
+                            insert,
                             derived_fixings,
                         }
                     }
@@ -862,22 +852,29 @@ impl Instance {
     /// Each entry in `request` maps an active regular source constraint ID to
     /// the binary member set claimed in the unsubstituted model:
     ///
-    /// - When a request touches no fixed variable, this produces the exact same
-    ///   instance transformation as [`Self::promote_one_hot`].
-    /// - Fixed-zero members are dropped; if a single unfixed member remains, it
-    ///   is unit-propagated to `1.0` and the constraint is retained in
+    /// - **Per-batch coincidence:** When no request in `request` touches a fixed
+    ///   variable, the batch produces the exact same instance transformation and
+    ///   outcomes as [`Self::promote_one_hot`] (in a mixed batch, unit propagation
+    ///   from a fixed-touched request may rewrite or consume sibling requests).
+    /// - Fixed-zero members are dropped; if a single unfixed member remains and
+    ///   the substituted row forces it to `1.0` under `atol`, it is unit-propagated
+    ///   to `1.0` and the constraint is retained in
     ///   [`Self::inactive_one_hot_constraints`].
-    /// - When one member is fixed to `1.0`, remaining unfixed members are
-    ///   unit-propagated to `0.0` and the constraint is retained in
+    /// - When one member is fixed to `1.0` and the substituted row forces
+    ///   remaining unfixed members to `0.0` under `atol`, they are unit-propagated
+    ///   to `0.0` and the constraint is retained in
     ///   [`Self::inactive_one_hot_constraints`].
-    /// - When the verified row has no feasible binary assignment under the
-    ///   fixed values (all members fixed to `0.0`, two or more fixed to `1.0`,
-    ///   or an unfixed member's domain excludes the forced value), the entry
-    ///   returns [`ReifiedPromotionOutcome::Infeasible`] with
-    ///   [`InfeasibleDetected::OneHotFixedValues`] and leaves the source row
-    ///   active.
-    /// - Invalid claims return [`ReifiedPromotionOutcome::Rejected`] without
-    ///   mutating their rows.
+    /// - **Substituted-row residual tolerance rule:** Every tolerance judgement
+    ///   uses the residual of the actual substituted row in `self`—the same
+    ///   quantity checked by [`crate::Solution::feasible`] before the call—rather
+    ///   than unscaled member counts alone, coinciding with exact arithmetic as
+    ///   `atol -> 0`. [`ReifiedPromotionOutcome::Infeasible`] with
+    ///   [`InfeasibleDetected::OneHotFixedValues`] is reported only when no
+    ///   domain-consistent binary assignment satisfies the substituted row
+    ///   within `atol`, leaving the source row active.
+    /// - Invalid claims (or tiny-scaled rows whose residual is already within
+    ///   `atol` without enforcing OneHot) return
+    ///   [`ReifiedPromotionOutcome::Rejected`] without mutating their rows.
     ///
     /// Cross-constraint propagation failures during batch commit leave `self`
     /// unchanged and return [`InfeasibleDetected::PromotionPropagation`] in the
@@ -898,6 +895,23 @@ impl Instance {
         claimed_members: &VariableIDSet,
         atol: ATol,
     ) -> crate::Result<OneHotReificationDecision> {
+        let touches_fixed_member = claimed_members
+            .iter()
+            .any(|m| self.fixed_decision_variable_values().contains_key(m));
+        if !touches_fixed_member {
+            let (one_hot_constraint, _context) =
+                self.build_one_hot_promotion_candidate(source_constraint_id)?;
+            if &one_hot_constraint.variables != claimed_members {
+                crate::bail!(
+                    { ?source_constraint_id },
+                    "Regular constraint {source_constraint_id:?} does not match a one-hot equality over the claimed members"
+                );
+            }
+            return Ok(OneHotReificationDecision::Promotable(
+                PromotableOneHotReification::Active { one_hot_constraint },
+            ));
+        }
+
         let source = self
             .constraint_collection
             .active()
@@ -966,18 +980,20 @@ impl Instance {
                 None => {
                     unfixed.insert(variable_id);
                 }
-                Some(0.0) => {
-                    fixed_state.entries.insert(variable_id.into_inner(), 0.0);
-                }
-                Some(1.0) => {
-                    fixed_state.entries.insert(variable_id.into_inner(), 1.0);
-                    fixed_one_count += 1;
-                }
                 Some(value) => {
-                    crate::bail!(
-                        { ?variable_id, value },
-                        "Fixed one-hot promotion member {variable_id:?} must have binary value 0 or 1, got {value}"
-                    );
+                    if variable
+                        .check_value_consistency(variable_id, value, atol)
+                        .is_err()
+                    {
+                        crate::bail!(
+                            { ?variable_id, value },
+                            "Fixed one-hot promotion member {variable_id:?} must have binary value 0 or 1, got {value}"
+                        );
+                    }
+                    fixed_state.entries.insert(variable_id.into_inner(), value);
+                    if atol.approx_eq(value, 1.0) {
+                        fixed_one_count += 1;
+                    }
                 }
             }
         }
@@ -1022,76 +1038,134 @@ impl Instance {
             }
         };
 
-        let mut matched_canonical = false;
+        let mut matched_scale = None;
         for scale in candidate_scales {
             let Ok(mut expected) = canonical_one_hot_equality(claimed_members, scale) else {
                 continue;
             };
-            if !fixed_state.entries.is_empty()
-                && expected.partial_evaluate(&fixed_state, atol).is_err()
-            {
+            if expected.partial_evaluate(&fixed_state, atol).is_err() {
                 continue;
             }
             if same_linear_equality(source, &expected) {
-                matched_canonical = true;
+                matched_scale = Some(scale.into_inner());
                 break;
             }
         }
-        if !matched_canonical {
+        let Some(c_val) = matched_scale else {
             crate::bail!(
                 { ?source_constraint_id },
                 "Regular constraint {source_constraint_id:?} does not match a substituted one-hot equality over the claimed members"
             );
+        };
+
+        // Evaluate the actual substituted row's residual over domain-consistent
+        // binary assignments to `unfixed`.
+        let rat = |v: f64| num::BigRational::from_float(v).expect("finite row data and atol");
+        let d_val = actual_linear
+            .get(&LinearMonomial::Constant)
+            .map_or(0.0, |c| c.into_inner());
+        let s_min = unfixed
+            .iter()
+            .filter(|&&u| {
+                self.decision_variables()[&u]
+                    .check_value_consistency(u, 0.0, atol)
+                    .is_err()
+            })
+            .count();
+        let s_max = unfixed
+            .iter()
+            .filter(|&&u| {
+                self.decision_variables()[&u]
+                    .check_value_consistency(u, 1.0, atol)
+                    .is_ok()
+            })
+            .count();
+
+        let abs_res_at = |s: usize| {
+            let res = if unfixed.is_empty() {
+                rat(d_val)
+            } else {
+                rat(d_val) + rat(s as f64) * rat(c_val)
+            };
+            if res < rat(0.0) {
+                -res
+            } else {
+                res
+            }
+        };
+        let mut min_abs_res = abs_res_at(s_min).min(abs_res_at(s_max));
+        if fixed_one_count <= 1 {
+            let s_star = 1 - fixed_one_count;
+            if s_min <= s_star && s_star <= s_max {
+                min_abs_res = min_abs_res.min(abs_res_at(s_star));
+            }
         }
 
-        let touched_fixed = !fixed_state.entries.is_empty();
-        if fixed_one_count >= 2 || (fixed_one_count == 0 && unfixed.is_empty()) {
+        if min_abs_res > rat(*atol) {
             return Ok(OneHotReificationDecision::Infeasible(
                 InfeasibleDetected::one_hot_fixed_values(source_constraint_id),
             ));
         }
 
+        if fixed_one_count >= 2 || (fixed_one_count == 0 && unfixed.is_empty()) {
+            crate::bail!(
+                { ?source_constraint_id, fixed_one_count, atol = *atol },
+                "Substituted one-hot equality {source_constraint_id:?} is within tolerance of zero due to small scaling and cannot be promoted at atol={}",
+                *atol
+            );
+        }
+
         if fixed_one_count == 1 {
-            for &u in &unfixed {
-                if self.decision_variables()[&u]
-                    .check_value_consistency(u, 0.0, atol)
-                    .is_err()
-                {
-                    return Ok(OneHotReificationDecision::Infeasible(
-                        InfeasibleDetected::one_hot_fixed_values(source_constraint_id),
-                    ));
-                }
+            if s_min > 0 || (s_max >= 1 && abs_res_at(1) <= rat(*atol)) {
+                crate::bail!(
+                    { ?source_constraint_id, atol = *atol },
+                    "Substituted one-hot equality {source_constraint_id:?} does not uniquely force unfixed members to 0 at atol={}",
+                    *atol
+                );
             }
             let derived_fixings = unfixed.into_iter().map(|u| (u, 0.0)).collect();
             let inactive_one_hot_constraint = OneHotConstraint::new(claimed_members.clone())
                 .expect("claimed_members was validated as non-empty");
-            return Ok(OneHotReificationDecision::Consumed {
-                inactive_one_hot_constraint,
-                derived_fixings,
-            });
+            return Ok(OneHotReificationDecision::Promotable(
+                PromotableOneHotReification::Consumed {
+                    inactive_one_hot_constraint,
+                    derived_fixings,
+                },
+            ));
         }
 
-        if touched_fixed && unfixed.len() == 1 {
+        if unfixed.len() == 1 {
             let u = *unfixed.iter().next().expect("checked singleton unfixed");
-            if self.decision_variables()[&u]
-                .check_value_consistency(u, 1.0, atol)
-                .is_err()
-            {
-                return Ok(OneHotReificationDecision::Infeasible(
-                    InfeasibleDetected::one_hot_fixed_values(source_constraint_id),
-                ));
+            if s_max == 0 || (s_min == 0 && abs_res_at(0) <= rat(*atol)) {
+                crate::bail!(
+                    { ?source_constraint_id, ?u, atol = *atol },
+                    "Substituted one-hot equality {source_constraint_id:?} does not uniquely force {u:?} to 1 at atol={}",
+                    *atol
+                );
             }
             let inactive_one_hot_constraint = OneHotConstraint::new(claimed_members.clone())
                 .expect("claimed_members was validated as non-empty");
-            return Ok(OneHotReificationDecision::Consumed {
-                inactive_one_hot_constraint,
-                derived_fixings: BTreeMap::from([(u, 1.0)]),
-            });
+            return Ok(OneHotReificationDecision::Promotable(
+                PromotableOneHotReification::Consumed {
+                    inactive_one_hot_constraint,
+                    derived_fixings: BTreeMap::from([(u, 1.0)]),
+                },
+            ));
+        }
+
+        if rat(c_val.abs()) <= rat(*atol) {
+            crate::bail!(
+                { ?source_constraint_id, scale = c_val, atol = *atol },
+                "Substituted one-hot equality {source_constraint_id:?} has scale |{c_val}| <= atol={} and cannot be promoted",
+                *atol
+            );
         }
 
         let one_hot_constraint =
             OneHotConstraint::new(unfixed).expect("unfixed support is non-empty");
-        Ok(OneHotReificationDecision::Active { one_hot_constraint })
+        Ok(OneHotReificationDecision::Promotable(
+            PromotableOneHotReification::Active { one_hot_constraint },
+        ))
     }
 }
 
@@ -1929,6 +2003,270 @@ mod tests {
                         Ok(id) => prop_assert_eq!(reified_res.promoted_id(), Some(id)),
                         Err(_) => prop_assert!(reified_res.is_rejected()),
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reify_one_hot_tiny_scale_uses_substituted_row_residual() {
+        // 1e-7 * (x1 + x2 + x3 - 1) = 0 with x1 = 1, x2 = 1 -> substituted row 1e-7 * x3 + 1e-7 = 0.
+        let make_tiny_three = || {
+            Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (1.into(), DecisionVariable::binary()),
+                    (2.into(), DecisionVariable::binary()),
+                    (3.into(), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([(
+                    100.into(),
+                    Constraint::equal_to_zero(exact_scaled_one_hot(&[1, 2, 3], 1e-7)),
+                )]))
+                .build()
+                .unwrap()
+        };
+        let req3 = BTreeMap::from([(ConstraintID::from(100), variables([1, 2, 3]))]);
+
+        // At atol = 1e-6, x3 = 0 has residual 1e-7 <= 1e-6 (feasible), so must NOT report Infeasible.
+        {
+            let atol = ATol::new(1e-6).unwrap();
+            let mut inst = make_tiny_three();
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 1.0), (2, 1.0)]), atol)
+                .unwrap();
+            assert!(inst
+                .evaluate(&crate::v1::State::from_iter([(3, 0.0)]), atol)
+                .unwrap()
+                .feasible());
+            let snap = inst.clone();
+            let out = inst.reify_and_promote_one_hot(&req3, atol).unwrap();
+            assert!(out[&100.into()].is_rejected());
+            assert_eq!(inst, snap);
+        }
+
+        // At atol = 1e-8, min |residual| is 1e-7 > 1e-8 (genuinely infeasible), so reports Infeasible.
+        {
+            let tight = ATol::new(1e-8).unwrap();
+            let mut inst = make_tiny_three();
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 1.0), (2, 1.0)]), tight)
+                .unwrap();
+            assert!(!inst
+                .evaluate(&crate::v1::State::from_iter([(3, 0.0)]), tight)
+                .unwrap()
+                .feasible());
+            let snap = inst.clone();
+            let out = inst.reify_and_promote_one_hot(&req3, tight).unwrap();
+            assert!(out[&100.into()].is_infeasible());
+            assert_eq!(inst, snap);
+        }
+
+        // 1e-7 * (x1 + x2 - 1) = 0 with x1 = 1 -> 1e-7 * x2 = 0 accepts both x2 = 0 and x2 = 1 at 1e-6.
+        {
+            let atol = ATol::new(1e-6).unwrap();
+            let mut inst = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (1.into(), DecisionVariable::binary()),
+                    (2.into(), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([(
+                    100.into(),
+                    Constraint::equal_to_zero(exact_scaled_one_hot(&[1, 2], 1e-7)),
+                )]))
+                .build()
+                .unwrap();
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 1.0)]), atol)
+                .unwrap();
+            assert!(inst
+                .evaluate(&crate::v1::State::from_iter([(2, 1.0)]), atol)
+                .unwrap()
+                .feasible());
+            let snap = inst.clone();
+            let out = inst
+                .reify_and_promote_one_hot(
+                    &BTreeMap::from([(ConstraintID::from(100), variables([1, 2]))]),
+                    atol,
+                )
+                .unwrap();
+            assert!(out[&100.into()].is_rejected());
+            assert_eq!(inst, snap);
+        }
+    }
+
+    #[test]
+    fn reify_one_hot_bruteforce_preserves_feasible_set() {
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                self.0
+            }
+            fn pick(&mut self, n: u64) -> u64 {
+                self.next() % n
+            }
+        }
+
+        fn enumerate_sets(
+            inst: &Instance,
+            n: u64,
+            atol: ATol,
+        ) -> (BTreeSet<Vec<i64>>, BTreeSet<Vec<i64>>) {
+            let active: Vec<VariableID> = inst.active_decision_variable_ids().into_iter().collect();
+            let mut full = BTreeSet::new();
+            let mut relaxed = BTreeSet::new();
+            for mask in 0..(1_u64 << active.len()) {
+                let st = crate::v1::State::from_iter(
+                    active
+                        .iter()
+                        .enumerate()
+                        .map(|(i, id)| (id.into_inner(), ((mask >> i) & 1) as f64)),
+                );
+                let sol = inst.evaluate(&st, atol).unwrap();
+                let s = sol.state();
+                let key: Vec<i64> = (1..=n).map(|m| s.entries[&m].round() as i64).collect();
+                if sol.feasible() {
+                    full.insert(key.clone());
+                }
+                if sol.feasible_relaxed() {
+                    relaxed.insert(key);
+                }
+            }
+            (full, relaxed)
+        }
+
+        let atol = ATol::default();
+        let mut rng = Rng(0x1234_5678_9ABC_DEF1);
+        let n = 6_u64;
+        for case in 0..1500 {
+            let dvars: BTreeMap<VariableID, DecisionVariable> = (1..=n)
+                .map(|i| (VariableID::from(i), DecisionVariable::binary()))
+                .collect();
+            let mut rows = BTreeMap::new();
+            let mut req = ReifiedOneHotPromotionRequest::new();
+            for r in 0..(1 + rng.pick(3)) {
+                let mut ms = VariableIDSet::new();
+                for i in 1..=n {
+                    if rng.pick(3) == 0 {
+                        ms.insert(i.into());
+                    }
+                }
+                if ms.is_empty() {
+                    continue;
+                }
+                let c = [1.0, 2.0, -3.0, 1e-7][rng.pick(4) as usize];
+                let rhs_k = if rng.pick(6) == 0 { 2.0 } else { 1.0 };
+                let f = ms.iter().fold(
+                    Linear::single_term(
+                        LinearMonomial::Constant,
+                        Coefficient::try_from(-c * rhs_k).unwrap(),
+                    ),
+                    |s, &id| {
+                        (s + Linear::single_term(
+                            LinearMonomial::Variable(id),
+                            Coefficient::try_from(c).unwrap(),
+                        ))
+                        .unwrap()
+                    },
+                );
+                let cid = ConstraintID::from(100 + r);
+                rows.insert(cid, Constraint::equal_to_zero(Function::from(f)));
+                req.insert(cid, ms);
+            }
+            let mut builder = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero);
+            if rng.pick(2) == 0 {
+                let mut s = BTreeSet::new();
+                for i in 1..=n {
+                    if rng.pick(2) == 0 {
+                        s.insert(VariableID::from(i));
+                    }
+                }
+                if !s.is_empty() {
+                    builder = builder.active_sos1_constraints(BTreeMap::from([(
+                        crate::Sos1ConstraintID::from(900),
+                        crate::Sos1Constraint::new(s).unwrap(),
+                    )]));
+                }
+            }
+            let mut inst = builder
+                .decision_variables(dvars)
+                .active_constraints(rows)
+                .build()
+                .unwrap();
+            let fix: Vec<(u64, f64)> = (1..=n)
+                .filter_map(|i| match rng.pick(5) {
+                    0 => Some((i, 0.0)),
+                    1 => Some((i, 1.0)),
+                    _ => None,
+                })
+                .collect();
+            if fix.is_empty() && req.values().any(|ms| ms.len() >= 2) {
+                // Skip pure unfixed tiny-scale rows where plain promote_one_hot intentionally
+                // changes approximate tolerance classification (documented on module).
+                let has_tiny = inst.active_constraints().values().any(|c| {
+                    c.function()
+                        .as_linear()
+                        .and_then(|l| l.linear_terms().next())
+                        .is_some_and(|(_, coeff)| coeff.into_inner().abs() <= *atol)
+                });
+                if has_tiny {
+                    continue;
+                }
+            }
+            if inst
+                .partial_evaluate(&crate::v1::State::from_iter(fix.clone()), atol)
+                .is_err()
+            {
+                continue;
+            }
+            // Also skip mixed batches where an untouched tiny-scale row sits alongside a fixed row.
+            let has_untouched_tiny = req.iter().any(|(cid, ms)| {
+                !ms.iter()
+                    .any(|m| inst.fixed_decision_variable_values().contains_key(m))
+                    && inst
+                        .active_constraints()
+                        .get(cid)
+                        .and_then(|c| c.function().as_linear())
+                        .and_then(|l| l.linear_terms().next())
+                        .is_some_and(|(_, coeff)| coeff.into_inner().abs() <= *atol)
+            });
+            if has_untouched_tiny {
+                continue;
+            }
+
+            let (before, _) = enumerate_sets(&inst, n, atol);
+            let snap = inst.clone();
+            match inst.reify_and_promote_one_hot(&req, atol) {
+                Err(e) => {
+                    assert_eq!(inst, snap, "case {case}: Err mutated instance");
+                    assert!(
+                        before.is_empty(),
+                        "case {case}: Err {e:#} despite feasible points {before:?} (fix={fix:?})"
+                    );
+                }
+                Ok(out) => {
+                    for (cid, o) in &out {
+                        if o.is_infeasible() {
+                            assert!(
+                                before.is_empty(),
+                                "case {case}: false Infeasible on {cid:?} (fix={fix:?}, before={before:?})"
+                            );
+                        }
+                    }
+                    if !out.values().any(|o| o.is_promoted()) {
+                        assert_eq!(inst, snap, "case {case}: mutated without promotion");
+                    }
+                    let (full, relaxed) = enumerate_sets(&inst, n, atol);
+                    assert_eq!(full, before, "case {case}: full feasible set mismatch");
+                    assert_eq!(
+                        relaxed, before,
+                        "case {case}: relaxed feasible set mismatch"
+                    );
                 }
             }
         }

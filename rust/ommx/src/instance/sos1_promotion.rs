@@ -31,14 +31,15 @@
 
 use super::{
     reified_promotion::{
-        BatchPromotionEffects, BatchSpecialInsert, PreparedReifiedCommit, ReifiedPromotionOutcome,
+        fresh_selector_assignment, BatchPromotionEffects, BatchSpecialInsert,
+        PreparedReifiedCommit, ReifiedPromotionOutcome,
     },
     Instance,
 };
 use crate::{
-    ATol, Bound, Bounds, Constraint, ConstraintContext, ConstraintID, Equality, Evaluate, Function,
-    InactiveConstraintMetadata, InfeasibleDetected, Kind, Linear, LinearMonomial, Sos1Constraint,
-    Sos1ConstraintID, VariableID, VariableIDSet,
+    ATol, Bound, Bounds, Constraint, ConstraintContext, ConstraintID, DecisionVariable, Equality,
+    Evaluate, Function, InactiveConstraintMetadata, InfeasibleDetected, Kind, Linear,
+    LinearMonomial, Sos1Constraint, Sos1ConstraintID, VariableID, VariableIDSet,
 };
 use num::ToPrimitive;
 use std::collections::{BTreeMap, BTreeSet};
@@ -119,12 +120,11 @@ pub type Sos1BigMPromotion = BTreeMap<ConstraintID, crate::Result<Sos1Constraint
 pub type ReifiedSos1BigMPromotion =
     BTreeMap<ConstraintID, ReifiedPromotionOutcome<Sos1ConstraintID>>;
 
-/// Pure per-request SOS1 reification decision before batch reconciliation,
-/// target ID allocation, or mutation.
 #[derive(Debug, Clone, PartialEq)]
-enum Sos1ReificationDecision {
+enum PromotableSos1Reification {
     Active {
         tightened_bounds: Bounds,
+        /// Isolated fresh selector assignments keyed by `selector -> member`.
         fresh_selectors: BTreeMap<VariableID, VariableID>,
         fixed_zero_selectors: BTreeSet<VariableID>,
         relaxed_constraint_ids: BTreeSet<ConstraintID>,
@@ -137,32 +137,53 @@ enum Sos1ReificationDecision {
         relaxed_constraint_ids: BTreeSet<ConstraintID>,
         inactive_sos1_constraint: Sos1Constraint,
     },
+}
+
+impl PromotableSos1Reification {
+    fn relaxed_constraint_ids(&self) -> &BTreeSet<ConstraintID> {
+        match self {
+            Self::Active {
+                relaxed_constraint_ids,
+                ..
+            }
+            | Self::Consumed {
+                relaxed_constraint_ids,
+                ..
+            } => relaxed_constraint_ids,
+        }
+    }
+
+    fn tightened_bounds(&self) -> &Bounds {
+        match self {
+            Self::Active {
+                tightened_bounds, ..
+            }
+            | Self::Consumed {
+                tightened_bounds, ..
+            } => tightened_bounds,
+        }
+    }
+}
+
+/// Pure per-request SOS1 reification decision before batch reconciliation,
+/// target ID allocation, or mutation.
+#[derive(Debug, Clone, PartialEq)]
+enum Sos1ReificationDecision {
+    Promotable(PromotableSos1Reification),
     Infeasible(InfeasibleDetected),
 }
 
 impl Sos1ReificationDecision {
     fn relaxed_constraint_ids(&self) -> Option<&BTreeSet<ConstraintID>> {
         match self {
-            Self::Active {
-                relaxed_constraint_ids,
-                ..
-            }
-            | Self::Consumed {
-                relaxed_constraint_ids,
-                ..
-            } => Some(relaxed_constraint_ids),
+            Self::Promotable(reification) => Some(reification.relaxed_constraint_ids()),
             Self::Infeasible(_) => None,
         }
     }
 
     fn tightened_bounds(&self) -> Option<&Bounds> {
         match self {
-            Self::Active {
-                tightened_bounds, ..
-            }
-            | Self::Consumed {
-                tightened_bounds, ..
-            } => Some(tightened_bounds),
+            Self::Promotable(reification) => Some(reification.tightened_bounds()),
             Self::Infeasible(_) => None,
         }
     }
@@ -172,7 +193,7 @@ impl Sos1ReificationDecision {
 enum PlannedReifiedSos1 {
     Promoted {
         sos1_constraint_id: Sos1ConstraintID,
-        decision: Sos1ReificationDecision,
+        reification: PromotableSos1Reification,
     },
     Infeasible(InfeasibleDetected),
     Rejected(crate::Error),
@@ -222,25 +243,10 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
 
         // Reconcile overlapping consumed rows across individually promotable
         // (`Active` or `Consumed`) candidates.
-        let mut regular_claimants = BTreeMap::<ConstraintID, Vec<ConstraintID>>::new();
-        for (&cardinality, candidate) in &candidates {
-            if let Ok(decision) = candidate {
-                if let Some(relaxed) = decision.relaxed_constraint_ids() {
-                    for &id in relaxed {
-                        regular_claimants.entry(id).or_default().push(cardinality);
-                    }
-                }
-            }
-        }
-        let mut conflicts = BTreeMap::<ConstraintID, BTreeSet<ConstraintID>>::new();
-        for (id, claimants) in regular_claimants {
-            if claimants.len() > 1 {
-                for cardinality in claimants {
-                    conflicts.entry(cardinality).or_default().insert(id);
-                }
-            }
-        }
-        for (cardinality, regular_constraint_ids) in conflicts {
+        for (cardinality, regular_constraint_ids) in find_sos1_big_m_promotion_conflicts(
+            &candidates,
+            Sos1ReificationDecision::relaxed_constraint_ids,
+        ) {
             candidates.insert(
                 cardinality,
                 Err(sos1_big_m_promotion_conflict_error(
@@ -252,13 +258,7 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
 
         let survivor_count = candidates
             .values()
-            .filter(|entry| {
-                matches!(
-                    entry,
-                    Ok(Sos1ReificationDecision::Active { .. }
-                        | Sos1ReificationDecision::Consumed { .. })
-                )
-            })
+            .filter(|entry| matches!(entry, Ok(Sos1ReificationDecision::Promotable(_))))
             .count();
 
         if let Err(error) = instance.ensure_constraint_id_capacity(survivor_count) {
@@ -267,13 +267,12 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
                 .into_iter()
                 .map(|(cardinality, candidate)| {
                     let planned = match candidate {
-                        Ok(
-                            Sos1ReificationDecision::Active { .. }
-                            | Sos1ReificationDecision::Consumed { .. },
-                        ) => PlannedReifiedSos1::Rejected(crate::error!(
-                            { ?cardinality, survivor_count },
-                            "Cannot allocate SOS1 constraint IDs for the compatible promotion batch: {message}"
-                        )),
+                        Ok(Sos1ReificationDecision::Promotable(_)) => {
+                            PlannedReifiedSos1::Rejected(crate::error!(
+                                { ?cardinality, survivor_count },
+                                "Cannot allocate SOS1 constraint IDs for the compatible promotion batch: {message}"
+                            ))
+                        }
                         Ok(Sos1ReificationDecision::Infeasible(infeasible)) => {
                             PlannedReifiedSos1::Infeasible(infeasible)
                         }
@@ -311,10 +310,7 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
             .into_iter()
             .map(|(cardinality, candidate)| {
                 let planned = match candidate {
-                    Ok(
-                        decision @ (Sos1ReificationDecision::Active { .. }
-                        | Sos1ReificationDecision::Consumed { .. }),
-                    ) => {
+                    Ok(Sos1ReificationDecision::Promotable(reification)) => {
                         let sos1_constraint_id = Sos1ConstraintID::from(
                             first_id
                                 .expect("non-empty batch has a first SOS1 ID")
@@ -324,7 +320,7 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
                         offset += 1;
                         PlannedReifiedSos1::Promoted {
                             sos1_constraint_id,
-                            decision,
+                            reification,
                         }
                     }
                     Ok(Sos1ReificationDecision::Infeasible(infeasible)) => {
@@ -405,17 +401,23 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
             match entry {
                 PlannedReifiedSos1::Promoted {
                     sos1_constraint_id,
-                    decision,
+                    reification,
                 } => {
-                    let relaxed_ids = match decision {
-                        Sos1ReificationDecision::Active {
+                    let relaxed_ids = match reification {
+                        PromotableSos1Reification::Active {
                             fresh_selectors,
                             fixed_zero_selectors,
                             relaxed_constraint_ids,
                             sos1_constraint,
                             ..
                         } => {
-                            batch_fresh_selectors.extend(fresh_selectors);
+                            for (selector, member) in fresh_selectors {
+                                let previous = batch_fresh_selectors.insert(selector, member);
+                                assert!(
+                                    previous.is_none(),
+                                    "surviving fresh SOS1 selectors must be pairwise distinct"
+                                );
+                            }
                             isolated_fixed_selectors
                                 .extend(fixed_zero_selectors.into_iter().map(|s| (s, 0.0)));
                             batch_sos1s.insert(
@@ -427,7 +429,7 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
                             );
                             relaxed_constraint_ids
                         }
-                        Sos1ReificationDecision::Consumed {
+                        PromotableSos1Reification::Consumed {
                             derived_member_fixings: member_fixings,
                             derived_selector_fixings,
                             relaxed_constraint_ids,
@@ -445,7 +447,6 @@ impl<'a> ReifiedSos1BigMPromotionPlan<'a> {
                             );
                             relaxed_constraint_ids
                         }
-                        Sos1ReificationDecision::Infeasible(_) => unreachable!(),
                     };
 
                     for id in relaxed_ids {
@@ -604,6 +605,7 @@ impl std::error::Error for Sos1BigMPromotionBatchRejected {}
 #[derive(Debug)]
 struct Sos1BigMPromotionCandidate {
     tightened_bounds: Bounds,
+    /// Isolated fresh selector assignments keyed by `selector -> member`.
     fresh_selectors: BTreeMap<VariableID, VariableID>,
     relaxed_constraint_ids: BTreeSet<ConstraintID>,
     sos1_constraint: Sos1Constraint,
@@ -615,7 +617,7 @@ struct Sos1BigMPromotionCandidate {
 ///
 /// This value is constructed only by [`Sos1BigMPromotionPlan::new`] and
 /// can be applied only through that instance-bound aggregate plan.
-/// For every `(member, selector)` in `candidate.fresh_selectors`:
+/// For every `(selector, member)` in `candidate.fresh_selectors`:
 ///
 /// - `selector` is distinct from every promoted member and every other fresh
 ///   selector;
@@ -693,8 +695,9 @@ pub struct Sos1BigMPromotionPlan<'a> {
     tightened_bounds: Bounds,
 }
 
-fn find_sos1_big_m_promotion_conflicts(
-    candidates: &BTreeMap<ConstraintID, crate::Result<Sos1BigMPromotionCandidate>>,
+fn find_sos1_big_m_promotion_conflicts<T>(
+    candidates: &BTreeMap<ConstraintID, crate::Result<T>>,
+    relaxed_ids: impl Fn(&T) -> Option<&BTreeSet<ConstraintID>>,
 ) -> BTreeMap<ConstraintID, BTreeSet<ConstraintID>> {
     // Each candidate's selector-isolation check rejects a fresh selector used
     // by any active solver row outside that candidate's claimed formulation.
@@ -708,7 +711,10 @@ fn find_sos1_big_m_promotion_conflicts(
         let Ok(candidate) = candidate else {
             continue;
         };
-        for &id in &candidate.relaxed_constraint_ids {
+        let Some(relaxed) = relaxed_ids(candidate) else {
+            continue;
+        };
+        for &id in relaxed {
             regular_claimants.entry(id).or_default().push(cardinality);
         }
     }
@@ -798,7 +804,7 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
         // checks. Invalid requests must not make a valid request look
         // conflicting.
         for (cardinality, regular_constraint_ids) in
-            find_sos1_big_m_promotion_conflicts(&candidates)
+            find_sos1_big_m_promotion_conflicts(&candidates, |c| Some(&c.relaxed_constraint_ids))
         {
             candidates.insert(
                 cardinality,
@@ -1101,13 +1107,8 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
                             .filter_map(|entry| entry.as_ref().ok())
                             .flat_map(|planned| {
                                 planned.candidate.fresh_selectors.iter().map(
-                                    |(&member, &selector)| {
-                                        (
-                                            selector,
-                                            Function::from(crate::linear!(member.into_inner()))
-                                                .signum()
-                                                .abs(),
-                                        )
+                                    |(&selector, &member)| {
+                                        (selector, fresh_selector_assignment(member))
                                     },
                                 )
                             }),
@@ -1572,11 +1573,12 @@ impl Instance {
     }
 
     /// Derive the mathematical domain projection of the claimed links without
-    /// changing the source instance. This SOS1-specific inference shares the
-    /// validated link shape and exact coefficient semantics with promotion.
+    /// changing the source instance. When `skip_fixed_members` is set, fixed
+    /// members keep their table-owned values and skip Big-M bound tightening.
     fn prepare_sos1_link_bounds(
         &self,
         claims: &BTreeMap<VariableID, ResolvedSos1BigMSelectorClaim>,
+        skip_fixed_members: bool,
     ) -> crate::Result<Bounds> {
         let mut link_bounds = Bounds::new();
         let mut selectors = VariableIDSet::new();
@@ -1601,6 +1603,9 @@ impl Instance {
                 crate::error!({ ?selector }, "Fresh SOS1 selector {selector:?} is not registered"))?;
             if selector_variable.kind() != Kind::Binary {
                 crate::bail!({ ?selector }, "Fresh SOS1 selector {selector:?} is not binary");
+            }
+            if skip_fixed_members && self.fixed_decision_variable_values().contains_key(&member) {
+                continue;
             }
             let mut lower = variable.bound().lower();
             let mut upper = variable.bound().upper();
@@ -1658,28 +1663,110 @@ impl Instance {
         Ok(prepared)
     }
 
-    fn build_sos1_big_m_promotion_candidate(
+    #[allow(clippy::too_many_arguments)]
+    fn validate_unfixed_sos1_member(
+        &self,
+        member: VariableID,
+        variable: &DecisionVariable,
+        claim: ResolvedSos1BigMSelectorClaim,
+        tightened_bounds: &Bounds,
+        fresh_selectors: &mut BTreeMap<VariableID, VariableID>,
+        fresh_selector_ids: &mut VariableIDSet,
+        relaxed_constraint_ids: &mut BTreeSet<ConstraintID>,
+    ) -> crate::Result<()> {
+        let bound = tightened_bounds
+            .get(&member)
+            .copied()
+            .unwrap_or(variable.bound());
+        let is_binary = variable.kind() == Kind::Binary;
+        match claim {
+            ResolvedSos1BigMSelectorClaim::Reused => {
+                if !is_binary {
+                    crate::bail!(
+                        { ?member, kind = ?variable.kind(), ?bound },
+                        "Reused SOS1 selector {member:?} is not binary"
+                    );
+                }
+            }
+            ResolvedSos1BigMSelectorClaim::Fresh {
+                selector,
+                upper_link,
+                lower_link,
+            } => {
+                if is_binary {
+                    crate::bail!(
+                        { ?member, ?bound },
+                        "Binary SOS1 member {member:?} must be reused"
+                    );
+                }
+                fresh_selector_ids.insert(selector);
+                let selector_variable =
+                    self.decision_variables().get(&selector).ok_or_else(|| {
+                        crate::error!(
+                            { ?member, ?selector },
+                            "Fresh SOS1 selector {selector:?} is not registered"
+                        )
+                    })?;
+                if selector_variable.kind() != Kind::Binary {
+                    crate::bail!(
+                        {
+                            ?member,
+                            ?selector,
+                            kind = ?selector_variable.kind(),
+                            bound = ?selector_variable.bound()
+                        },
+                        "Fresh SOS1 selector {selector:?} is not binary"
+                    );
+                }
+                let selector_bound = tightened_bounds
+                    .get(&selector)
+                    .copied()
+                    .unwrap_or(selector_variable.bound());
+                let can_be_zero = bound.lower() <= 0.0 && bound.upper() >= 0.0;
+                let can_be_nonzero = bound.lower() < 0.0 || bound.upper() > 0.0;
+                if (can_be_zero && selector_bound.lower() > 0.0)
+                    || (can_be_nonzero && selector_bound.upper() < 1.0)
+                {
+                    crate::bail!(
+                        { ?member, ?selector, ?bound, ?selector_bound },
+                        "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator"
+                    );
+                }
+                self.validate_optional_sos1_link(
+                    member,
+                    selector,
+                    upper_link,
+                    bound,
+                    Sos1LinkSide::Upper,
+                    relaxed_constraint_ids,
+                )?;
+                self.validate_optional_sos1_link(
+                    member,
+                    selector,
+                    lower_link,
+                    bound,
+                    Sos1LinkSide::Lower,
+                    relaxed_constraint_ids,
+                )?;
+                fresh_selectors.insert(selector, member);
+            }
+        }
+        Ok(())
+    }
+
+    fn build_resolved_sos1_big_m_candidate(
         &self,
         cardinality_constraint: ConstraintID,
-        selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        resolved_claims: &BTreeMap<VariableID, ResolvedSos1BigMSelectorClaim>,
         usage: &super::analysis::DecisionVariableUsage<'_>,
     ) -> crate::Result<Sos1BigMPromotionCandidate> {
-        if selector_claims.is_empty() {
-            crate::bail!("SOS1 Big-M promotion request must contain at least one member");
-        }
-
-        let resolved_claims = self.resolve_sos1_big_m_selector_claims(
-            cardinality_constraint,
-            selector_claims,
-            usage,
-        )?;
-        let tightened_bounds = self.prepare_sos1_link_bounds(&resolved_claims)?;
+        let tightened_bounds = self.prepare_sos1_link_bounds(resolved_claims, false)?;
         let members = resolved_claims.keys().copied().collect::<VariableIDSet>();
         let mut fresh_selectors = BTreeMap::new();
         let mut fresh_selector_ids = VariableIDSet::new();
         let mut relaxed_constraint_ids = BTreeSet::new();
 
-        for (&member, &claim) in &resolved_claims {
+        for (&member, &claim) in resolved_claims {
             let variable = self.decision_variables().get(&member).ok_or_else(|| {
                 crate::error!(
                     { ?member },
@@ -1715,77 +1802,15 @@ impl Instance {
                 );
             }
 
-            let is_binary = variable.kind() == Kind::Binary;
-            match claim {
-                ResolvedSos1BigMSelectorClaim::Reused => {
-                    if !is_binary {
-                        crate::bail!(
-                            { ?member, kind = ?variable.kind(), ?bound },
-                            "Reused SOS1 selector {member:?} is not binary"
-                        );
-                    }
-                }
-                ResolvedSos1BigMSelectorClaim::Fresh {
-                    selector,
-                    upper_link,
-                    lower_link,
-                } => {
-                    if variable.kind() == Kind::Binary {
-                        crate::bail!(
-                            { ?member, ?bound },
-                            "Binary SOS1 member {member:?} must be reused"
-                        );
-                    }
-                    fresh_selector_ids.insert(selector);
-                    let selector_variable =
-                        self.decision_variables().get(&selector).ok_or_else(|| {
-                            crate::error!(
-                                { ?member, ?selector },
-                                "Fresh SOS1 selector {selector:?} is not registered"
-                            )
-                        })?;
-                    if selector_variable.kind() != Kind::Binary {
-                        crate::bail!(
-                            {
-                                ?member,
-                                ?selector,
-                                kind = ?selector_variable.kind(),
-                                bound = ?selector_variable.bound()
-                            },
-                            "Fresh SOS1 selector {selector:?} is not binary"
-                        );
-                    }
-                    let selector_bound = tightened_bounds
-                        .get(&selector)
-                        .copied()
-                        .unwrap_or(selector_variable.bound());
-                    let can_be_zero = bound.lower() <= 0.0 && bound.upper() >= 0.0;
-                    let can_be_nonzero = bound.lower() < 0.0 || bound.upper() > 0.0;
-                    if (can_be_zero && selector_bound.lower() > 0.0)
-                        || (can_be_nonzero && selector_bound.upper() < 1.0)
-                    {
-                        crate::bail!({ ?member, ?selector, ?bound, ?selector_bound },
-                            "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator");
-                    }
-                    self.validate_optional_sos1_link(
-                        member,
-                        selector,
-                        upper_link,
-                        bound,
-                        Sos1LinkSide::Upper,
-                        &mut relaxed_constraint_ids,
-                    )?;
-                    self.validate_optional_sos1_link(
-                        member,
-                        selector,
-                        lower_link,
-                        bound,
-                        Sos1LinkSide::Lower,
-                        &mut relaxed_constraint_ids,
-                    )?;
-                    fresh_selectors.insert(member, selector);
-                }
-            }
+            self.validate_unfixed_sos1_member(
+                member,
+                variable,
+                claim,
+                &tightened_bounds,
+                &mut fresh_selectors,
+                &mut fresh_selector_ids,
+                &mut relaxed_constraint_ids,
+            )?;
         }
 
         if !relaxed_constraint_ids.insert(cardinality_constraint) {
@@ -1819,6 +1844,23 @@ impl Instance {
             relaxed_constraint_ids,
             sos1_constraint,
         })
+    }
+
+    fn build_sos1_big_m_promotion_candidate(
+        &self,
+        cardinality_constraint: ConstraintID,
+        selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        usage: &super::analysis::DecisionVariableUsage<'_>,
+    ) -> crate::Result<Sos1BigMPromotionCandidate> {
+        if selector_claims.is_empty() {
+            crate::bail!("SOS1 Big-M promotion request must contain at least one member");
+        }
+        let resolved_claims = self.resolve_sos1_big_m_selector_claims(
+            cardinality_constraint,
+            selector_claims,
+            usage,
+        )?;
+        self.build_resolved_sos1_big_m_candidate(cardinality_constraint, &resolved_claims, usage)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2048,25 +2090,31 @@ impl Instance {
     ///   otherwise reuses `selector` as a binary member while keeping its links
     ///   active. Fixedness enters selector resolution only through this
     ///   isolation check.
-    /// - When a request touches no fixed variable, this produces the exact same
-    ///   instance transformation as [`Self::promote_sos1_big_m`].
-    /// - Fixed members within `atol` of zero (`|v| <= atol`) are dropped from
-    ///   the active SOS1 set (if all members are within `atol` of zero, the
-    ///   constraint is retained in [`Self::inactive_sos1_constraints`]).
-    /// - When one resolved member is fixed with `|v| > atol`, remaining unfixed
-    ///   members are unit-propagated to `0.0` and the constraint is retained in
-    ///   [`Self::inactive_sos1_constraints`].
-    /// - A substituted Big-M link `c + b * y <= 0` for a fixed member is
-    ///   classified as infeasible only when its minimum residual over the
-    ///   selector domain exceeds `atol` (`c + b * y_max > atol`), coinciding
-    ///   with the exact rule at `atol = 0` and with `|v| <= atol` zero
-    ///   classification at positive tolerances.
-    /// - Verified contradictions (link infeasibility, two or more nonzero fixed
-    ///   members, or a forced-zero member whose tightened domain excludes `0.0`)
-    ///   return [`ReifiedPromotionOutcome::Infeasible`] with
-    ///   [`InfeasibleDetected::Sos1FixedValues`] and leave the regular rows active.
-    /// - Invalid or row-conflicting requests return
-    ///   [`ReifiedPromotionOutcome::Rejected`].
+    /// - **Per-batch coincidence:** When no request in `request` touches a fixed
+    ///   variable, the batch produces the exact same instance transformation and
+    ///   outcomes as [`Self::promote_sos1_big_m`] (in a mixed batch, unit
+    ///   propagation from a fixed-touched request may rewrite or consume sibling
+    ///   requests).
+    /// - **Substituted-row residual tolerance rule:** Every tolerance judgement
+    ///   uses the residual of the actual substituted formulation rows in `self`
+    ///   — the same quantity checked by [`crate::Solution::feasible`] before the
+    ///   call — rather than unscaled member values alone, coinciding with exact
+    ///   arithmetic as `atol -> 0`:
+    ///   - A fixed `Fresh` member counts as zero iff all of its substituted
+    ///     link rows `c + b * y <= 0` hold at `y = 0` within `atol` (`c <= atol`)
+    ///     and `0` is in the selector's domain; otherwise its link forces `y = 1`.
+    ///   - A substituted link is infeasible only when its minimum residual over
+    ///     the selector domain exceeds `atol` (`c + b * y_max > atol`).
+    ///   - The formulation is reported [`ReifiedPromotionOutcome::Infeasible`]
+    ///     with [`InfeasibleDetected::Sos1FixedValues`] only when no
+    ///     domain-consistent assignment satisfies the substituted link and
+    ///     cardinality rows within `atol`, leaving the regular rows active.
+    /// - Fixed members that count as zero (with `|v| <= atol`) are dropped from
+    ///   the active SOS1 set; when one member forces its selector to `1`,
+    ///   remaining unfixed members are unit-propagated to `0.0` and the
+    ///   constraint is retained in [`Self::inactive_sos1_constraints`].
+    /// - Invalid, tiny-scaled, or row-conflicting requests return
+    ///   [`ReifiedPromotionOutcome::Rejected`] without mutating their rows.
     ///
     /// Cross-constraint propagation failures during batch commit leave `self`
     /// unchanged and return [`InfeasibleDetected::PromotionPropagation`] in the
@@ -2080,114 +2128,6 @@ impl Instance {
             .apply()
     }
 
-    fn prepare_reified_sos1_link_bounds(
-        &self,
-        claims: &BTreeMap<VariableID, ResolvedSos1BigMSelectorClaim>,
-    ) -> crate::Result<Bounds> {
-        let mut link_bounds = Bounds::new();
-        let mut selectors = VariableIDSet::new();
-        for (&member, &claim) in claims {
-            let ResolvedSos1BigMSelectorClaim::Fresh {
-                selector,
-                upper_link,
-                lower_link,
-            } = claim
-            else {
-                continue;
-            };
-            if claims.contains_key(&selector) {
-                crate::bail!(
-                    { ?member, ?selector },
-                    "Fresh SOS1 selector {selector:?} collides with a promoted member"
-                );
-            }
-            if !selectors.insert(selector) {
-                crate::bail!(
-                    { ?member, ?selector },
-                    "Fresh SOS1 selector {selector:?} is assigned to more than one member"
-                );
-            }
-            let variable = self.decision_variables().get(&member).ok_or_else(|| {
-                crate::error!(
-                    { ?member },
-                    "SOS1 Big-M promotion member {member:?} is not registered"
-                )
-            })?;
-            let selector_variable = self.decision_variables().get(&selector).ok_or_else(|| {
-                crate::error!(
-                    { ?selector },
-                    "Fresh SOS1 selector {selector:?} is not registered"
-                )
-            })?;
-            if selector_variable.kind() != Kind::Binary {
-                crate::bail!(
-                    { ?selector },
-                    "Fresh SOS1 selector {selector:?} is not binary"
-                );
-            }
-            if self.fixed_decision_variable_values().contains_key(&member) {
-                continue;
-            }
-
-            let mut lower = variable.bound().lower();
-            let mut upper = variable.bound().upper();
-            for (id, side) in [
-                (upper_link, Sos1LinkSide::Upper),
-                (lower_link, Sos1LinkSide::Lower),
-            ] {
-                let Some(id) = id else { continue };
-                let (a, b) = self.sos1_link_coefficients(id, member, selector, side)?;
-                let rational =
-                    |value| num::BigRational::from_float(value).expect("finite link data");
-                let mut endpoint =
-                    rational(-b) * rational(selector_variable.bound().upper()) / rational(a.abs());
-                if variable.kind() == Kind::Integer {
-                    endpoint = endpoint.floor();
-                }
-                let mut outward = endpoint
-                    .to_f64()
-                    .filter(|value| value.is_finite())
-                    .ok_or_else(
-                        || crate::error!({ ?id }, "SOS1 link has no finite representable bound"),
-                    )?;
-                if rational(outward) < endpoint {
-                    outward = outward.next_up();
-                }
-                match side {
-                    Sos1LinkSide::Upper => upper = upper.min(outward),
-                    Sos1LinkSide::Lower => lower = lower.max(-outward),
-                }
-            }
-            let bound = Bound::new(lower, upper).map_err(|error| {
-                crate::error!(
-                    { ?member, %error },
-                    "SOS1 links are infeasible over member {member:?}'s domain: {error}"
-                )
-            })?;
-            link_bounds.insert(member, bound);
-            let selector_lower = if lower <= 0.0 && upper >= 0.0 {
-                selector_variable.bound().lower()
-            } else {
-                1.0
-            };
-            link_bounds.insert(
-                selector,
-                Bound::new(selector_lower, selector_variable.bound().upper())?,
-            );
-        }
-
-        let mut prepared = Bounds::new();
-        for (id, bound) in link_bounds {
-            let original = &self.decision_variables()[&id];
-            let mut updated = original.clone();
-            updated.clip_bound_exact(id, bound)?;
-            if updated.bound() != original.bound() {
-                prepared.insert(id, updated.bound());
-            }
-        }
-        Ok(prepared)
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn validate_reified_sos1_fixed_member_link(
         &self,
@@ -2198,7 +2138,7 @@ impl Instance {
         selector_bound: Bound,
         side: Sos1LinkSide,
         atol: ATol,
-    ) -> crate::Result<bool> {
+    ) -> crate::Result<(bool, bool)> {
         let side_name = side.name();
         let actual = self.active_constraints().get(&id).ok_or_else(|| {
             crate::error!(
@@ -2291,11 +2231,9 @@ impl Instance {
             );
         }
 
-        let constant = if fixed_value == 0.0 {
-            0.0
-        } else {
-            member_coefficient * fixed_value
-        };
+        let constant = actual_linear
+            .get(&LinearMonomial::Constant)
+            .map_or(0.0, |c| c.into_inner());
         for selector_value in [0.0, 1.0] {
             let residual = constant + selector_coefficient * selector_value;
             if !residual.is_finite() {
@@ -2309,9 +2247,77 @@ impl Instance {
         let rational = |value: f64| {
             num::BigRational::from_float(value).expect("link coefficients and tolerance are finite")
         };
+        let holds_at_zero = rational(constant) <= rational(*atol);
         let min_residual =
             rational(constant) + rational(selector_coefficient) * rational(selector_bound.upper());
-        Ok(min_residual > rational(*atol))
+        Ok((holds_at_zero, min_residual > rational(*atol)))
+    }
+
+    fn unfixed_sos1_member_can_have_zero_selector(
+        &self,
+        member: VariableID,
+        claim: ResolvedSos1BigMSelectorClaim,
+        tightened_bounds: &Bounds,
+        atol: ATol,
+    ) -> crate::Result<bool> {
+        let orig_dv = &self.decision_variables()[&member];
+        let mut tightened_dv = orig_dv.clone();
+        if let Some(&b) = tightened_bounds.get(&member) {
+            tightened_dv.clip_bound_exact(member, b)?;
+        }
+        match claim {
+            ResolvedSos1BigMSelectorClaim::Reused => Ok(tightened_dv
+                .check_value_consistency(member, 0.0, atol)
+                .is_ok()),
+            ResolvedSos1BigMSelectorClaim::Fresh {
+                selector,
+                upper_link,
+                lower_link,
+            } => {
+                if self.decision_variables()[&selector].bound().lower() > 0.0 {
+                    return Ok(false);
+                }
+                if tightened_dv
+                    .check_value_consistency(member, 0.0, atol)
+                    .is_ok()
+                {
+                    return Ok(true);
+                }
+                // `0.0` is outside `member`'s domain even within `atol`. Check
+                // whether the closest domain-consistent value to `0.0` still
+                // satisfies the supplied links at `selector = 0` within `atol`.
+                let orig_bound = orig_dv.bound();
+                let m_near = match orig_dv.kind() {
+                    Kind::Continuous => {
+                        if orig_bound.lower() > 0.0 {
+                            orig_bound.lower() - *atol
+                        } else {
+                            orig_bound.upper() + *atol
+                        }
+                    }
+                    _ => {
+                        if orig_bound.lower() > 0.0 {
+                            orig_bound.lower()
+                        } else {
+                            orig_bound.upper()
+                        }
+                    }
+                };
+                let rat =
+                    |v: f64| num::BigRational::from_float(v).expect("finite link data and atol");
+                for (id, side) in [
+                    (upper_link, Sos1LinkSide::Upper),
+                    (lower_link, Sos1LinkSide::Lower),
+                ] {
+                    let Some(id) = id else { continue };
+                    let (a, _) = self.sos1_link_coefficients(id, member, selector, side)?;
+                    if rat(a) * rat(m_near) > rat(*atol) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+        }
     }
 
     /// Pure per-request SOS1 reification against `self`'s rows, bounds, and
@@ -2332,18 +2338,38 @@ impl Instance {
             selector_claims,
             usage,
         )?;
-        let tightened_bounds = self.prepare_reified_sos1_link_bounds(&resolved_claims)?;
+
+        let touches_fixed_member = resolved_claims
+            .keys()
+            .any(|m| self.fixed_decision_variable_values().contains_key(m));
+        if !touches_fixed_member {
+            let candidate = self.build_resolved_sos1_big_m_candidate(
+                cardinality_constraint,
+                &resolved_claims,
+                usage,
+            )?;
+            return Ok(Sos1ReificationDecision::Promotable(
+                PromotableSos1Reification::Active {
+                    tightened_bounds: candidate.tightened_bounds,
+                    fresh_selectors: candidate.fresh_selectors,
+                    fixed_zero_selectors: BTreeSet::new(),
+                    relaxed_constraint_ids: candidate.relaxed_constraint_ids,
+                    sos1_constraint: candidate.sos1_constraint,
+                },
+            ));
+        }
+
+        let tightened_bounds = self.prepare_sos1_link_bounds(&resolved_claims, true)?;
 
         let mut unfixed_members = VariableIDSet::new();
         let mut fresh_selectors = BTreeMap::new();
         let mut fresh_selector_ids = VariableIDSet::new();
         let mut fixed_zero_selectors = BTreeSet::new();
-        let mut nonzero_fresh_selectors = Vec::new();
+        let mut forced_one_fresh_selectors = Vec::new();
         let mut relaxed_constraint_ids = BTreeSet::new();
         let mut fixed_reused_state = crate::v1::State::default();
-        let mut k_reused_one = 0_usize;
-        let mut k_fresh_nonzero = 0_usize;
         let mut any_link_infeasible = false;
+        let mut has_scaled_zero_nonzero_member = false;
 
         for (&member, &claim) in &resolved_claims {
             let variable = self.decision_variables().get(&member).ok_or_else(|| {
@@ -2376,143 +2402,110 @@ impl Instance {
                 );
             }
 
-            let is_binary = variable.kind() == Kind::Binary;
-            match claim {
-                ResolvedSos1BigMSelectorClaim::Reused => {
-                    if !is_binary {
-                        crate::bail!(
-                            { ?member, kind = ?variable.kind(), ?bound },
-                            "Reused SOS1 selector {member:?} is not binary"
-                        );
-                    }
-                    match fixed_value {
-                        None => {
-                            unfixed_members.insert(member);
+            match fixed_value {
+                None => {
+                    self.validate_unfixed_sos1_member(
+                        member,
+                        variable,
+                        claim,
+                        &tightened_bounds,
+                        &mut fresh_selectors,
+                        &mut fresh_selector_ids,
+                        &mut relaxed_constraint_ids,
+                    )?;
+                    unfixed_members.insert(member);
+                }
+                Some(value) => match claim {
+                    ResolvedSos1BigMSelectorClaim::Reused => {
+                        if variable.kind() != Kind::Binary {
+                            crate::bail!(
+                                { ?member, kind = ?variable.kind(), ?bound },
+                                "Reused SOS1 selector {member:?} is not binary"
+                            );
                         }
-                        Some(0.0) => {
-                            fixed_reused_state.entries.insert(member.into_inner(), 0.0);
-                        }
-                        Some(1.0) => {
-                            fixed_reused_state.entries.insert(member.into_inner(), 1.0);
-                            k_reused_one += 1;
-                        }
-                        Some(value) => {
+                        if variable
+                            .check_value_consistency(member, value, atol)
+                            .is_err()
+                        {
                             crate::bail!(
                                 { ?member, value },
                                 "Fixed reused SOS1 selector {member:?} must have binary value 0 or 1, got {value}"
                             );
                         }
+                        fixed_reused_state
+                            .entries
+                            .insert(member.into_inner(), value);
                     }
-                }
-                ResolvedSos1BigMSelectorClaim::Fresh {
-                    selector,
-                    upper_link,
-                    lower_link,
-                } => {
-                    if is_binary {
-                        crate::bail!(
-                            { ?member, ?bound },
-                            "Binary SOS1 member {member:?} must be reused"
-                        );
-                    }
-                    fresh_selector_ids.insert(selector);
-                    let selector_variable = &self.decision_variables()[&selector];
+                    ResolvedSos1BigMSelectorClaim::Fresh {
+                        selector,
+                        upper_link,
+                        lower_link,
+                    } => {
+                        if variable.kind() == Kind::Binary {
+                            crate::bail!(
+                                { ?member, ?bound },
+                                "Binary SOS1 member {member:?} must be reused"
+                            );
+                        }
+                        fresh_selector_ids.insert(selector);
+                        let selector_variable = &self.decision_variables()[&selector];
 
-                    match fixed_value {
-                        None => {
-                            let selector_bound = tightened_bounds
-                                .get(&selector)
-                                .copied()
-                                .unwrap_or(selector_variable.bound());
-                            let can_be_zero = bound.lower() <= 0.0 && bound.upper() >= 0.0;
-                            let can_be_nonzero = bound.lower() < 0.0 || bound.upper() > 0.0;
-                            if (can_be_zero && selector_bound.lower() > 0.0)
-                                || (can_be_nonzero && selector_bound.upper() < 1.0)
-                            {
-                                crate::bail!(
-                                    { ?member, ?selector, ?bound, ?selector_bound },
-                                    "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator"
-                                );
-                            }
-                            self.validate_optional_sos1_link(
-                                member,
-                                selector,
-                                upper_link,
-                                bound,
-                                Sos1LinkSide::Upper,
-                                &mut relaxed_constraint_ids,
-                            )?;
-                            self.validate_optional_sos1_link(
-                                member,
-                                selector,
-                                lower_link,
-                                bound,
-                                Sos1LinkSide::Lower,
-                                &mut relaxed_constraint_ids,
-                            )?;
-                            fresh_selectors.insert(member, selector);
-                            unfixed_members.insert(member);
-                        }
-                        Some(value) => {
-                            let mut member_link_infeasible = false;
-                            for (actual_id, side) in [
-                                (upper_link, Sos1LinkSide::Upper),
-                                (lower_link, Sos1LinkSide::Lower),
-                            ] {
-                                let side_name = side.name();
-                                match actual_id {
-                                    None if !side.is_required(variable.bound()) => {}
-                                    None => crate::bail!(
-                                        { ?member, ?selector, side = side_name },
-                                        "SOS1 member {member:?} is missing its required {side_name} link"
-                                    ),
-                                    Some(id) => {
-                                        if !relaxed_constraint_ids.insert(id) {
-                                            crate::bail!(
-                                                { ?member, ?selector, ?id, side = side_name },
-                                                "Regular constraint {id:?} is claimed for more than one SOS1 formulation role"
-                                            );
-                                        }
-                                        let link_infeasible = self
-                                            .validate_reified_sos1_fixed_member_link(
-                                                id,
-                                                member,
-                                                value,
-                                                selector,
-                                                selector_variable.bound(),
-                                                side,
-                                                atol,
-                                            )?;
-                                        member_link_infeasible |= link_infeasible;
+                        let mut member_holds_at_y0 = true;
+                        let mut member_link_infeasible = false;
+                        for (actual_id, side) in [
+                            (upper_link, Sos1LinkSide::Upper),
+                            (lower_link, Sos1LinkSide::Lower),
+                        ] {
+                            let side_name = side.name();
+                            match actual_id {
+                                None if !side.is_required(variable.bound()) => {}
+                                None => crate::bail!(
+                                    { ?member, ?selector, side = side_name },
+                                    "SOS1 member {member:?} is missing its required {side_name} link"
+                                ),
+                                Some(id) => {
+                                    if !relaxed_constraint_ids.insert(id) {
+                                        crate::bail!(
+                                            { ?member, ?selector, ?id, side = side_name },
+                                            "Regular constraint {id:?} is claimed for more than one SOS1 formulation role"
+                                        );
                                     }
+                                    let (holds_at_y0, link_infeasible) = self
+                                        .validate_reified_sos1_fixed_member_link(
+                                            id,
+                                            member,
+                                            value,
+                                            selector,
+                                            selector_variable.bound(),
+                                            side,
+                                            atol,
+                                        )?;
+                                    member_holds_at_y0 &= holds_at_y0;
+                                    member_link_infeasible |= link_infeasible;
                                 }
                             }
-                            any_link_infeasible |= member_link_infeasible;
-                            if atol.approx_is_zero(value) {
-                                if !member_link_infeasible
-                                    && selector_variable.bound().lower() > 0.0
-                                {
-                                    crate::bail!(
-                                        { ?member, ?selector, value, selector_bound = ?selector_variable.bound() },
-                                        "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator"
-                                    );
-                                }
-                                fixed_zero_selectors.insert(selector);
-                            } else {
-                                if !member_link_infeasible
-                                    && selector_variable.bound().upper() < 1.0
-                                {
-                                    crate::bail!(
-                                        { ?member, ?selector, value, selector_bound = ?selector_variable.bound() },
-                                        "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator"
-                                    );
-                                }
-                                k_fresh_nonzero += 1;
-                                nonzero_fresh_selectors.push(selector);
+                        }
+
+                        let orig_can_be_zero =
+                            variable.bound().lower() <= 0.0 && variable.bound().upper() >= 0.0;
+                        if orig_can_be_zero && selector_variable.bound().lower() > 0.0 {
+                            crate::bail!(
+                                { ?member, ?selector, value, selector_bound = ?selector_variable.bound() },
+                                "Fresh SOS1 selector {selector:?} cannot represent the member's canonical nonzero indicator"
+                            );
+                        }
+
+                        any_link_infeasible |= member_link_infeasible;
+                        if member_holds_at_y0 && selector_variable.bound().lower() == 0.0 {
+                            if !atol.approx_is_zero(value) {
+                                has_scaled_zero_nonzero_member = true;
                             }
+                            fixed_zero_selectors.insert(selector);
+                        } else {
+                            forced_one_fresh_selectors.push(selector);
                         }
                     }
-                }
+                },
             }
         }
 
@@ -2542,24 +2535,65 @@ impl Instance {
             &relaxed_constraint_ids,
         )?;
 
-        let k_nonzero = k_reused_one + k_fresh_nonzero;
-        if any_link_infeasible || k_nonzero >= 2 {
+        if any_link_infeasible {
             return Ok(Sos1ReificationDecision::Infeasible(
                 InfeasibleDetected::sos1_fixed_values(cardinality_constraint),
             ));
         }
 
+        let rat = |v: f64| num::BigRational::from_float(v).expect("finite row data and atol");
+        let d_card = expected_cardinality
+            .function()
+            .as_linear()
+            .and_then(|lin| lin.get(&LinearMonomial::Constant))
+            .map_or(0.0, |c| c.into_inner());
+        let fixed_forced_sum = rat(d_card) + rat(forced_one_fresh_selectors.len() as f64);
+
+        let mut unfixed_forced_one_count = 0_usize;
+        for &m in &unfixed_members {
+            if !self.unfixed_sos1_member_can_have_zero_selector(
+                m,
+                resolved_claims[&m],
+                &tightened_bounds,
+                atol,
+            )? {
+                unfixed_forced_one_count += 1;
+            }
+        }
+        if fixed_forced_sum.clone() + rat(unfixed_forced_one_count as f64) > rat(*atol) {
+            return Ok(Sos1ReificationDecision::Infeasible(
+                InfeasibleDetected::sos1_fixed_values(cardinality_constraint),
+            ));
+        }
+
+        if *atol >= 1.0 {
+            crate::bail!(
+                { ?cardinality_constraint, atol = *atol },
+                "Cannot reify SOS1 cardinality constraint {cardinality_constraint:?} with fixed members at atol={} >= 1",
+                *atol
+            );
+        }
+        if has_scaled_zero_nonzero_member {
+            crate::bail!(
+                { ?cardinality_constraint, atol = *atol },
+                "Substituted SOS1 Big-M link is scaled below tolerance for a nonzero fixed member; cannot promote to unscaled SOS1 at atol={}",
+                *atol
+            );
+        }
+
         let resolved_members: VariableIDSet = resolved_claims.keys().copied().collect();
-        if k_nonzero == 1 {
+        if fixed_forced_sum + rat(1.0) > rat(*atol) {
             for &m in &unfixed_members {
                 let mut dv = self.decision_variables()[&m].clone();
                 if let Some(&b) = tightened_bounds.get(&m) {
                     dv.clip_bound_exact(m, b)?;
                 }
                 if dv.check_value_consistency(m, 0.0, atol).is_err() {
-                    return Ok(Sos1ReificationDecision::Infeasible(
-                        InfeasibleDetected::sos1_fixed_values(cardinality_constraint),
-                    ));
+                    crate::bail!(
+                        { ?cardinality_constraint, ?m, atol = *atol },
+                        "Substituted SOS1 Big-M link for {m:?} is scaled below tolerance and does not force 0 at atol={}",
+                        *atol
+                    );
                 }
             }
             let derived_member_fixings = unfixed_members.into_iter().map(|m| (m, 0.0)).collect();
@@ -2567,20 +2601,22 @@ impl Instance {
             for sel in fixed_zero_selectors {
                 derived_selector_fixings.insert(sel, 0.0);
             }
-            for &sel in fresh_selectors.values() {
+            for &sel in fresh_selectors.keys() {
                 derived_selector_fixings.insert(sel, 0.0);
             }
-            for sel in nonzero_fresh_selectors {
+            for sel in forced_one_fresh_selectors {
                 derived_selector_fixings.insert(sel, 1.0);
             }
             let inactive_sos1_constraint = Sos1Constraint::new(resolved_members)?;
-            return Ok(Sos1ReificationDecision::Consumed {
-                tightened_bounds,
-                derived_member_fixings,
-                derived_selector_fixings,
-                relaxed_constraint_ids,
-                inactive_sos1_constraint,
-            });
+            return Ok(Sos1ReificationDecision::Promotable(
+                PromotableSos1Reification::Consumed {
+                    tightened_bounds,
+                    derived_member_fixings,
+                    derived_selector_fixings,
+                    relaxed_constraint_ids,
+                    inactive_sos1_constraint,
+                },
+            ));
         }
 
         if unfixed_members.is_empty() {
@@ -2589,23 +2625,27 @@ impl Instance {
                 .map(|sel| (sel, 0.0))
                 .collect();
             let inactive_sos1_constraint = Sos1Constraint::new(resolved_members)?;
-            return Ok(Sos1ReificationDecision::Consumed {
-                tightened_bounds,
-                derived_member_fixings: BTreeMap::new(),
-                derived_selector_fixings,
-                relaxed_constraint_ids,
-                inactive_sos1_constraint,
-            });
+            return Ok(Sos1ReificationDecision::Promotable(
+                PromotableSos1Reification::Consumed {
+                    tightened_bounds,
+                    derived_member_fixings: BTreeMap::new(),
+                    derived_selector_fixings,
+                    relaxed_constraint_ids,
+                    inactive_sos1_constraint,
+                },
+            ));
         }
 
         let sos1_constraint = Sos1Constraint::new(unfixed_members)?;
-        Ok(Sos1ReificationDecision::Active {
-            tightened_bounds,
-            fresh_selectors,
-            fixed_zero_selectors,
-            relaxed_constraint_ids,
-            sos1_constraint,
-        })
+        Ok(Sos1ReificationDecision::Promotable(
+            PromotableSos1Reification::Active {
+                tightened_bounds,
+                fresh_selectors,
+                fixed_zero_selectors,
+                relaxed_constraint_ids,
+                sos1_constraint,
+            },
+        ))
     }
 }
 
@@ -3382,7 +3422,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            find_sos1_big_m_promotion_conflicts(&candidates),
+            find_sos1_big_m_promotion_conflicts(&candidates, |c| Some(&c.relaxed_constraint_ids)),
             BTreeMap::from([
                 (
                     ConstraintID::from(10),
@@ -6117,90 +6157,706 @@ mod tests {
         }
     }
 
+    /// Release-mode postcondition check: for every promoted SOS1 request, every
+    /// fresh selector (explicit `Fresh`, or `FreshIfIsolated` whose Big-M links
+    /// were deactivated as part of promotion) must end up `Fixed` or `Dependent`.
+    fn assert_promoted_fresh_selectors_covered(
+        inst: &Instance,
+        request: &Sos1BigMPromotionRequest,
+        outcomes: &ReifiedSos1BigMPromotion,
+    ) {
+        for (cid, outcome) in outcomes {
+            if !outcome.is_promoted() {
+                continue;
+            }
+            for (&member, &claim) in &request[cid] {
+                let is_promoted_fresh_selector = match claim {
+                    Sos1BigMSelectorClaim::Reused => None,
+                    Sos1BigMSelectorClaim::Fresh { selector, .. } => Some(selector),
+                    Sos1BigMSelectorClaim::FreshIfIsolated {
+                        selector,
+                        upper_link,
+                        lower_link,
+                    } => {
+                        let link_deactivated = match (upper_link, lower_link) {
+                            (Some(id), _) | (None, Some(id)) => {
+                                inst.inactive_constraints().contains_key(&id)
+                            }
+                            (None, None) => {
+                                let sos1_id = outcome.promoted_id().unwrap();
+                                let vars = inst
+                                    .active_sos1_constraints()
+                                    .get(&sos1_id)
+                                    .or_else(|| {
+                                        inst.inactive_sos1_constraints()
+                                            .get(&sos1_id)
+                                            .map(|(c, _)| c)
+                                    })
+                                    .map(|c| &c.variables)
+                                    .unwrap();
+                                !vars.contains(&selector)
+                            }
+                        };
+                        link_deactivated.then_some(selector)
+                    }
+                };
+                if let Some(selector) = is_promoted_fresh_selector {
+                    let role = inst.decision_variable_role(selector);
+                    assert!(
+                        matches!(
+                            role,
+                            Some(DecisionVariableRole::Fixed | DecisionVariableRole::Dependent)
+                        ),
+                        "promoted SOS1 {cid:?} member {member:?} left fresh selector {selector:?} with role {role:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reify_sos1_shared_member_across_batch_preserves_all_selector_dependencies() {
+        // x4 integer in [-1, 2] shared across SOS1{x4} (selector y20) and SOS1{x1, x4} (selector y21).
+        let build_shared = || {
+            let inst = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (1.into(), DecisionVariable::binary()),
+                    (4.into(), integer(-1.0, 2.0)),
+                    (20.into(), DecisionVariable::binary()),
+                    (21.into(), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([
+                    (
+                        100.into(),
+                        two_term_link_for(4.into(), 20.into(), 1.0, -2.0),
+                    ),
+                    (
+                        101.into(),
+                        two_term_link_for(4.into(), 20.into(), -1.0, -1.0),
+                    ),
+                    (
+                        102.into(),
+                        two_term_link_for(4.into(), 21.into(), 1.0, -2.0),
+                    ),
+                    (
+                        103.into(),
+                        two_term_link_for(4.into(), 21.into(), -1.0, -1.0),
+                    ),
+                    (
+                        200.into(),
+                        canonical_sos1_big_m_cardinality([20].map(VariableID::from)).unwrap(),
+                    ),
+                    (
+                        201.into(),
+                        canonical_sos1_big_m_cardinality([1, 21].map(VariableID::from)).unwrap(),
+                    ),
+                ]))
+                .build()
+                .unwrap();
+            let req = BTreeMap::from([
+                (
+                    200.into(),
+                    BTreeMap::from([(
+                        4.into(),
+                        Sos1BigMSelectorClaim::Fresh {
+                            selector: 20.into(),
+                            upper_link: Some(100.into()),
+                            lower_link: Some(101.into()),
+                        },
+                    )]),
+                ),
+                (
+                    201.into(),
+                    BTreeMap::from([
+                        (1.into(), Sos1BigMSelectorClaim::Reused),
+                        (
+                            4.into(),
+                            Sos1BigMSelectorClaim::Fresh {
+                                selector: 21.into(),
+                                upper_link: Some(102.into()),
+                                lower_link: Some(103.into()),
+                            },
+                        ),
+                    ]),
+                ),
+            ]);
+            (inst, req)
+        };
+
+        let atol = ATol::default();
+        let (base, req) = build_shared();
+        assert!(base
+            .evaluate(
+                &crate::v1::State::from_iter([(1, 0.0), (4, -1.0), (20, 1.0), (21, 1.0)]),
+                atol
+            )
+            .unwrap()
+            .feasible());
+
+        let mut plain = base.clone();
+        let plain_out = plain.promote_sos1_big_m(&req);
+
+        let mut reified = base;
+        let reified_out = reified.reify_and_promote_sos1_big_m(&req, atol).unwrap();
+
+        assert_eq!(reified, plain);
+        assert_eq!(
+            plain_out
+                .values()
+                .map(|r| *r.as_ref().unwrap())
+                .collect::<Vec<_>>(),
+            reified_out
+                .values()
+                .map(|o| o.promoted_id().unwrap())
+                .collect::<Vec<_>>()
+        );
+        assert_promoted_fresh_selectors_covered(&reified, &req, &reified_out);
+        assert_eq!(
+            reified.decision_variable_role(20.into()),
+            Some(DecisionVariableRole::Dependent)
+        );
+        assert_eq!(
+            reified.decision_variable_role(21.into()),
+            Some(DecisionVariableRole::Dependent)
+        );
+
+        let sol = reified
+            .evaluate(&crate::v1::State::from_iter([(1, 0.0), (4, -1.0)]), atol)
+            .unwrap();
+        assert!(sol.feasible());
+        assert!(sol.feasible_relaxed());
+        assert_eq!(sol.state().entries.get(&20), Some(&1.0));
+        assert_eq!(sol.state().entries.get(&21), Some(&1.0));
+    }
+
+    #[test]
+    fn reify_sos1_scaled_links_use_substituted_row_residual() {
+        let cont = |l: f64, u: f64| {
+            DecisionVariable::new(Kind::Continuous, Bound::new(l, u).unwrap(), ATol::default())
+                .unwrap()
+        };
+        let make_scaled = |a: f64| {
+            Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (1.into(), cont(0.0, 10.0)),
+                    (2.into(), cont(0.0, 10.0)),
+                    (11.into(), DecisionVariable::binary()),
+                    (12.into(), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([
+                    (
+                        101.into(),
+                        two_term_link_for(1.into(), 11.into(), a, -a * 10.0),
+                    ),
+                    (
+                        102.into(),
+                        two_term_link_for(2.into(), 12.into(), 1.0, -10.0),
+                    ),
+                    (
+                        100.into(),
+                        canonical_sos1_big_m_cardinality([11, 12].map(VariableID::from)).unwrap(),
+                    ),
+                ]))
+                .build()
+                .unwrap()
+        };
+        let req = BTreeMap::from([(
+            ConstraintID::from(100),
+            BTreeMap::from([
+                (
+                    1.into(),
+                    Sos1BigMSelectorClaim::FreshIfIsolated {
+                        selector: 11.into(),
+                        upper_link: Some(101.into()),
+                        lower_link: None,
+                    },
+                ),
+                (
+                    2.into(),
+                    Sos1BigMSelectorClaim::FreshIfIsolated {
+                        selector: 12.into(),
+                        upper_link: Some(102.into()),
+                        lower_link: None,
+                    },
+                ),
+            ]),
+        )]);
+        let atol = ATol::default();
+
+        // 1. Large scale (1000x): x1 = 5e-7 gives substituted link 0.0005 - 10000*y1 <= 0,
+        //    whose residual at y1 = 0 is 0.0005 > 1e-6, forcing y1 = 1, y2 = 0, x2 = 0.
+        {
+            let mut inst = make_scaled(1000.0);
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 5e-7)]), atol)
+                .unwrap();
+            assert!(!inst
+                .evaluate(
+                    &crate::v1::State::from_iter([(2, 5.0), (11, 0.0), (12, 1.0)]),
+                    atol
+                )
+                .unwrap()
+                .feasible());
+            assert!(inst
+                .evaluate(
+                    &crate::v1::State::from_iter([(2, 0.0), (11, 1.0), (12, 0.0)]),
+                    atol
+                )
+                .unwrap()
+                .feasible());
+
+            let out = inst.reify_and_promote_sos1_big_m(&req, atol).unwrap();
+            assert!(out[&100.into()].is_promoted());
+            assert_promoted_fresh_selectors_covered(&inst, &req, &out);
+            assert_eq!(inst.fixed_decision_variable_value(11.into()), Some(1.0));
+            assert_eq!(inst.fixed_decision_variable_value(12.into()), Some(0.0));
+            assert_eq!(inst.fixed_decision_variable_value(2.into()), Some(0.0));
+            let after = inst.evaluate(&crate::v1::State::default(), atol).unwrap();
+            assert!(after.feasible());
+            assert!(after.feasible_relaxed());
+        }
+
+        // 2. Unit scale (1x): x1 = 5e-7 gives 5e-7 - 10*y1 <= 0, which holds at y1 = 0 within 1e-6.
+        {
+            let mut inst = make_scaled(1.0);
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 5e-7)]), atol)
+                .unwrap();
+            assert!(inst
+                .evaluate(
+                    &crate::v1::State::from_iter([(2, 5.0), (11, 0.0), (12, 1.0)]),
+                    atol
+                )
+                .unwrap()
+                .feasible());
+            let out = inst.reify_and_promote_sos1_big_m(&req, atol).unwrap();
+            assert!(out[&100.into()].is_promoted());
+            assert_promoted_fresh_selectors_covered(&inst, &req, &out);
+            let after = inst
+                .evaluate(&crate::v1::State::from_iter([(2, 5.0)]), atol)
+                .unwrap();
+            assert!(after.feasible());
+            assert!(after.feasible_relaxed());
+        }
+
+        // 3. Tiny scale (1e-7x) on both links with x1 = x2 = 5.0:
+        //    At atol = 1e-6, y1 = y2 = 0 has link residuals 5e-7 <= 1e-6 (feasible!), so must NOT
+        //    report Infeasible; at atol = 1e-8, residuals 5e-7 > 1e-8 force y1 = y2 = 1 -> Infeasible.
+        let make_tiny_both = || {
+            Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero)
+                .decision_variables(BTreeMap::from([
+                    (1.into(), cont(0.0, 10.0)),
+                    (2.into(), cont(0.0, 10.0)),
+                    (11.into(), DecisionVariable::binary()),
+                    (12.into(), DecisionVariable::binary()),
+                ]))
+                .active_constraints(BTreeMap::from([
+                    (
+                        101.into(),
+                        two_term_link_for(1.into(), 11.into(), 1e-7, -1e-6),
+                    ),
+                    (
+                        102.into(),
+                        two_term_link_for(2.into(), 12.into(), 1e-7, -1e-6),
+                    ),
+                    (
+                        100.into(),
+                        canonical_sos1_big_m_cardinality([11, 12].map(VariableID::from)).unwrap(),
+                    ),
+                ]))
+                .build()
+                .unwrap()
+        };
+        {
+            let mut inst = make_tiny_both();
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 5.0), (2, 5.0)]), atol)
+                .unwrap();
+            assert!(inst
+                .evaluate(&crate::v1::State::from_iter([(11, 0.0), (12, 0.0)]), atol)
+                .unwrap()
+                .feasible());
+            let snap = inst.clone();
+            let out = inst.reify_and_promote_sos1_big_m(&req, atol).unwrap();
+            assert!(out[&100.into()].is_rejected());
+            assert_eq!(inst, snap);
+        }
+        {
+            let tight = ATol::new(1e-8).unwrap();
+            let mut inst = make_tiny_both();
+            inst.partial_evaluate(&crate::v1::State::from_iter([(1, 5.0), (2, 5.0)]), tight)
+                .unwrap();
+            let snap = inst.clone();
+            let out = inst.reify_and_promote_sos1_big_m(&req, tight).unwrap();
+            assert!(out[&100.into()].is_infeasible());
+            assert_eq!(inst, snap);
+        }
+    }
+
+    #[test]
+    fn reify_sos1_bruteforce_batch_preserves_feasible_set_and_selector_roles() {
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                self.0
+            }
+            fn pick(&mut self, n: u64) -> u64 {
+                self.next() % n
+            }
+        }
+
+        fn domain(inst: &Instance, id: VariableID) -> Vec<f64> {
+            let b = inst.decision_variables()[&id].bound();
+            ((b.lower().ceil() as i64)..=(b.upper().floor() as i64))
+                .map(|v| v as f64)
+                .collect()
+        }
+
+        fn enumerate_member_sets(
+            inst: &Instance,
+            members: &[VariableID],
+            atol: ATol,
+        ) -> (BTreeSet<Vec<i64>>, BTreeSet<Vec<i64>>) {
+            let active: Vec<VariableID> = inst.active_decision_variable_ids().into_iter().collect();
+            let doms: Vec<Vec<f64>> = active.iter().map(|&id| domain(inst, id)).collect();
+            let mut full = BTreeSet::new();
+            let mut relaxed = BTreeSet::new();
+            let mut idx = vec![0_usize; active.len()];
+            loop {
+                let st = crate::v1::State::from_iter(
+                    active
+                        .iter()
+                        .zip(&idx)
+                        .zip(&doms)
+                        .map(|((&id, &i), d)| (id.into_inner(), d[i])),
+                );
+                let sol = inst.evaluate(&st, atol).unwrap();
+                let s = sol.state();
+                let key: Vec<i64> = members
+                    .iter()
+                    .map(|m| s.entries[&m.into_inner()].round() as i64)
+                    .collect();
+                if sol.feasible() {
+                    full.insert(key.clone());
+                }
+                if sol.feasible_relaxed() {
+                    relaxed.insert(key);
+                }
+                let mut k = 0;
+                loop {
+                    if k == idx.len() {
+                        return (full, relaxed);
+                    }
+                    idx[k] += 1;
+                    if idx[k] < doms[k].len() {
+                        break;
+                    }
+                    idx[k] = 0;
+                    k += 1;
+                }
+            }
+        }
+
+        let atol = ATol::default();
+        let mut rng = Rng(0xDEAD_BEEF_CAFE_F00D);
+        let bounds = [(0.0, 2.0), (-1.0, 2.0), (1.0, 2.0), (-1.0, 0.0), (0.0, 0.0)];
+        for case in 0..1500 {
+            let mut dvars = BTreeMap::new();
+            for b in [1_u64, 2] {
+                dvars.insert(VariableID::from(b), DecisionVariable::binary());
+            }
+            for i in [3_u64, 4] {
+                let (l, u) = bounds[rng.pick(bounds.len() as u64) as usize];
+                dvars.insert(VariableID::from(i), integer(l, u));
+            }
+            let members: Vec<VariableID> = [1_u64, 2, 3, 4].map(VariableID::from).to_vec();
+            let mut rows = BTreeMap::new();
+            let mut request = Sos1BigMPromotionRequest::new();
+            let mut fix = Vec::new();
+            let mut next_y = 20_u64;
+            let mut next_row = 100_u64;
+            let ngroups = 1 + rng.pick(2);
+            for g in 0..ngroups {
+                let mut claims = BTreeMap::new();
+                let mut card = Vec::new();
+                for &m in &members {
+                    if rng.pick(2) == 0 {
+                        continue;
+                    }
+                    if m.into_inner() <= 2 {
+                        claims.insert(m, Sos1BigMSelectorClaim::Reused);
+                        card.push(m);
+                    } else {
+                        let y = VariableID::from(next_y);
+                        next_y += 1;
+                        dvars.insert(y, DecisionVariable::binary());
+                        card.push(y);
+                        let b = dvars[&m].bound();
+                        let (l, u) = (b.lower(), b.upper());
+                        let scale = [1.0, 2.0, 0.5, 1000.0][rng.pick(4) as usize];
+                        let slack = rng.pick(2) as f64;
+                        let up = if u > 0.0 {
+                            let id = ConstraintID::from(next_row);
+                            next_row += 1;
+                            rows.insert(id, two_term_link_for(m, y, scale, -scale * (u + slack)));
+                            Some(id)
+                        } else {
+                            None
+                        };
+                        let lo = if l < 0.0 {
+                            let id = ConstraintID::from(next_row);
+                            next_row += 1;
+                            rows.insert(id, two_term_link_for(m, y, -scale, -scale * (-l + slack)));
+                            Some(id)
+                        } else {
+                            None
+                        };
+                        let claim = if rng.pick(2) == 0 {
+                            Sos1BigMSelectorClaim::FreshIfIsolated {
+                                selector: y,
+                                upper_link: up,
+                                lower_link: lo,
+                            }
+                        } else {
+                            Sos1BigMSelectorClaim::Fresh {
+                                selector: y,
+                                upper_link: up,
+                                lower_link: lo,
+                            }
+                        };
+                        claims.insert(m, claim);
+                        if rng.pick(5) == 0 {
+                            fix.push((y.into_inner(), rng.pick(2) as f64));
+                        }
+                    }
+                }
+                if claims.is_empty() {
+                    continue;
+                }
+                let cid = ConstraintID::from(200 + g);
+                rows.insert(cid, canonical_sos1_big_m_cardinality(card).unwrap());
+                request.insert(cid, claims);
+            }
+            for &m in &members {
+                if rng.pick(4) == 0 {
+                    let b = dvars[&m].bound();
+                    let d: Vec<i64> = ((b.lower() as i64)..=(b.upper() as i64)).collect();
+                    fix.push((m.into_inner(), d[rng.pick(d.len() as u64) as usize] as f64));
+                }
+            }
+
+            let mut builder = Instance::builder()
+                .sense(Sense::Minimize)
+                .objective(Function::Zero);
+            if rng.pick(2) == 0 {
+                dvars.insert(VariableID::from(5), DecisionVariable::binary());
+                builder = builder.active_one_hot_constraints(BTreeMap::from([(
+                    crate::OneHotConstraintID::from(900),
+                    OneHotConstraint::new(
+                        [1_u64, 2, 5].map(VariableID::from).into_iter().collect(),
+                    )
+                    .unwrap(),
+                )]));
+            }
+            if rng.pick(2) == 0 {
+                dvars.insert(VariableID::from(800), integer(-5.0, 5.0));
+                builder = builder.decision_variable_dependency(
+                    AcyclicAssignments::new([(
+                        VariableID::from(800),
+                        Function::from((linear!(3) + coeff!(1.0)).unwrap()),
+                    )])
+                    .unwrap(),
+                );
+            }
+
+            let mut inst = builder
+                .decision_variables(dvars)
+                .active_constraints(rows)
+                .build()
+                .unwrap();
+            if inst
+                .partial_evaluate(&crate::v1::State::from_iter(fix.clone()), atol)
+                .is_err()
+            {
+                continue;
+            }
+            let (before, _) = enumerate_member_sets(&inst, &members, atol);
+            let snapshot = inst.clone();
+            match inst.reify_and_promote_sos1_big_m(&request, atol) {
+                Err(e) => {
+                    assert_eq!(inst, snapshot, "case {case}: Err mutated instance");
+                    assert!(
+                        before.is_empty(),
+                        "case {case}: Err {e:#} despite feasible points {before:?} (fix={fix:?})"
+                    );
+                }
+                Ok(out) => {
+                    assert_promoted_fresh_selectors_covered(&inst, &request, &out);
+                    for (cid, o) in &out {
+                        if o.is_infeasible() {
+                            assert!(
+                                before.is_empty(),
+                                "case {case}: false Infeasible on {cid:?} (fix={fix:?}, before={before:?})"
+                            );
+                        }
+                    }
+                    if !out.values().any(|o| o.is_promoted()) {
+                        assert_eq!(inst, snapshot, "case {case}: mutated without promotion");
+                    }
+                    let (after_full, after_relaxed) = enumerate_member_sets(&inst, &members, atol);
+                    assert_eq!(
+                        after_full, before,
+                        "case {case}: full feasible set mismatch (fix={fix:?}, req={request:?})"
+                    );
+                    assert_eq!(
+                        after_relaxed, before,
+                        "case {case}: relaxed feasible set mismatch (fix={fix:?}, req={request:?})"
+                    );
+                }
+            }
+        }
+    }
+
     mod reified_coincidence_proptests {
         use super::*;
         use proptest::prelude::*;
 
         #[derive(Debug, Clone)]
-        enum ClaimSpec {
-            ReusedBinary,
-            FreshInt {
+        enum PoolClaimSpec {
+            ReusedBinary {
+                slot: u64,
+            },
+            SharedInt {
+                slot: usize,
                 claim_fii: bool,
                 scale: f64,
-                big_m: f64,
+                extra_slack: f64,
                 use_sel_in_obj: bool,
             },
             InvalidNonBinaryReused,
         }
 
-        fn claim_spec_strategy() -> impl Strategy<Value = ClaimSpec> {
+        fn pool_claim_spec_strategy() -> impl Strategy<Value = PoolClaimSpec> {
             prop_oneof![
-                Just(ClaimSpec::ReusedBinary),
+                (1_u64..=3).prop_map(|slot| PoolClaimSpec::ReusedBinary { slot }),
                 (
+                    0_usize..3,
                     any::<bool>(),
                     prop_oneof![Just(1.0), Just(0.25), Just(3.0)],
-                    prop_oneof![Just(3.0), Just(6.0), Just(15.0)],
+                    prop_oneof![Just(0.0), Just(4.0)],
                     any::<bool>(),
                 )
-                    .prop_map(|(claim_fii, scale, big_m, use_sel_in_obj)| {
-                        ClaimSpec::FreshInt {
-                            claim_fii,
-                            scale,
-                            big_m,
-                            use_sel_in_obj,
+                    .prop_map(
+                        |(slot, claim_fii, scale, extra_slack, use_sel_in_obj)| {
+                            PoolClaimSpec::SharedInt {
+                                slot,
+                                claim_fii,
+                                scale,
+                                extra_slack,
+                                use_sel_in_obj,
+                            }
                         }
-                    }),
-                Just(ClaimSpec::InvalidNonBinaryReused),
+                    ),
+                Just(PoolClaimSpec::InvalidNonBinaryReused),
             ]
         }
 
         proptest! {
             #[test]
             fn no_fixed_values_coincides_with_promote_sos1_big_m(
+                int_bounds in proptest::array::uniform3(prop_oneof![
+                    Just((0.0, 3.0)),
+                    Just((-2.0, 3.0)),
+                    Just((-2.0, 0.0)),
+                    Just((1.0, 3.0)),
+                    Just((0.0, 0.0)),
+                ]),
                 groups in proptest::collection::vec(
-                    proptest::collection::vec(claim_spec_strategy(), 1..=3),
+                    proptest::collection::vec(pool_claim_spec_strategy(), 1..=3),
                     0..=4,
                 ),
                 fix_unrelated in any::<bool>(),
+                has_existing_dep in any::<bool>(),
             ) {
                 let mut dvars = BTreeMap::new();
+                for b in 1_u64..=3 {
+                    dvars.insert(VariableID::from(b), DecisionVariable::binary());
+                }
+                for (idx, (l, u)) in int_bounds.into_iter().enumerate() {
+                    dvars.insert(VariableID::from(4 + idx as u64), integer(l, u));
+                }
+                dvars.insert(VariableID::from(7), integer(0.0, 3.0));
+
                 let mut constraints = BTreeMap::new();
                 let mut request = Sos1BigMPromotionRequest::new();
                 let mut obj_terms: Vec<VariableID> = Vec::new();
-                let mut next_var = 1_u64;
-                let mut next_cid = 100_u64;
+                let mut next_sel = 20_u64;
+                let mut next_link_id = 200_u64;
 
-                for group in groups {
-                    let card_id = ConstraintID::from(next_cid);
-                    next_cid += 1;
+                for (g_idx, group) in groups.into_iter().enumerate() {
+                    let card_id = ConstraintID::from(100 + g_idx as u64);
                     let mut claims = BTreeMap::new();
                     let mut card_selectors = Vec::new();
 
                     for spec in group {
                         match spec {
-                            ClaimSpec::ReusedBinary => {
-                                let m = VariableID::from(next_var);
-                                next_var += 1;
-                                dvars.insert(m, DecisionVariable::binary());
+                            PoolClaimSpec::ReusedBinary { slot } => {
+                                let m = VariableID::from(slot);
+                                if claims.contains_key(&m) {
+                                    continue;
+                                }
                                 card_selectors.push(m);
                                 claims.insert(m, Sos1BigMSelectorClaim::Reused);
                             }
-                            ClaimSpec::FreshInt {
+                            PoolClaimSpec::SharedInt {
+                                slot,
                                 claim_fii,
                                 scale,
-                                big_m,
+                                extra_slack,
                                 use_sel_in_obj,
                             } => {
-                                let m = VariableID::from(next_var);
-                                let s = VariableID::from(next_var + 1);
-                                next_var += 2;
-                                dvars.insert(m, integer(-2.0, 10.0));
+                                let m = VariableID::from(4 + slot as u64);
+                                if claims.contains_key(&m) {
+                                    continue;
+                                }
+                                let s = VariableID::from(next_sel);
+                                next_sel += 1;
                                 dvars.insert(s, DecisionVariable::binary());
-                                let u_id = ConstraintID::from(next_cid);
-                                let l_id = ConstraintID::from(next_cid + 1);
-                                next_cid += 2;
-                                constraints.insert(u_id, two_term_link_for(m, s, scale, -scale * big_m));
-                                constraints.insert(l_id, two_term_link_for(m, s, -scale, -scale * big_m));
+                                let b = dvars[&m].bound();
+                                let u_id = (b.upper() > 0.0).then(|| {
+                                    let id = ConstraintID::from(next_link_id);
+                                    next_link_id += 1;
+                                    constraints.insert(
+                                        id,
+                                        two_term_link_for(
+                                            m,
+                                            s,
+                                            scale,
+                                            -scale * (b.upper() + extra_slack),
+                                        ),
+                                    );
+                                    id
+                                });
+                                let l_id = (b.lower() < 0.0).then(|| {
+                                    let id = ConstraintID::from(next_link_id);
+                                    next_link_id += 1;
+                                    constraints.insert(
+                                        id,
+                                        two_term_link_for(
+                                            m,
+                                            s,
+                                            -scale,
+                                            -scale * (-b.lower() + extra_slack),
+                                        ),
+                                    );
+                                    id
+                                });
                                 if use_sel_in_obj {
                                     obj_terms.push(s);
                                 }
@@ -6208,28 +6864,32 @@ mod tests {
                                 let claim = if claim_fii {
                                     Sos1BigMSelectorClaim::FreshIfIsolated {
                                         selector: s,
-                                        upper_link: Some(u_id),
-                                        lower_link: Some(l_id),
+                                        upper_link: u_id,
+                                        lower_link: l_id,
                                     }
                                 } else {
                                     Sos1BigMSelectorClaim::Fresh {
                                         selector: s,
-                                        upper_link: Some(u_id),
-                                        lower_link: Some(l_id),
+                                        upper_link: u_id,
+                                        lower_link: l_id,
                                     }
                                 };
                                 claims.insert(m, claim);
                             }
-                            ClaimSpec::InvalidNonBinaryReused => {
-                                let m = VariableID::from(next_var);
-                                next_var += 1;
-                                dvars.insert(m, integer(0.0, 3.0));
+                            PoolClaimSpec::InvalidNonBinaryReused => {
+                                let m = VariableID::from(7);
+                                if claims.contains_key(&m) {
+                                    continue;
+                                }
                                 card_selectors.push(m);
                                 claims.insert(m, Sos1BigMSelectorClaim::Reused);
                             }
                         }
                     }
 
+                    if claims.is_empty() {
+                        continue;
+                    }
                     constraints.insert(
                         card_id,
                         canonical_sos1_big_m_cardinality(card_selectors).unwrap(),
@@ -6244,6 +6904,17 @@ mod tests {
                     fixed.insert(unrelated, 0.0);
                 }
 
+                let mut deps = AcyclicAssignments::default();
+                if has_existing_dep {
+                    let dep_var = VariableID::from(8888);
+                    dvars.insert(dep_var, integer(-10.0, 10.0));
+                    deps = AcyclicAssignments::new([(
+                        dep_var,
+                        Function::from((linear!(4) + coeff!(1.0)).unwrap()),
+                    )])
+                    .unwrap();
+                }
+
                 let objective = obj_terms.into_iter().fold(Function::Zero, |acc, v| {
                     (acc + Function::from(linear!(v.into_inner()))).unwrap()
                 });
@@ -6253,6 +6924,7 @@ mod tests {
                     .objective(objective)
                     .decision_variables(dvars)
                     .fixed_decision_variable_values(fixed)
+                    .decision_variable_dependency(deps)
                     .active_constraints(constraints)
                     .build()
                     .unwrap();
@@ -6265,6 +6937,7 @@ mod tests {
                     .reify_and_promote_sos1_big_m(&request, ATol::default())
                     .unwrap();
 
+                assert_promoted_fresh_selectors_covered(&reified_inst, &request, &reified_out);
                 prop_assert_eq!(&reified_inst, &plain_inst);
                 prop_assert_eq!(reified_out.len(), plain_out.len());
                 for (cid, plain_res) in plain_out {

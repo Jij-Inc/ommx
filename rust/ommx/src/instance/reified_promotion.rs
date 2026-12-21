@@ -3,23 +3,18 @@
 
 use super::{
     evaluate::{
-        canonicalize_state_value, dependent_function_evaluation_error,
-        normalize_dependency_partial_evaluation_error, partial_evaluate_inactive_metadata,
-        promoted_indicator_inactive_metadata, values_are_consistent,
+        canonicalize_state_value, normalize_dependencies, partial_evaluate_inactive_metadata,
+        values_are_consistent, PlannedIndicatorUpdates,
     },
     Instance,
 };
 use crate::{
-    indicator_constraint::IndicatorPartialEvaluateOutcome, v1, ATol, AcyclicAssignments, Bounds,
-    Constraint, ConstraintContext, ConstraintID, DecisionVariable, Evaluate, Function,
-    InactiveConstraintMetadata, InconsistentDependentValue, IndicatorConstraint,
-    IndicatorConstraintID, InfeasibleDetected, OneHotConstraint, OneHotConstraintID, Propagate,
-    PropagateOutcome, Sos1Constraint, Sos1ConstraintID, UnverifiableDependentAssertion, VariableID,
+    constraint_collection::ConstraintCollection, v1, ATol, AcyclicAssignments, Bounds, Constraint,
+    ConstraintContext, ConstraintID, ConstraintType, DecisionVariable, Evaluate, Function,
+    InactiveConstraintMetadata, InfeasibleDetected, OneHotConstraint, OneHotConstraintID,
+    Propagate, PropagateOutcome, Sos1Constraint, Sos1ConstraintID, VariableID, VariableIDSet,
 };
-use std::{
-    borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::{borrow::Cow, collections::BTreeMap};
 
 /// Outcome of reifying and promoting one candidate against fixed values.
 ///
@@ -111,10 +106,34 @@ pub enum BatchSpecialInsert<C> {
     },
 }
 
+impl<C> BatchSpecialInsert<C> {
+    fn as_active(&self) -> Option<&C> {
+        match self {
+            Self::Active { constraint, .. } => Some(constraint),
+            Self::Consumed { .. } => None,
+        }
+    }
+
+    fn into_context(self) -> ConstraintContext {
+        match self {
+            Self::Active { context, .. } | Self::Consumed { context, .. } => context,
+        }
+    }
+}
+
 #[derive(Debug)]
 enum SpecialRowState<C> {
     ModifiedActive(C),
     Consumed(C),
+}
+
+#[derive(Debug)]
+enum DependencyCommitPlan {
+    Unchanged,
+    /// Validated `selector -> member` pairs to chain via `std::mem::take`
+    /// during `commit` without cloning existing dependency functions.
+    AppendFreshSelectors(BTreeMap<VariableID, VariableID>),
+    Replace(AcyclicAssignments),
 }
 
 /// Complete, validated storage diff for a reified promotion batch.
@@ -135,10 +154,8 @@ pub struct PreparedReifiedCommit {
     existing_one_hot_deactivations: BTreeMap<OneHotConstraintID, InactiveConstraintMetadata>,
     existing_sos1_replacements: BTreeMap<Sos1ConstraintID, Sos1Constraint>,
     existing_sos1_deactivations: BTreeMap<Sos1ConstraintID, InactiveConstraintMetadata>,
-    active_indicator_replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
-    indicator_deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
-    promoted_indicator_constraints: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
-    updated_dependencies: Option<AcyclicAssignments>,
+    indicator_updates: PlannedIndicatorUpdates,
+    dependency_plan: DependencyCommitPlan,
 }
 
 /// Inputs describing a validated batch of promotions before propagation.
@@ -149,12 +166,13 @@ pub struct BatchPromotionEffects {
     pub regular_deactivations: BTreeMap<ConstraintID, InactiveConstraintMetadata>,
     pub batch_one_hots: BTreeMap<OneHotConstraintID, BatchSpecialInsert<OneHotConstraint>>,
     pub batch_sos1s: BTreeMap<Sos1ConstraintID, BatchSpecialInsert<Sos1Constraint>>,
+    /// Isolated fresh selector assignments keyed by `selector -> member`.
     pub batch_fresh_selectors: BTreeMap<VariableID, VariableID>,
     pub isolated_fixed_selectors: BTreeMap<VariableID, f64>,
     pub derived_member_fixings: Vec<(VariableID, f64)>,
 }
 
-fn fresh_selector_assignment(member: VariableID) -> Function {
+pub(super) fn fresh_selector_assignment(member: VariableID) -> Function {
     Function::from(crate::linear!(member.into_inner()))
         .signum()
         .abs()
@@ -180,84 +198,215 @@ fn tightened_variable<'a>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn merge_derived_fixing(
-    instance: &Instance,
-    tightened_bounds: &Bounds,
-    batch_fresh_selector_targets: &BTreeSet<VariableID>,
-    new_fixed: &mut v1::State,
-    dependent_assertions: &mut BTreeMap<VariableID, f64>,
-    var_id: VariableID,
-    raw_value: f64,
-    atol: ATol,
-    changed: &mut bool,
-) -> crate::Result<()> {
-    if !raw_value.is_finite() {
-        crate::bail!(
-            { ?var_id, value = raw_value },
-            "propagated value for variable {var_id:?} must be finite (value={raw_value})"
-        );
-    }
-    let dv = tightened_variable(instance, tightened_bounds, var_id)?;
-    if let Err(error) = dv.check_value_consistency(var_id, raw_value, atol) {
-        return Err(InfeasibleDetected::promotion_propagation(format!(
-            "propagated value {raw_value} for {var_id:?} violates its domain: {error}"
-        ))
-        .into());
+trait UnitPropagateConstraint:
+    Clone + PartialEq + Propagate<Transformed = std::convert::Infallible>
+{
+    const FAMILY_LABEL: &'static str;
+    fn variables(&self) -> &VariableIDSet;
+    fn validate_propagation_atol(atol: ATol) -> crate::Result<()>;
+}
+
+impl UnitPropagateConstraint for OneHotConstraint {
+    const FAMILY_LABEL: &'static str = "one-hot";
+
+    fn variables(&self) -> &VariableIDSet {
+        &self.variables
     }
 
-    let is_dependent = instance.decision_variable_dependency.get(&var_id).is_some()
-        || batch_fresh_selector_targets.contains(&var_id);
-    if is_dependent {
-        if let Some(&existing) = dependent_assertions.get(&var_id) {
-            if !values_are_consistent(existing, raw_value, atol) {
+    fn validate_propagation_atol(atol: ATol) -> crate::Result<()> {
+        crate::one_hot_constraint::validate_atol(atol)
+    }
+}
+
+impl UnitPropagateConstraint for Sos1Constraint {
+    const FAMILY_LABEL: &'static str = "SOS1";
+
+    fn variables(&self) -> &VariableIDSet {
+        &self.variables
+    }
+
+    fn validate_propagation_atol(_atol: ATol) -> crate::Result<()> {
+        Ok(())
+    }
+}
+
+struct PropagationContext<'a> {
+    instance: &'a Instance,
+    tightened_bounds: &'a Bounds,
+    batch_fresh_selectors: &'a BTreeMap<VariableID, VariableID>,
+    atol: ATol,
+    new_fixed: v1::State,
+    dependent_assertions: BTreeMap<VariableID, f64>,
+    changed: bool,
+}
+
+impl<'a> PropagationContext<'a> {
+    fn new(
+        instance: &'a Instance,
+        tightened_bounds: &'a Bounds,
+        batch_fresh_selectors: &'a BTreeMap<VariableID, VariableID>,
+        atol: ATol,
+    ) -> Self {
+        Self {
+            instance,
+            tightened_bounds,
+            batch_fresh_selectors,
+            atol,
+            new_fixed: v1::State::default(),
+            dependent_assertions: BTreeMap::new(),
+            changed: false,
+        }
+    }
+
+    fn merge_fixing(&mut self, var_id: VariableID, raw_value: f64) -> crate::Result<()> {
+        if !raw_value.is_finite() {
+            crate::bail!(
+                { ?var_id, value = raw_value },
+                "propagated value for variable {var_id:?} must be finite (value={raw_value})"
+            );
+        }
+        let dv = tightened_variable(self.instance, self.tightened_bounds, var_id)?;
+        if let Err(error) = dv.check_value_consistency(var_id, raw_value, self.atol) {
+            return Err(InfeasibleDetected::promotion_propagation(format!(
+                "propagated value {raw_value} for {var_id:?} violates its domain: {error}"
+            ))
+            .into());
+        }
+
+        let is_dependent = self
+            .instance
+            .decision_variable_dependency
+            .get(&var_id)
+            .is_some()
+            || self.batch_fresh_selectors.contains_key(&var_id);
+        if is_dependent {
+            if let Some(&existing) = self.dependent_assertions.get(&var_id) {
+                if !values_are_consistent(existing, raw_value, self.atol) {
+                    return Err(InfeasibleDetected::promotion_propagation(format!(
+                        "conflicting propagated values for dependent variable {var_id:?}: existing={existing}, new={raw_value}"
+                    ))
+                    .into());
+                }
+            } else {
+                self.dependent_assertions.insert(var_id, raw_value);
+            }
+            return Ok(());
+        }
+
+        if let Some(existing) = self.instance.decision_variables.fixed_value(var_id) {
+            if !values_are_consistent(existing, raw_value, self.atol) {
                 return Err(InfeasibleDetected::promotion_propagation(format!(
-                    "conflicting propagated values for dependent variable {var_id:?}: existing={existing}, new={raw_value}"
+                    "conflicting fixed values for {var_id:?}: existing={existing}, propagated={raw_value}"
+                ))
+                .into());
+            }
+            return Ok(());
+        }
+
+        let canonical = canonicalize_state_value(&dv, raw_value, self.atol);
+        if let Some(&existing) = self.new_fixed.entries.get(&var_id.into_inner()) {
+            if !values_are_consistent(existing, canonical, self.atol) {
+                return Err(InfeasibleDetected::promotion_propagation(format!(
+                    "conflicting propagated values for {var_id:?}: existing={existing}, new={canonical}"
                 ))
                 .into());
             }
         } else {
-            dependent_assertions.insert(var_id, raw_value);
+            self.new_fixed
+                .entries
+                .insert(var_id.into_inner(), canonical);
+            self.changed = true;
         }
-        return Ok(());
+        Ok(())
     }
 
-    if let Some(existing) = instance.decision_variables.fixed_value(var_id) {
-        if !values_are_consistent(existing, raw_value, atol) {
-            return Err(InfeasibleDetected::promotion_propagation(format!(
-                "conflicting fixed values for {var_id:?}: existing={existing}, propagated={raw_value}"
-            ))
-            .into());
+    fn propagate_rows<'b, ID, C>(
+        &mut self,
+        rows: impl IntoIterator<Item = (ID, &'b C)>,
+        states: &mut BTreeMap<ID, SpecialRowState<C>>,
+    ) -> crate::Result<()>
+    where
+        ID: Copy + Ord + std::fmt::Debug,
+        C: UnitPropagateConstraint + 'b,
+    {
+        for (id, orig) in rows {
+            let current = match states.get(&id) {
+                Some(SpecialRowState::Consumed(_)) => continue,
+                Some(SpecialRowState::ModifiedActive(c)) => c,
+                None => orig,
+            };
+            if !current
+                .variables()
+                .iter()
+                .any(|v| self.new_fixed.entries.contains_key(&v.into_inner()))
+            {
+                continue;
+            }
+            C::validate_propagation_atol(self.atol)?;
+            let (outcome, additional) = current
+                .clone()
+                .propagate(&self.new_fixed, self.atol)
+                .map_err(|e| {
+                    let family = C::FAMILY_LABEL;
+                    crate::Error::from(InfeasibleDetected::promotion_propagation(format!(
+                        "{family} constraint {id:?} became infeasible during propagation: {e}"
+                    )))
+                })?;
+            for (raw_id, val) in additional.entries {
+                self.merge_fixing(VariableID::from(raw_id), val)?;
+            }
+            match outcome {
+                PropagateOutcome::Active(reduced) => {
+                    states.insert(id, SpecialRowState::ModifiedActive(reduced));
+                }
+                PropagateOutcome::Consumed(consumed) => {
+                    states.insert(id, SpecialRowState::Consumed(consumed));
+                }
+                PropagateOutcome::Transformed { new, .. } => match new {},
+            }
         }
-        return Ok(());
+        Ok(())
     }
-
-    let canonical = canonicalize_state_value(&dv, raw_value, atol);
-    if let Some(&existing) = new_fixed.entries.get(&var_id.into_inner()) {
-        if !values_are_consistent(existing, canonical, atol) {
-            return Err(InfeasibleDetected::promotion_propagation(format!(
-                "conflicting propagated values for {var_id:?}: existing={existing}, new={canonical}"
-            ))
-            .into());
-        }
-    } else {
-        new_fixed.entries.insert(var_id.into_inner(), canonical);
-        *changed = true;
-    }
-    Ok(())
 }
 
-/// Normalize existing and newly added `fresh_selectors` dependencies read-only,
-/// looking up only referenced variable IDs in `instance.fixed_decision_variable_values()`.
-fn prepare_normalized_dependencies(
+fn existing_dependencies_touch_newly_fixed(
     instance: &Instance,
-    tightened_bounds: &Bounds,
-    batch_fresh_selectors: &BTreeMap<VariableID, VariableID>,
     new_fixed: &v1::State,
     isolated_fixed_selectors: &BTreeMap<VariableID, f64>,
-    mut assertions: BTreeMap<VariableID, f64>,
+) -> bool {
+    if instance.decision_variable_dependency.is_empty()
+        || (new_fixed.entries.is_empty() && isolated_fixed_selectors.is_empty())
+    {
+        return false;
+    }
+    instance.decision_variable_dependency.iter().any(|(_, f)| {
+        f.required_ids().iter().any(|req| {
+            new_fixed.entries.contains_key(&req.into_inner())
+                || isolated_fixed_selectors.contains_key(req)
+        })
+    })
+}
+
+fn plan_dependency_commit(
+    instance: &Instance,
+    tightened_bounds: &Bounds,
+    batch_fresh_selectors: BTreeMap<VariableID, VariableID>,
+    new_fixed: &v1::State,
+    isolated_fixed_selectors: &BTreeMap<VariableID, f64>,
+    assertions: BTreeMap<VariableID, f64>,
     atol: ATol,
-) -> crate::Result<(AcyclicAssignments, BTreeMap<VariableID, f64>)> {
+) -> crate::Result<(DependencyCommitPlan, BTreeMap<VariableID, f64>)> {
+    if assertions.is_empty()
+        && !existing_dependencies_touch_newly_fixed(instance, new_fixed, isolated_fixed_selectors)
+    {
+        let plan = if batch_fresh_selectors.is_empty() {
+            DependencyCommitPlan::Unchanged
+        } else {
+            DependencyCommitPlan::AppendFreshSelectors(batch_fresh_selectors)
+        };
+        return Ok((plan, BTreeMap::new()));
+    }
+
     let combined = AcyclicAssignments::new(
         instance
             .decision_variable_dependency
@@ -265,70 +414,116 @@ fn prepare_normalized_dependencies(
             .map(|(&id, f)| (id, f.clone()))
             .chain(
                 batch_fresh_selectors
-                    .iter()
-                    .map(|(&member, &selector)| (selector, fresh_selector_assignment(member))),
+                    .into_iter()
+                    .map(|(selector, member)| (selector, fresh_selector_assignment(member))),
             ),
     )?;
-
     let mut eval_state = new_fixed.clone();
     for (&sel, &val) in isolated_fixed_selectors {
         eval_state.entries.insert(sel.into_inner(), val);
     }
+    let normalized = normalize_dependencies(
+        combined,
+        eval_state,
+        instance.fixed_decision_variable_values(),
+        assertions,
+        atol,
+        |id| tightened_variable(instance, tightened_bounds, id),
+    )?;
+    Ok((
+        DependencyCommitPlan::Replace(normalized.remaining),
+        normalized.derived_fixed,
+    ))
+}
 
-    let mut derived_dep_fixed = BTreeMap::new();
-    let mut remaining = Vec::new();
+fn fold_batch_states<ID: Ord, C>(
+    batch: &mut BTreeMap<ID, BatchSpecialInsert<C>>,
+    states: BTreeMap<ID, SpecialRowState<C>>,
+) {
+    for (id, state) in states {
+        let context = batch
+            .remove(&id)
+            .expect("batch special state refers to a planned batch entry")
+            .into_context();
+        let updated = match state {
+            SpecialRowState::ModifiedActive(constraint) => BatchSpecialInsert::Active {
+                constraint,
+                context,
+            },
+            SpecialRowState::Consumed(inactive_constraint) => BatchSpecialInsert::Consumed {
+                inactive_constraint,
+                context,
+            },
+        };
+        batch.insert(id, updated);
+    }
+}
 
-    for (id, function) in combined.into_evaluation_order() {
-        for req_id in function.required_ids() {
-            if let std::collections::hash_map::Entry::Vacant(entry) =
-                eval_state.entries.entry(req_id.into_inner())
-            {
-                if let Some(&val) = instance.fixed_decision_variable_values().get(&req_id) {
-                    entry.insert(val);
+fn split_existing_states<ID: Copy + Ord, C: PartialEq>(
+    active: &BTreeMap<ID, C>,
+    states: BTreeMap<ID, SpecialRowState<C>>,
+) -> (BTreeMap<ID, C>, BTreeMap<ID, InactiveConstraintMetadata>) {
+    let mut replacements = BTreeMap::new();
+    let mut deactivations = BTreeMap::new();
+    for (id, state) in states {
+        match state {
+            SpecialRowState::ModifiedActive(reduced) => {
+                replacements.insert(id, reduced);
+            }
+            SpecialRowState::Consumed(consumed) => {
+                if consumed != active[&id] {
+                    replacements.insert(id, consumed);
                 }
+                deactivations.insert(id, partial_evaluate_inactive_metadata());
             }
-        }
-
-        let replacement = function
-            .partial_evaluate_replacement(&eval_state, atol)
-            .map_err(|error| normalize_dependency_partial_evaluation_error(id, error))?;
-        let function = replacement.unwrap_or_else(|| function.normalize());
-        let required_ids = function.required_ids();
-
-        if required_ids.is_empty() {
-            let value = function
-                .evaluate(&v1::State::default(), atol)
-                .map_err(|error| dependent_function_evaluation_error(id, error))?;
-            if !value.is_finite() {
-                crate::bail!(
-                    { ?id, value },
-                    "dependent variable {id:?} evaluated to non-finite value: {value}"
-                );
-            }
-            if let Some(asserted_value) = assertions.remove(&id) {
-                if !values_are_consistent(asserted_value, value, atol) {
-                    return Err(InconsistentDependentValue {
-                        id,
-                        state_value: asserted_value,
-                        dependency_value: value,
-                    }
-                    .into());
-                }
-            }
-            let dv = tightened_variable(instance, tightened_bounds, id)?;
-            dv.check_value_consistency(id, value, atol)?;
-            let canonical = canonicalize_state_value(&dv, value, atol);
-            derived_dep_fixed.insert(id, canonical);
-            eval_state.entries.insert(id.into_inner(), canonical);
-        } else {
-            if assertions.remove(&id).is_some() {
-                return Err(UnverifiableDependentAssertion { id, required_ids }.into());
-            }
-            remaining.push((id, function));
         }
     }
+    (replacements, deactivations)
+}
 
-    Ok((AcyclicAssignments::new(remaining)?, derived_dep_fixed))
+fn commit_special_collection_updates<C>(
+    collection: &mut ConstraintCollection<C>,
+    replacements: BTreeMap<C::ID, C>,
+    deactivations: BTreeMap<C::ID, InactiveConstraintMetadata>,
+    batch_inserts: BTreeMap<C::ID, BatchSpecialInsert<C>>,
+) where
+    C: ConstraintType<Created = C>,
+{
+    if !replacements.is_empty() {
+        collection
+            .replace_active_rows(replacements)
+            .expect("existing special-constraint replacements target active rows");
+    }
+    if !deactivations.is_empty() {
+        collection
+            .move_active_rows_to_inactive_with_reasons(deactivations)
+            .expect("existing special-constraint deactivations target active rows");
+    }
+    for (id, entry) in batch_inserts {
+        match entry {
+            BatchSpecialInsert::Active {
+                constraint,
+                context,
+            } => {
+                collection
+                    .insert_active_with_context(id, constraint, context)
+                    .expect("fresh special-constraint IDs were validated before commit");
+            }
+            BatchSpecialInsert::Consumed {
+                inactive_constraint,
+                context,
+            } => {
+                collection
+                    .insert_inactive_with_context(
+                        id,
+                        inactive_constraint,
+                        partial_evaluate_inactive_metadata(),
+                        context,
+                    )
+                    .expect("fresh special-constraint IDs were validated before commit");
+            }
+        }
+    }
 }
 
 impl PreparedReifiedCommit {
@@ -352,37 +547,17 @@ impl PreparedReifiedCommit {
         // Fast path: no active decision variables were newly fixed. No special
         // constraint cascade or regular-row substitution can trigger.
         if derived_member_fixings.is_empty() {
-            let mut merged_new_fixed_values = isolated_fixed_selectors.clone();
-            let updated_dependencies = if batch_fresh_selectors.is_empty()
-                && (isolated_fixed_selectors.is_empty()
-                    || instance.decision_variable_dependency.is_empty())
-            {
-                None
-            } else if isolated_fixed_selectors.is_empty()
-                || instance.decision_variable_dependency.is_empty()
-            {
-                Some(AcyclicAssignments::new(
-                    instance
-                        .decision_variable_dependency
-                        .iter()
-                        .map(|(&id, f)| (id, f.clone()))
-                        .chain(batch_fresh_selectors.iter().map(|(&member, &selector)| {
-                            (selector, fresh_selector_assignment(member))
-                        })),
-                )?)
-            } else {
-                let (deps, dep_fixed) = prepare_normalized_dependencies(
-                    instance,
-                    &tightened_bounds,
-                    &batch_fresh_selectors,
-                    &v1::State::default(),
-                    &isolated_fixed_selectors,
-                    BTreeMap::new(),
-                    atol,
-                )?;
-                merged_new_fixed_values.extend(dep_fixed);
-                Some(deps)
-            };
+            let (dependency_plan, dep_fixed) = plan_dependency_commit(
+                instance,
+                &tightened_bounds,
+                batch_fresh_selectors,
+                &v1::State::default(),
+                &isolated_fixed_selectors,
+                BTreeMap::new(),
+                atol,
+            )?;
+            let mut merged_new_fixed_values = isolated_fixed_selectors;
+            merged_new_fixed_values.extend(dep_fixed);
 
             return Ok(Self {
                 tightened_bounds,
@@ -396,396 +571,94 @@ impl PreparedReifiedCommit {
                 existing_one_hot_deactivations: BTreeMap::new(),
                 existing_sos1_replacements: BTreeMap::new(),
                 existing_sos1_deactivations: BTreeMap::new(),
-                active_indicator_replacements: BTreeMap::new(),
-                indicator_deactivations: BTreeMap::new(),
-                promoted_indicator_constraints: Vec::new(),
-                updated_dependencies,
+                indicator_updates: PlannedIndicatorUpdates::default(),
+                dependency_plan,
             });
         }
 
         // Full read-only propagation path: compute fixed-point unit propagation
         // across pre-existing and newly promoted active special constraints,
-        // normalize dependencies, and prepare objective/row replacements.
-        let batch_fresh_selector_targets: BTreeSet<VariableID> =
-            batch_fresh_selectors.values().copied().collect();
-        let mut new_fixed = v1::State::default();
-        let mut dependent_assertions = BTreeMap::new();
-        let mut changed = false;
-
+        // normalize dependencies, and prepare objective/row/indicator updates.
+        let mut ctx =
+            PropagationContext::new(instance, &tightened_bounds, &batch_fresh_selectors, atol);
         for (var_id, raw_value) in derived_member_fixings {
-            merge_derived_fixing(
-                instance,
-                &tightened_bounds,
-                &batch_fresh_selector_targets,
-                &mut new_fixed,
-                &mut dependent_assertions,
-                var_id,
-                raw_value,
-                atol,
-                &mut changed,
+            ctx.merge_fixing(var_id, raw_value)?;
+        }
+
+        let mut existing_one_hot_states = BTreeMap::new();
+        let mut batch_one_hot_states = BTreeMap::new();
+        let mut existing_sos1_states = BTreeMap::new();
+        let mut batch_sos1_states = BTreeMap::new();
+
+        while ctx.changed {
+            ctx.changed = false;
+            ctx.propagate_rows(
+                instance
+                    .one_hot_constraint_collection
+                    .active()
+                    .iter()
+                    .map(|(&id, c)| (id, c)),
+                &mut existing_one_hot_states,
+            )?;
+            ctx.propagate_rows(
+                batch_one_hots
+                    .iter()
+                    .filter_map(|(&id, ins)| ins.as_active().map(|c| (id, c))),
+                &mut batch_one_hot_states,
+            )?;
+            ctx.propagate_rows(
+                instance
+                    .sos1_constraint_collection
+                    .active()
+                    .iter()
+                    .map(|(&id, c)| (id, c)),
+                &mut existing_sos1_states,
+            )?;
+            ctx.propagate_rows(
+                batch_sos1s
+                    .iter()
+                    .filter_map(|(&id, ins)| ins.as_active().map(|c| (id, c))),
+                &mut batch_sos1_states,
             )?;
         }
 
-        let mut existing_one_hot_states =
-            BTreeMap::<OneHotConstraintID, SpecialRowState<OneHotConstraint>>::new();
-        let mut batch_one_hot_states =
-            BTreeMap::<OneHotConstraintID, SpecialRowState<OneHotConstraint>>::new();
-        let mut existing_sos1_states =
-            BTreeMap::<Sos1ConstraintID, SpecialRowState<Sos1Constraint>>::new();
-        let mut batch_sos1_states =
-            BTreeMap::<Sos1ConstraintID, SpecialRowState<Sos1Constraint>>::new();
+        let PropagationContext {
+            new_fixed,
+            dependent_assertions,
+            ..
+        } = ctx;
 
-        while changed {
-            changed = false;
-
-            // 1. Pre-existing active OneHot constraints
-            for (&id, orig) in instance.one_hot_constraint_collection.active() {
-                if matches!(
-                    existing_one_hot_states.get(&id),
-                    Some(SpecialRowState::Consumed(_))
-                ) {
-                    continue;
-                }
-                let current = match existing_one_hot_states.get(&id) {
-                    Some(SpecialRowState::ModifiedActive(c)) => c,
-                    Some(SpecialRowState::Consumed(_)) => unreachable!(),
-                    None => orig,
-                };
-                if !current
-                    .variables
-                    .iter()
-                    .any(|v| new_fixed.entries.contains_key(&v.into_inner()))
-                {
-                    continue;
-                }
-                crate::one_hot_constraint::validate_atol(atol)?;
-                let (outcome, additional) =
-                    current.clone().propagate(&new_fixed, atol).map_err(|e| {
-                        crate::Error::from(InfeasibleDetected::promotion_propagation(format!(
-                            "one-hot constraint {id:?} became infeasible during propagation: {e}"
-                        )))
-                    })?;
-                for (raw_id, val) in additional.entries {
-                    merge_derived_fixing(
-                        instance,
-                        &tightened_bounds,
-                        &batch_fresh_selector_targets,
-                        &mut new_fixed,
-                        &mut dependent_assertions,
-                        VariableID::from(raw_id),
-                        val,
-                        atol,
-                        &mut changed,
-                    )?;
-                }
-                match outcome {
-                    PropagateOutcome::Active(reduced) => {
-                        existing_one_hot_states
-                            .insert(id, SpecialRowState::ModifiedActive(reduced));
-                    }
-                    PropagateOutcome::Consumed(consumed) => {
-                        existing_one_hot_states.insert(id, SpecialRowState::Consumed(consumed));
-                    }
-                    PropagateOutcome::Transformed { new, .. } => match new {},
-                }
-            }
-
-            // 2. Newly promoted active OneHot constraints in this batch
-            let batch_oh_ids: Vec<OneHotConstraintID> = batch_one_hots.keys().copied().collect();
-            for id in batch_oh_ids {
-                if matches!(
-                    batch_one_hot_states.get(&id),
-                    Some(SpecialRowState::Consumed(_))
-                ) {
-                    continue;
-                }
-                let current = match batch_one_hot_states.get(&id) {
-                    Some(SpecialRowState::ModifiedActive(c)) => c,
-                    Some(SpecialRowState::Consumed(_)) => unreachable!(),
-                    None => match &batch_one_hots[&id] {
-                        BatchSpecialInsert::Active { constraint, .. } => constraint,
-                        BatchSpecialInsert::Consumed { .. } => continue,
-                    },
-                };
-                if !current
-                    .variables
-                    .iter()
-                    .any(|v| new_fixed.entries.contains_key(&v.into_inner()))
-                {
-                    continue;
-                }
-                crate::one_hot_constraint::validate_atol(atol)?;
-                let (outcome, additional) =
-                    current.clone().propagate(&new_fixed, atol).map_err(|e| {
-                        crate::Error::from(InfeasibleDetected::promotion_propagation(format!(
-                            "one-hot constraint {id:?} became infeasible during propagation: {e}"
-                        )))
-                    })?;
-                for (raw_id, val) in additional.entries {
-                    merge_derived_fixing(
-                        instance,
-                        &tightened_bounds,
-                        &batch_fresh_selector_targets,
-                        &mut new_fixed,
-                        &mut dependent_assertions,
-                        VariableID::from(raw_id),
-                        val,
-                        atol,
-                        &mut changed,
-                    )?;
-                }
-                match outcome {
-                    PropagateOutcome::Active(reduced) => {
-                        batch_one_hot_states.insert(id, SpecialRowState::ModifiedActive(reduced));
-                    }
-                    PropagateOutcome::Consumed(consumed) => {
-                        batch_one_hot_states.insert(id, SpecialRowState::Consumed(consumed));
-                    }
-                    PropagateOutcome::Transformed { new, .. } => match new {},
-                }
-            }
-
-            // 3. Pre-existing active SOS1 constraints
-            for (&id, orig) in instance.sos1_constraint_collection.active() {
-                if matches!(
-                    existing_sos1_states.get(&id),
-                    Some(SpecialRowState::Consumed(_))
-                ) {
-                    continue;
-                }
-                let current = match existing_sos1_states.get(&id) {
-                    Some(SpecialRowState::ModifiedActive(c)) => c,
-                    Some(SpecialRowState::Consumed(_)) => unreachable!(),
-                    None => orig,
-                };
-                if !current
-                    .variables
-                    .iter()
-                    .any(|v| new_fixed.entries.contains_key(&v.into_inner()))
-                {
-                    continue;
-                }
-                let (outcome, additional) =
-                    current.clone().propagate(&new_fixed, atol).map_err(|e| {
-                        crate::Error::from(InfeasibleDetected::promotion_propagation(format!(
-                            "SOS1 constraint {id:?} became infeasible during propagation: {e}"
-                        )))
-                    })?;
-                for (raw_id, val) in additional.entries {
-                    merge_derived_fixing(
-                        instance,
-                        &tightened_bounds,
-                        &batch_fresh_selector_targets,
-                        &mut new_fixed,
-                        &mut dependent_assertions,
-                        VariableID::from(raw_id),
-                        val,
-                        atol,
-                        &mut changed,
-                    )?;
-                }
-                match outcome {
-                    PropagateOutcome::Active(reduced) => {
-                        existing_sos1_states.insert(id, SpecialRowState::ModifiedActive(reduced));
-                    }
-                    PropagateOutcome::Consumed(consumed) => {
-                        existing_sos1_states.insert(id, SpecialRowState::Consumed(consumed));
-                    }
-                    PropagateOutcome::Transformed { new, .. } => match new {},
-                }
-            }
-
-            // 4. Newly promoted active SOS1 constraints in this batch
-            let batch_sos1_ids: Vec<Sos1ConstraintID> = batch_sos1s.keys().copied().collect();
-            for id in batch_sos1_ids {
-                if matches!(
-                    batch_sos1_states.get(&id),
-                    Some(SpecialRowState::Consumed(_))
-                ) {
-                    continue;
-                }
-                let current = match batch_sos1_states.get(&id) {
-                    Some(SpecialRowState::ModifiedActive(c)) => c,
-                    Some(SpecialRowState::Consumed(_)) => unreachable!(),
-                    None => match &batch_sos1s[&id] {
-                        BatchSpecialInsert::Active { constraint, .. } => constraint,
-                        BatchSpecialInsert::Consumed { .. } => continue,
-                    },
-                };
-                if !current
-                    .variables
-                    .iter()
-                    .any(|v| new_fixed.entries.contains_key(&v.into_inner()))
-                {
-                    continue;
-                }
-                let (outcome, additional) =
-                    current.clone().propagate(&new_fixed, atol).map_err(|e| {
-                        crate::Error::from(InfeasibleDetected::promotion_propagation(format!(
-                            "SOS1 constraint {id:?} became infeasible during propagation: {e}"
-                        )))
-                    })?;
-                for (raw_id, val) in additional.entries {
-                    merge_derived_fixing(
-                        instance,
-                        &tightened_bounds,
-                        &batch_fresh_selector_targets,
-                        &mut new_fixed,
-                        &mut dependent_assertions,
-                        VariableID::from(raw_id),
-                        val,
-                        atol,
-                        &mut changed,
-                    )?;
-                }
-                match outcome {
-                    PropagateOutcome::Active(reduced) => {
-                        batch_sos1_states.insert(id, SpecialRowState::ModifiedActive(reduced));
-                    }
-                    PropagateOutcome::Consumed(consumed) => {
-                        batch_sos1_states.insert(id, SpecialRowState::Consumed(consumed));
-                    }
-                    PropagateOutcome::Transformed { new, .. } => match new {},
-                }
-            }
-        }
-
-        // 5. Active Indicator constraints (single pass; Indicator never emits new variable fixings)
-        let mut active_indicator_replacements = BTreeMap::new();
-        let mut indicator_deactivations = BTreeMap::new();
-        let mut pending_indicator_promotions = Vec::new();
-        for (&id, indicator) in instance.indicator_constraint_collection.active() {
-            match indicator.plan_partial_evaluate(&new_fixed, atol)? {
-                IndicatorPartialEvaluateOutcome::Unchanged => {}
-                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
-                    active_indicator_replacements.insert(id, replacement);
-                }
-                IndicatorPartialEvaluateOutcome::Deactivate => {
-                    indicator_deactivations.insert(id, partial_evaluate_inactive_metadata());
-                }
-                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
-                    pending_indicator_promotions.push((id, constraint));
-                }
-            }
-        }
-
-        // 6. Validate total ID capacity for batch promotions + indicator-to-regular promotions
-        instance
-            .ensure_constraint_id_capacity(allocated_count + pending_indicator_promotions.len())?;
-        let mut promoted_indicator_constraints =
-            Vec::with_capacity(pending_indicator_promotions.len());
-        if !pending_indicator_promotions.is_empty() {
-            let base_id = match first_allocated_id {
-                Some(first) => first + allocated_count as u64,
-                None => instance.next_constraint_number()?,
-            };
-            for (offset, (indicator_id, constraint)) in
-                pending_indicator_promotions.into_iter().enumerate()
-            {
-                let new_id = ConstraintID::from(base_id + offset as u64);
-                indicator_deactivations
-                    .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
-                promoted_indicator_constraints.push((indicator_id, new_id, constraint));
-            }
-        }
-
-        // 7. Normalize dependencies read-only without copying the full fixed-values table
-        let (updated_dependencies, dep_fixed_values) = prepare_normalized_dependencies(
+        let indicator_updates = instance.plan_indicator_partial_evaluate(
+            &new_fixed,
+            atol,
+            allocated_count,
+            first_allocated_id,
+        )?;
+        let (dependency_plan, dep_fixed_values) = plan_dependency_commit(
             instance,
             &tightened_bounds,
-            &batch_fresh_selectors,
+            batch_fresh_selectors,
             &new_fixed,
             &isolated_fixed_selectors,
             dependent_assertions,
             atol,
         )?;
+        let (new_objective, active_constraint_replacements) = instance
+            .plan_objective_and_regular_replacements(&new_fixed, atol, |id| {
+                regular_deactivations.contains_key(&id)
+            })?;
 
-        // 8. Prepare objective and surviving active regular-constraint replacements
-        let new_objective = instance
-            .objective
-            .partial_evaluate_replacement(&new_fixed, atol)?;
-        let mut active_constraint_replacements = BTreeMap::new();
-        for (&id, constraint) in instance.constraint_collection.active() {
-            if regular_deactivations.contains_key(&id) {
-                continue;
-            }
-            if let Some(replacement) = constraint.partial_evaluate_replacement(&new_fixed, atol)? {
-                active_constraint_replacements.insert(id, replacement);
-            }
-        }
+        fold_batch_states(&mut batch_one_hots, batch_one_hot_states);
+        fold_batch_states(&mut batch_sos1s, batch_sos1_states);
 
-        // Fold batch-row state changes into batch_one_hots / batch_sos1s
-        for (id, state) in batch_one_hot_states {
-            let entry = batch_one_hots
-                .remove(&id)
-                .expect("batch OneHot state refers to a planned batch entry");
-            let context = match entry {
-                BatchSpecialInsert::Active { context, .. }
-                | BatchSpecialInsert::Consumed { context, .. } => context,
-            };
-            let updated = match state {
-                SpecialRowState::ModifiedActive(constraint) => BatchSpecialInsert::Active {
-                    constraint,
-                    context,
-                },
-                SpecialRowState::Consumed(inactive_constraint) => BatchSpecialInsert::Consumed {
-                    inactive_constraint,
-                    context,
-                },
-            };
-            batch_one_hots.insert(id, updated);
-        }
-        for (id, state) in batch_sos1_states {
-            let entry = batch_sos1s
-                .remove(&id)
-                .expect("batch SOS1 state refers to a planned batch entry");
-            let context = match entry {
-                BatchSpecialInsert::Active { context, .. }
-                | BatchSpecialInsert::Consumed { context, .. } => context,
-            };
-            let updated = match state {
-                SpecialRowState::ModifiedActive(constraint) => BatchSpecialInsert::Active {
-                    constraint,
-                    context,
-                },
-                SpecialRowState::Consumed(inactive_constraint) => BatchSpecialInsert::Consumed {
-                    inactive_constraint,
-                    context,
-                },
-            };
-            batch_sos1s.insert(id, updated);
-        }
-
-        let mut existing_one_hot_replacements = BTreeMap::new();
-        let mut existing_one_hot_deactivations = BTreeMap::new();
-        for (id, state) in existing_one_hot_states {
-            match state {
-                SpecialRowState::ModifiedActive(reduced) => {
-                    existing_one_hot_replacements.insert(id, reduced);
-                }
-                SpecialRowState::Consumed(consumed) => {
-                    if consumed != instance.one_hot_constraint_collection.active()[&id] {
-                        existing_one_hot_replacements.insert(id, consumed);
-                    }
-                    existing_one_hot_deactivations.insert(id, partial_evaluate_inactive_metadata());
-                }
-            }
-        }
-        let mut existing_sos1_replacements = BTreeMap::new();
-        let mut existing_sos1_deactivations = BTreeMap::new();
-        for (id, state) in existing_sos1_states {
-            match state {
-                SpecialRowState::ModifiedActive(reduced) => {
-                    existing_sos1_replacements.insert(id, reduced);
-                }
-                SpecialRowState::Consumed(consumed) => {
-                    if consumed != instance.sos1_constraint_collection.active()[&id] {
-                        existing_sos1_replacements.insert(id, consumed);
-                    }
-                    existing_sos1_deactivations.insert(id, partial_evaluate_inactive_metadata());
-                }
-            }
-        }
+        let (existing_one_hot_replacements, existing_one_hot_deactivations) = split_existing_states(
+            instance.one_hot_constraint_collection.active(),
+            existing_one_hot_states,
+        );
+        let (existing_sos1_replacements, existing_sos1_deactivations) = split_existing_states(
+            instance.sos1_constraint_collection.active(),
+            existing_sos1_states,
+        );
 
         let mut merged_new_fixed_values = BTreeMap::new();
         for (&raw_id, &val) in &new_fixed.entries {
@@ -806,10 +679,8 @@ impl PreparedReifiedCommit {
             existing_one_hot_deactivations,
             existing_sos1_replacements,
             existing_sos1_deactivations,
-            active_indicator_replacements,
-            indicator_deactivations,
-            promoted_indicator_constraints,
-            updated_dependencies: Some(updated_dependencies),
+            indicator_updates,
+            dependency_plan,
         })
     }
 
@@ -829,10 +700,8 @@ impl PreparedReifiedCommit {
             existing_one_hot_deactivations,
             existing_sos1_replacements,
             existing_sos1_deactivations,
-            active_indicator_replacements,
-            indicator_deactivations,
-            promoted_indicator_constraints,
-            updated_dependencies,
+            indicator_updates,
+            dependency_plan,
         } = self;
 
         if !tightened_bounds.is_empty() {
@@ -861,116 +730,35 @@ impl PreparedReifiedCommit {
                 .expect("regular constraint replacements target surviving active rows");
         }
 
-        if !existing_one_hot_replacements.is_empty() {
-            instance
-                .one_hot_constraint_collection
-                .replace_active_rows(existing_one_hot_replacements)
-                .expect("existing OneHot replacements target active rows");
-        }
-        if !existing_one_hot_deactivations.is_empty() {
-            instance
-                .one_hot_constraint_collection
-                .move_active_rows_to_inactive_with_reasons(existing_one_hot_deactivations)
-                .expect("existing OneHot deactivations target active rows");
-        }
-        for (id, entry) in batch_one_hots {
-            match entry {
-                BatchSpecialInsert::Active {
-                    constraint,
-                    context,
-                } => {
-                    instance
-                        .one_hot_constraint_collection
-                        .insert_active_with_context(id, constraint, context)
-                        .expect("fresh OneHot IDs were validated before commit");
-                }
-                BatchSpecialInsert::Consumed {
-                    inactive_constraint,
-                    context,
-                } => {
-                    instance
-                        .one_hot_constraint_collection
-                        .insert_inactive_with_context(
-                            id,
-                            inactive_constraint,
-                            partial_evaluate_inactive_metadata(),
-                            context,
-                        )
-                        .expect("fresh OneHot IDs were validated before commit");
-                }
+        commit_special_collection_updates(
+            &mut instance.one_hot_constraint_collection,
+            existing_one_hot_replacements,
+            existing_one_hot_deactivations,
+            batch_one_hots,
+        );
+        commit_special_collection_updates(
+            &mut instance.sos1_constraint_collection,
+            existing_sos1_replacements,
+            existing_sos1_deactivations,
+            batch_sos1s,
+        );
+        instance.commit_indicator_updates(indicator_updates);
+
+        match dependency_plan {
+            DependencyCommitPlan::Unchanged => {}
+            DependencyCommitPlan::AppendFreshSelectors(batch_fresh_selectors) => {
+                let dependencies =
+                    std::mem::take(&mut instance.decision_variable_dependency)
+                        .into_iter()
+                        .chain(batch_fresh_selectors.into_iter().map(|(selector, member)| {
+                            (selector, fresh_selector_assignment(member))
+                        }));
+                instance.decision_variable_dependency = AcyclicAssignments::new(dependencies)
+                    .expect("isolated fresh selectors preserve acyclic dependencies");
             }
-        }
-
-        if !existing_sos1_replacements.is_empty() {
-            instance
-                .sos1_constraint_collection
-                .replace_active_rows(existing_sos1_replacements)
-                .expect("existing SOS1 replacements target active rows");
-        }
-        if !existing_sos1_deactivations.is_empty() {
-            instance
-                .sos1_constraint_collection
-                .move_active_rows_to_inactive_with_reasons(existing_sos1_deactivations)
-                .expect("existing SOS1 deactivations target active rows");
-        }
-        for (id, entry) in batch_sos1s {
-            match entry {
-                BatchSpecialInsert::Active {
-                    constraint,
-                    context,
-                } => {
-                    instance
-                        .sos1_constraint_collection
-                        .insert_active_with_context(id, constraint, context)
-                        .expect("fresh SOS1 IDs were validated before commit");
-                }
-                BatchSpecialInsert::Consumed {
-                    inactive_constraint,
-                    context,
-                } => {
-                    instance
-                        .sos1_constraint_collection
-                        .insert_inactive_with_context(
-                            id,
-                            inactive_constraint,
-                            partial_evaluate_inactive_metadata(),
-                            context,
-                        )
-                        .expect("fresh SOS1 IDs were validated before commit");
-                }
+            DependencyCommitPlan::Replace(dependencies) => {
+                instance.decision_variable_dependency = dependencies;
             }
-        }
-
-        if !active_indicator_replacements.is_empty() {
-            instance
-                .indicator_constraint_collection
-                .replace_active_rows(active_indicator_replacements)
-                .expect("indicator replacements target active rows");
-        }
-        if !indicator_deactivations.is_empty() {
-            instance
-                .indicator_constraint_collection
-                .move_active_rows_to_inactive_with_reasons(indicator_deactivations)
-                .expect("indicator deactivations target active rows");
-        }
-        for (indicator_id, new_id, constraint) in promoted_indicator_constraints {
-            let mut context = instance
-                .indicator_constraint_collection
-                .context()
-                .collect_for(indicator_id);
-            context
-                .provenance
-                .push(crate::constraint::Provenance::IndicatorConstraint(
-                    indicator_id,
-                ));
-            instance
-                .constraint_collection
-                .insert_active_with_context(new_id, constraint, context)
-                .expect("promoted indicator regular constraint IDs were pre-allocated");
-        }
-
-        if let Some(dependencies) = updated_dependencies {
-            instance.decision_variable_dependency = dependencies;
         }
 
         debug_assert!(instance

@@ -11,7 +11,7 @@ use crate::{
     MissingStateEntries, Propagate, PropagateOutcome, UnknownStateEntries,
     UnverifiableDependentAssertion, VariableIDSet,
 };
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 fn ensure_state_value_is_finite(var_id: u64, value: f64) -> Result<()> {
     if !value.is_finite() {
@@ -221,6 +221,89 @@ pub fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveCon
     metadata
 }
 
+#[derive(Debug, Default)]
+pub(super) struct PlannedIndicatorUpdates {
+    pub active_replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
+    pub deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
+    pub promoted_constraints: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
+}
+
+pub(super) struct NormalizedDependencies {
+    pub remaining: AcyclicAssignments,
+    pub derived_fixed: BTreeMap<VariableID, f64>,
+    pub eval_state: v1::State,
+}
+
+pub(super) fn normalize_dependencies<'a>(
+    assignments: AcyclicAssignments,
+    mut eval_state: v1::State,
+    existing_fixed: &BTreeMap<VariableID, f64>,
+    mut assertions: BTreeMap<VariableID, f64>,
+    atol: ATol,
+    mut get_variable: impl FnMut(VariableID) -> Result<Cow<'a, DecisionVariable>>,
+) -> Result<NormalizedDependencies> {
+    let mut derived_fixed = BTreeMap::new();
+    let mut remaining_assignments = Vec::new();
+
+    for (id, function) in assignments.into_evaluation_order() {
+        if !existing_fixed.is_empty() {
+            for req_id in function.required_ids() {
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    eval_state.entries.entry(req_id.into_inner())
+                {
+                    if let Some(&val) = existing_fixed.get(&req_id) {
+                        entry.insert(val);
+                    }
+                }
+            }
+        }
+
+        let replacement = function
+            .partial_evaluate_replacement(&eval_state, atol)
+            .map_err(|error| normalize_dependency_partial_evaluation_error(id, error))?;
+        let function = replacement.unwrap_or_else(|| function.normalize());
+        let required_ids = function.required_ids();
+
+        if required_ids.is_empty() {
+            let value = function
+                .evaluate(&v1::State::default(), atol)
+                .map_err(|error| dependent_function_evaluation_error(id, error))?;
+            if !value.is_finite() {
+                crate::bail!(
+                    { id = ?id, value },
+                    "dependent variable {id:?} evaluated to non-finite value: {value}",
+                );
+            }
+            if let Some(asserted_value) = assertions.remove(&id) {
+                if !values_are_consistent(asserted_value, value, atol) {
+                    return Err(InconsistentDependentValue {
+                        id,
+                        state_value: asserted_value,
+                        dependency_value: value,
+                    }
+                    .into());
+                }
+            }
+            let dv = get_variable(id)?;
+            dv.check_value_consistency(id, value, atol)?;
+            let value = canonicalize_state_value(&dv, value, atol);
+            derived_fixed.insert(id, value);
+            eval_state.entries.insert(id.into_inner(), value);
+        } else {
+            if assertions.remove(&id).is_some() {
+                return Err(UnverifiableDependentAssertion { id, required_ids }.into());
+            }
+            remaining_assignments.push((id, function));
+        }
+    }
+
+    Ok(NormalizedDependencies {
+        remaining: AcyclicAssignments::new(remaining_assignments)?,
+        derived_fixed,
+        eval_state,
+    })
+}
+
 enum PartialEvaluatePlan {
     FixedValuesOnly {
         fixed_values: BTreeMap<VariableID, f64>,
@@ -229,9 +312,7 @@ enum PartialEvaluatePlan {
         fixed_values: BTreeMap<VariableID, f64>,
         objective: Option<Function>,
         active_constraint_replacements: BTreeMap<ConstraintID, Constraint>,
-        active_indicator_replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
-        indicator_deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
-        promoted_constraints: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
+        indicator_updates: PlannedIndicatorUpdates,
     },
 }
 
@@ -250,57 +331,16 @@ impl PartialEvaluatePlan {
         let fixed_values = Self::prepare_fixed_values(instance, state, atol)?;
         let evaluation_state = Self::evaluation_state(instance, &fixed_values);
 
-        let objective = instance
-            .objective
-            .partial_evaluate_replacement(&evaluation_state, atol)?;
-
-        let mut active_constraint_replacements = BTreeMap::new();
-        for (&id, constraint) in instance.constraint_collection.active() {
-            let Some(replacement) =
-                constraint.partial_evaluate_replacement(&evaluation_state, atol)?
-            else {
-                continue;
-            };
-            active_constraint_replacements.insert(id, replacement);
-        }
-
-        let mut active_indicator_replacements = BTreeMap::new();
-        let mut indicator_deactivations = BTreeMap::new();
-        let mut pending_promotions = Vec::new();
-        for (&id, indicator) in instance.indicator_constraint_collection.active() {
-            match indicator.plan_partial_evaluate(&evaluation_state, atol)? {
-                IndicatorPartialEvaluateOutcome::Unchanged => {}
-                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
-                    active_indicator_replacements.insert(id, replacement);
-                }
-                IndicatorPartialEvaluateOutcome::Deactivate => {
-                    indicator_deactivations.insert(id, partial_evaluate_inactive_metadata());
-                }
-                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
-                    pending_promotions.push((id, constraint));
-                }
-            }
-        }
-
-        instance.ensure_constraint_id_capacity(pending_promotions.len())?;
-        let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
-        if !pending_promotions.is_empty() {
-            let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
-            for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
-                let new_id = ConstraintID::from(first_new_id + offset as u64);
-                indicator_deactivations
-                    .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
-                promoted_constraints.push((indicator_id, new_id, constraint));
-            }
-        }
+        let (objective, active_constraint_replacements) =
+            instance.plan_objective_and_regular_replacements(&evaluation_state, atol, |_| false)?;
+        let indicator_updates =
+            instance.plan_indicator_partial_evaluate(&evaluation_state, atol, 0, None)?;
 
         Ok(Some(Self::Replacement {
             fixed_values,
             objective,
             active_constraint_replacements,
-            active_indicator_replacements,
-            indicator_deactivations,
-            promoted_constraints,
+            indicator_updates,
         }))
     }
 
@@ -611,6 +651,105 @@ impl Instance {
         self.partial_evaluate_fallback_in_place(state, atol)
     }
 
+    pub(super) fn plan_objective_and_regular_replacements(
+        &self,
+        eval_state: &v1::State,
+        atol: ATol,
+        skip_regular: impl Fn(ConstraintID) -> bool,
+    ) -> Result<(Option<Function>, BTreeMap<ConstraintID, Constraint>)> {
+        let objective = self
+            .objective
+            .partial_evaluate_replacement(eval_state, atol)?;
+        let mut active_constraint_replacements = BTreeMap::new();
+        for (&id, constraint) in self.constraint_collection.active() {
+            if skip_regular(id) {
+                continue;
+            }
+            if let Some(replacement) = constraint.partial_evaluate_replacement(eval_state, atol)? {
+                active_constraint_replacements.insert(id, replacement);
+            }
+        }
+        Ok((objective, active_constraint_replacements))
+    }
+
+    pub(super) fn plan_indicator_partial_evaluate(
+        &self,
+        eval_state: &v1::State,
+        atol: ATol,
+        reserved_count: usize,
+        first_reserved_id: Option<u64>,
+    ) -> Result<PlannedIndicatorUpdates> {
+        let mut active_replacements = BTreeMap::new();
+        let mut deactivations = BTreeMap::new();
+        let mut pending_promotions = Vec::new();
+        for (&id, indicator) in self.indicator_constraint_collection.active() {
+            match indicator.plan_partial_evaluate(eval_state, atol)? {
+                IndicatorPartialEvaluateOutcome::Unchanged => {}
+                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
+                    active_replacements.insert(id, replacement);
+                }
+                IndicatorPartialEvaluateOutcome::Deactivate => {
+                    deactivations.insert(id, partial_evaluate_inactive_metadata());
+                }
+                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
+                    pending_promotions.push((id, constraint));
+                }
+            }
+        }
+
+        self.ensure_constraint_id_capacity(reserved_count + pending_promotions.len())?;
+        let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
+        if !pending_promotions.is_empty() {
+            let base_id = match first_reserved_id {
+                Some(first) => first + reserved_count as u64,
+                None => self.maximum_constraint_number().map_or(0, |id| id + 1),
+            };
+            for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
+                let new_id = ConstraintID::from(base_id + offset as u64);
+                deactivations.insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
+                promoted_constraints.push((indicator_id, new_id, constraint));
+            }
+        }
+
+        Ok(PlannedIndicatorUpdates {
+            active_replacements,
+            deactivations,
+            promoted_constraints,
+        })
+    }
+
+    pub(super) fn commit_indicator_updates(&mut self, updates: PlannedIndicatorUpdates) {
+        let PlannedIndicatorUpdates {
+            active_replacements,
+            deactivations,
+            promoted_constraints,
+        } = updates;
+        if !active_replacements.is_empty() {
+            self.indicator_constraint_collection
+                .replace_active_rows(active_replacements)
+                .expect("planned indicator replacements target active indicator IDs");
+        }
+        if !deactivations.is_empty() {
+            self.indicator_constraint_collection
+                .move_active_rows_to_inactive_with_reasons(deactivations)
+                .expect("planned indicator deactivations target active indicator IDs");
+        }
+        for (indicator_id, new_id, constraint) in promoted_constraints {
+            let mut context = self
+                .indicator_constraint_collection
+                .context()
+                .collect_for(indicator_id);
+            context
+                .provenance
+                .push(crate::constraint::Provenance::IndicatorConstraint(
+                    indicator_id,
+                ));
+            self.constraint_collection
+                .insert_active_with_context(new_id, constraint, context)
+                .expect("planned indicator promotions pre-allocated fresh regular constraint IDs");
+        }
+    }
+
     fn commit_partial_evaluate_plan(&mut self, plan: PartialEvaluatePlan, atol: ATol) {
         match plan {
             PartialEvaluatePlan::FixedValuesOnly { fixed_values } => {
@@ -621,9 +760,7 @@ impl Instance {
                 fixed_values,
                 objective,
                 active_constraint_replacements,
-                active_indicator_replacements,
-                indicator_deactivations,
-                promoted_constraints,
+                indicator_updates,
             } => {
                 self.decision_variables
                     .merge_validated_fixed_values(fixed_values, atol);
@@ -635,30 +772,7 @@ impl Instance {
                     .expect(
                         "partial-evaluate plan prepared replacements from active constraint IDs",
                     );
-                self.indicator_constraint_collection
-                    .replace_active_rows(active_indicator_replacements)
-                    .expect(
-                        "partial-evaluate plan prepared replacements from active indicator IDs",
-                    );
-                self.indicator_constraint_collection
-                    .move_active_rows_to_inactive_with_reasons(indicator_deactivations)
-                    .expect(
-                        "partial-evaluate plan prepared deactivations from active indicator IDs",
-                    );
-                for (indicator_id, new_id, constraint) in promoted_constraints {
-                    let mut context = self
-                        .indicator_constraint_collection
-                        .context()
-                        .collect_for(indicator_id);
-                    context
-                        .provenance
-                        .push(crate::constraint::Provenance::IndicatorConstraint(
-                            indicator_id,
-                        ));
-                    self.constraint_collection
-                        .insert_active_with_context(new_id, constraint, context)
-                        .expect("partial-evaluate plan pre-allocated fresh regular constraint IDs");
-                }
+                self.commit_indicator_updates(indicator_updates);
             }
         }
     }
@@ -731,60 +845,35 @@ impl Instance {
 
     fn normalize_constant_dependencies(
         &mut self,
-        mut assertions: BTreeMap<VariableID, f64>,
+        assertions: BTreeMap<VariableID, f64>,
         atol: ATol,
     ) -> Result<v1::State> {
-        let mut evaluation_state = fixed_values_state(self.fixed_decision_variable_values());
-        let mut remaining_assignments = Vec::new();
-
+        let evaluation_state = fixed_values_state(self.fixed_decision_variable_values());
         let dependency = std::mem::take(&mut self.decision_variable_dependency);
-        for (id, function) in dependency.into_evaluation_order() {
-            let replacement = function
-                .partial_evaluate_replacement(&evaluation_state, atol)
-                .map_err(|error| normalize_dependency_partial_evaluation_error(id, error))?;
-            let function = replacement.unwrap_or_else(|| function.normalize());
-            let required_ids = function.required_ids();
-
-            if required_ids.is_empty() {
-                let value = function
-                    .evaluate(&v1::State::default(), atol)
-                    .map_err(|error| dependent_function_evaluation_error(id, error))?;
-                if !value.is_finite() {
-                    crate::bail!(
-                        { id = ?id, value },
-                        "dependent variable {id:?} evaluated to non-finite value: {value}",
-                    );
-                }
-                if let Some(asserted_value) = assertions.remove(&id) {
-                    if !values_are_consistent(asserted_value, value, atol) {
-                        return Err(InconsistentDependentValue {
-                            id,
-                            state_value: asserted_value,
-                            dependency_value: value,
-                        }
-                        .into());
-                    }
-                }
-                let dv = self.decision_variables.get(&id).ok_or_else(|| {
-                    crate::error!(
-                        "Variable ID {id:?} in decision_variable_dependency is not in decision_variables"
-                    )
-                })?;
-                dv.check_value_consistency(id, value, atol)?;
-                let value = canonicalize_state_value(dv, value, atol);
-                self.decision_variables
-                    .ensure_fixed_value(id, value, atol)?;
-                evaluation_state.entries.insert(id.into_inner(), value);
-            } else {
-                if assertions.remove(&id).is_some() {
-                    return Err(UnverifiableDependentAssertion { id, required_ids }.into());
-                }
-                remaining_assignments.push((id, function));
-            }
+        let decision_variables = &self.decision_variables;
+        let normalized = normalize_dependencies(
+            dependency,
+            evaluation_state,
+            &BTreeMap::new(),
+            assertions,
+            atol,
+            |id| {
+                decision_variables
+                    .get(&id)
+                    .map(Cow::Borrowed)
+                    .ok_or_else(|| {
+                        crate::error!(
+                            "Variable ID {id:?} in decision_variable_dependency is not in decision_variables"
+                        )
+                    })
+            },
+        )?;
+        for (id, value) in normalized.derived_fixed {
+            self.decision_variables
+                .ensure_fixed_value(id, value, atol)?;
         }
-
-        self.decision_variable_dependency = AcyclicAssignments::new(remaining_assignments)?;
-        Ok(evaluation_state)
+        self.decision_variable_dependency = normalized.remaining;
+        Ok(normalized.eval_state)
     }
 }
 
@@ -3777,9 +3866,12 @@ mod tests {
 
         let state = v1::State::from(HashMap::from([(1, 4.0)]));
         let Some(PartialEvaluatePlan::Replacement {
-            active_indicator_replacements,
-            indicator_deactivations,
-            promoted_constraints,
+            indicator_updates:
+                PlannedIndicatorUpdates {
+                    active_replacements: active_indicator_replacements,
+                    deactivations: indicator_deactivations,
+                    promoted_constraints,
+                },
             ..
         }) = PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap()
         else {
