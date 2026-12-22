@@ -1,6 +1,7 @@
 //! Render propagation only after a contradiction. Limits apply to the display,
 //! never to the history or to the final conflicting constraint.
 use super::{PropagatedFixing, Propagation, PropagationReason, VariableID};
+use crate::{ConstraintID, InfeasibleDetected, Instance};
 use std::fmt::Write;
 
 const MAX_STEPS: usize = 10;
@@ -8,9 +9,66 @@ const FIRST_STEPS: usize = 3;
 const LAST_STEPS: usize = 5;
 const MAX_VALUES: usize = 5;
 
-impl Propagation<'_> {
+impl Propagation {
+    /// Restore the source row identity when an indicator was promoted.
+    pub fn constraint_error(
+        &self,
+        id: ConstraintID,
+        reason: InfeasibleDetected,
+        source: Option<&Instance>,
+    ) -> crate::Error {
+        if let Some(indicator) = self.promoted.get(&id) {
+            let row =
+                source.and_then(|s| s.indicator_constraint_collection.active().get(indicator));
+            return self.with_context(
+                reason.into(),
+                indicator,
+                source,
+                row.map(ToString::to_string),
+            );
+        }
+        let row = source.and_then(|s| s.constraint_collection.active().get(&id));
+        self.with_context(reason.into(), id, source, row.map(ToString::to_string))
+    }
+
+    /// Attach the fixing history only to a mathematical contradiction.
+    pub fn with_context(
+        &self,
+        error: crate::Error,
+        id: impl std::fmt::Debug,
+        source: Option<&Instance>,
+        original: Option<String>,
+    ) -> crate::Error {
+        if !error.is::<crate::InfeasibleDetected>() {
+            return error;
+        }
+        let conflict = match original {
+            Some(row) => format!("{id:?}  {row}"),
+            None => format!("{id:?}"),
+        };
+        let Some(history) = self.history() else {
+            return error.context(format!("Partial evaluation failed at {conflict}"));
+        };
+        let heading = format!("Partial evaluation failed at {id:?}");
+        let (steps, full_steps) = self.trace(&history, source);
+        let full_explanation = full_steps.map(|full| {
+            format!("{heading}: Propagation: {full}\n  Conflict in {conflict}: {error:#}")
+        });
+        error
+            .context(format!("{steps}\n  Conflict in {conflict}"))
+            .context(crate::InfeasibilityDerivation::Propagation {
+                history,
+                full_explanation,
+            })
+            .context(heading)
+    }
+
     /// Return the displayed trace and, only if it differs, the complete trace.
-    pub(super) fn trace(&self, history: &[PropagatedFixing]) -> (String, Option<String>) {
+    fn trace(
+        &self,
+        history: &[PropagatedFixing],
+        source: Option<&Instance>,
+    ) -> (String, Option<String>) {
         // Each consumed row contributes one group of simultaneous fixings.
         let groups = || history.chunk_by(|a, b| a.reason == b.reason);
         let count = groups().count();
@@ -23,13 +81,13 @@ impl Propagation<'_> {
             let (row, members) = match group[0].reason {
                 PropagationReason::Sos1(id) => (
                     format!("{id:?}"),
-                    self.source
+                    source
                         .and_then(|s| s.sos1_constraint_collection.active().get(&id))
                         .map(|row| &row.variables),
                 ),
                 PropagationReason::OneHot(id) => (
                     format!("{id:?}"),
-                    self.source
+                    source
                         .and_then(|s| s.one_hot_constraint_collection.active().get(&id))
                         .map(|row| &row.variables),
                 ),

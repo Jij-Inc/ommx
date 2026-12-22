@@ -1,3 +1,5 @@
+//! Properties and regression cases for partial evaluation.
+use crate::instance::fixtures::binary_chain;
 use crate::{
     coeff, linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
     DecisionVariable, Evaluate, InfeasibilityDerivation, InfeasibleDetected, Instance,
@@ -341,37 +343,6 @@ proptest! {
             }
         }
     }
-}
-
-// x0 = 1 forces x1 = 0 via SOS1, then x2 = 1 via OneHot. These are exact
-// implications for canonical binary values at atol < 1/2. The regular row
-// x2 = 0 (or x2 <= 0) can therefore contradict even a single supplied fixing.
-fn binary_chain(equality: bool) -> Instance {
-    let x2 = linear!(2).into();
-    let row = if equality {
-        Constraint::equal_to_zero(x2)
-    } else {
-        Constraint::less_than_or_equal_to_zero(x2)
-    };
-    Instance::builder()
-        .sense(Sense::Minimize)
-        .objective(crate::Function::Zero)
-        .decision_variables(
-            (0..3)
-                .map(|i| (i.into(), DecisionVariable::binary()))
-                .collect(),
-        )
-        .active_constraints(BTreeMap::from([(9.into(), row)]))
-        .active_sos1_constraints(BTreeMap::from([(
-            7.into(),
-            Sos1Constraint::new([0.into(), 1.into()].into()).unwrap(),
-        )]))
-        .active_one_hot_constraints(BTreeMap::from([(
-            8.into(),
-            OneHotConstraint::new([1.into(), 2.into()].into()).unwrap(),
-        )]))
-        .build()
-        .unwrap()
 }
 
 #[test]
