@@ -21,16 +21,14 @@ pub enum PromotionOutcome<Id> {
     /// Promoted to a special constraint.
     Promoted {
         /// The new special constraint. Fixing other variables may already have
-        /// removed some of its members or deactivated it.
+        /// simplified or deactivated it.
         id: Id,
-        /// Why SOS1 selectors were promoted in place of their members, for humans
-        /// to read; `None` if this did not happen. See
-        /// [`Instance::promote_sos1_big_m_after_partial_evaluation`].
+        /// Why the promoted constraint is weaker than the one requested, for humans
+        /// to read; `None` if it was promoted as requested.
         downgrade_reason: Option<String>,
     },
-    /// Fixed values already decide which member, if any, can be nonzero, so there
-    /// is nothing left to promote. Other variables of the request may have been
-    /// fixed as a result.
+    /// Given the fixed values, nothing is left for a special constraint to
+    /// express. Other variables of the request may have been fixed as a result.
     NoPromotionNeeded,
     /// The request contradicts fixed values or variable domains, so the instance
     /// has no feasible point.
