@@ -221,12 +221,15 @@ impl Instance {
         let mut checks = ConstantChecks::default();
         // Inspect the residual while its original row is still available.
         // A later substitution failure still takes precedence over these checks.
-        let mut rows = std::mem::take(&mut self.constraint_collection);
-        rows.substitute_active_rows(&normalized_state, atol, |id, original, residual| {
-            checks.check(residual, atol, |reason| {
-                propagation.constraint_error(&self, id, original, reason)
-            });
-        })?;
+        let rows = std::mem::take(&mut self.constraint_collection).substitute_active_rows(
+            &normalized_state,
+            atol,
+            |id, original, residual| {
+                checks.check(residual, atol, |reason| {
+                    propagation.constraint_error(&self, id, original, reason)
+                });
+            },
+        )?;
         checks.finish()?;
         self.constraint_collection = rows;
         // Reporting expressions retain their source variables. Evaluation
