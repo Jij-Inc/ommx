@@ -1,6 +1,6 @@
 //! Indicator constraints (`y = trigger_value => f(x) <= 0` or `= 0`).
 
-use crate::{Constraint, Equality, Linear, OrderedMap, Scalar, Tolerance, VariableID};
+use crate::{Equality, Linear, VariableID};
 
 /// Binary value of the indicator variable that activates an [`IndicatorConstraint`].
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -11,49 +11,6 @@ pub enum IndicatorTriggerValue {
     /// Constraint body is enforced when `y = 1`.
     One,
 }
-
-/// Outcome of propagating fixed values through an [`IndicatorConstraint`].
-#[derive(Clone)]
-#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialEq, Eq))]
-pub enum IndicatorPropagateOutcome<N> {
-    /// Trigger variable remains unfixed; the body was partially evaluated.
-    Active(IndicatorConstraint<N>),
-    /// Trigger variable was fixed to the non-triggering value (vacuous).
-    Deactivated,
-    /// Trigger variable was fixed to the triggering value; body becomes a regular constraint.
-    PromotedToRegular(Constraint<N>),
-}
-
-/// Error returned when propagating fixed values through an [`IndicatorConstraint`].
-#[derive(Clone)]
-#[cfg_attr(any(test, feature = "std-fmt"), derive(Debug, PartialEq, Eq))]
-#[non_exhaustive]
-pub enum IndicatorPropagateError<N> {
-    /// The indicator trigger variable was fixed to a value not interpretable as binary.
-    InvalidTriggerValue(VariableID, N),
-    /// Partial evaluation of the indicator body overflowed to a non-finite value.
-    ArithmeticOverflow,
-}
-
-#[cfg(any(test, feature = "std-fmt"))]
-impl<N: core::fmt::Display> core::fmt::Display for IndicatorPropagateError<N> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            IndicatorPropagateError::InvalidTriggerValue(var_id, val) => {
-                write!(
-                    f,
-                    "indicator variable {var_id} has invalid binary value {val}"
-                )
-            }
-            IndicatorPropagateError::ArithmeticOverflow => {
-                f.write_str("arithmetic overflow while partially evaluating indicator body")
-            }
-        }
-    }
-}
-
-#[cfg(any(test, feature = "std-fmt"))]
-impl<N: core::fmt::Debug + core::fmt::Display> std::error::Error for IndicatorPropagateError<N> {}
 
 /// An affine indicator constraint: `y = trigger_value => f(x) <equality> 0`.
 ///
@@ -105,58 +62,5 @@ impl<N> IndicatorConstraint<N> {
     /// Borrow the affine body `f(x)`.
     pub fn function(&self) -> &Linear<N> {
         &self.function
-    }
-}
-
-impl<N: Scalar> IndicatorConstraint<N> {
-    /// Propagate fixed variable values through this indicator constraint.
-    ///
-    /// - If `indicator_variable` is fixed to the triggering value, partially
-    ///   evaluates the body and returns [`IndicatorPropagateOutcome::PromotedToRegular`].
-    /// - If `indicator_variable` is fixed to the non-triggering value, returns
-    ///   [`IndicatorPropagateOutcome::Deactivated`].
-    /// - If `indicator_variable` is unfixed, partially evaluates the body and
-    ///   returns [`IndicatorPropagateOutcome::Active`].
-    pub fn propagate(
-        &self,
-        fixed: &OrderedMap<VariableID, N>,
-        tol: &Tolerance<N>,
-    ) -> Result<IndicatorPropagateOutcome<N>, IndicatorPropagateError<N>> {
-        if let Some(val) = fixed.get(self.indicator_variable) {
-            let zero = N::zero();
-            let one = N::one();
-            let is_zero = tol.approx_eq(val, &zero);
-            let is_one = tol.approx_eq(val, &one);
-            if !val.is_finite() || (!is_zero && !is_one) {
-                return Err(IndicatorPropagateError::InvalidTriggerValue(
-                    self.indicator_variable,
-                    val.clone(),
-                ));
-            }
-            let active = match self.trigger_value {
-                IndicatorTriggerValue::Zero => is_zero,
-                IndicatorTriggerValue::One => is_one,
-            };
-            if active {
-                let body = match self.function.partial_evaluate(fixed) {
-                    Ok(f) => f,
-                    Err(_) => return Err(IndicatorPropagateError::ArithmeticOverflow),
-                };
-                return Ok(IndicatorPropagateOutcome::PromotedToRegular(
-                    Constraint::new(self.equality, body),
-                ));
-            }
-            return Ok(IndicatorPropagateOutcome::Deactivated);
-        }
-        let body = match self.function.partial_evaluate(fixed) {
-            Ok(f) => f,
-            Err(_) => return Err(IndicatorPropagateError::ArithmeticOverflow),
-        };
-        Ok(IndicatorPropagateOutcome::Active(Self::new(
-            self.indicator_variable,
-            self.trigger_value,
-            self.equality,
-            body,
-        )))
     }
 }

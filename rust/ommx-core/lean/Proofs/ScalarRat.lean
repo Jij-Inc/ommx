@@ -103,12 +103,6 @@ theorem ok_eq_ok_iff {α : Type} {a b : α} : (ok a = ok b) ↔ a = b :=
     collections.OrderedSet.Insts.CoreCloneClone.clone
   simp
 
-@[simp] theorem plannedOneHot_clone_eq_ok (p : promotion.PlannedOneHot) :
-    promotion.PlannedOneHot.Insts.CoreCloneClone.clone p = ok p := by
-  unfold promotion.PlannedOneHot.Insts.CoreCloneClone.clone
-  simp [id.ConstraintID.Insts.CoreCloneClone.clone,
-    id.OneHotConstraintID.Insts.CoreCloneClone.clone]
-
 @[simp] theorem approx_eq_exact (a b : ℚ) :
     tolerance.Tolerance.approx_eq ratScalar exactTol a b = ok (decide (a = b)) := by
   unfold tolerance.Tolerance.approx_eq

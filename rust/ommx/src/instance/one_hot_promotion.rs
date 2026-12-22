@@ -16,9 +16,11 @@
 //! never clones the [`Instance`] and cannot return a recoverable error.
 
 use super::Instance;
+#[cfg(test)]
+use crate::{Coefficient, LinearMonomial, VariableID, VariableIDSet};
 use crate::{
-    Coefficient, ConstraintContext, ConstraintID, Equality, InactiveConstraintMetadata, Kind,
-    LinearMonomial, OneHotConstraint, OneHotConstraintID, VariableID, VariableIDSet,
+    ConstraintContext, ConstraintID, InactiveConstraintMetadata, OneHotConstraint,
+    OneHotConstraintID,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -423,93 +425,18 @@ impl Instance {
         &self,
         source_constraint_id: ConstraintID,
     ) -> crate::Result<(OneHotConstraint, ConstraintContext)> {
-        let source = self
-            .constraint_collection
-            .active()
-            .get(&source_constraint_id)
-            .ok_or_else(|| {
-                crate::error!(
-                    { ?source_constraint_id },
-                    "Active regular constraint {:?} was not found",
-                    source_constraint_id
-                )
-            })?;
-        if source.equality != Equality::EqualToZero {
-            crate::bail!(
-                { ?source_constraint_id },
-                "Regular constraint {:?} is not an equality-to-zero constraint",
-                source_constraint_id
-            );
-        }
-
-        let linear = source.function().as_linear().ok_or_else(|| {
-            crate::error!(
-                { ?source_constraint_id },
-                "Regular constraint {:?} is not exactly linear",
-                source_constraint_id
-            )
-        })?;
-        let coefficients: BTreeMap<VariableID, Coefficient> = linear.linear_terms().collect();
-        let support: VariableIDSet = coefficients.keys().copied().collect();
-        if support.is_empty() {
-            crate::bail!(
-                { ?source_constraint_id },
-                "Regular constraint {source_constraint_id:?} has no one-hot members"
-            );
-        }
-
-        for &variable_id in &support {
-            let variable = self.decision_variables.get(&variable_id).ok_or_else(|| {
-                crate::error!(
-                    { ?variable_id },
-                    "One-hot promotion member {variable_id:?} is not a decision variable"
-                )
-            })?;
-            if variable.kind() != Kind::Binary {
-                crate::bail!(
-                    { ?variable_id, kind = ?variable.kind() },
-                    "One-hot promotion member {variable_id:?} must be binary"
-                );
-            }
-        }
-
-        let common_coefficient = coefficients
-            .values()
-            .next()
-            .copied()
-            .expect("non-empty verified support has a coefficient");
-        if coefficients
-            .values()
-            .any(|&coefficient| coefficient != common_coefficient)
-        {
-            crate::bail!(
-                { ?source_constraint_id },
-                "Regular constraint {:?} does not use one common coefficient for all one-hot members",
-                source_constraint_id
-            );
-        }
-
-        let constant = linear.get(&LinearMonomial::Constant);
-        if constant != Some(-common_coefficient) {
-            crate::bail!(
-                {
-                    ?source_constraint_id,
-                    ?constant,
-                    expected = ?(-common_coefficient)
-                },
-                "Regular constraint {:?} has constant coefficient {constant:?}, expected {:?}",
-                source_constraint_id,
-                -common_coefficient
-            );
-        }
-
-        let one_hot_constraint = OneHotConstraint::new(support)
-            .expect("candidate support was checked as non-empty before construction");
+        use super::promotion_view::{from_core_var_set, OmmxPromotionView};
+        let candidate = ommx_core::build_one_hot_promotion_candidate(
+            &OmmxPromotionView::new(self, &BTreeMap::new()),
+            ommx_core::ConstraintID::new(source_constraint_id.into_inner()),
+        )
+        .map_err(|error| crate::error!("{error}"))?;
+        let one_hot_constraint = OneHotConstraint::new(from_core_var_set(candidate.variables()))
+            .expect("validated core candidate has nonempty members");
         let context = self
             .constraint_collection
             .context()
             .collect_for(source_constraint_id);
-
         Ok((one_hot_constraint, context))
     }
 }

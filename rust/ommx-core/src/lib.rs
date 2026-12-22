@@ -1,4 +1,4 @@
-//! Formalization-ready generic instance-transformation core for OMMX.
+//! Scalar-generic native promotion validators for OMMX instances.
 //!
 //! With `--no-default-features`, this crate has zero external dependencies and
 //! compiles strictly within the Rust subset extracted to Lean by Charon/Aeneas.
@@ -37,30 +37,17 @@ pub use decision_variable::{DecisionVariable, DecisionVariableError, Kind};
 pub use id::{
     ConstraintID, IdKey, IndicatorConstraintID, OneHotConstraintID, Sos1ConstraintID, VariableID,
 };
-pub use indicator::{
-    IndicatorConstraint, IndicatorPropagateError, IndicatorPropagateOutcome, IndicatorTriggerValue,
-};
-pub use instance::{
-    IndicatorConversionError, Instance, InstanceError, LoweredIndicator, OneHotReificationReport,
-    Sos1ReificationReport,
-};
+pub use indicator::{IndicatorConstraint, IndicatorTriggerValue};
+pub use instance::{Instance, InstanceError};
 pub use linear::{Linear, LinearError};
-pub use one_hot::{
-    OneHotConstraint, OneHotConstraintError, OneHotPropagateError, OneHotPropagateOutcome,
-};
+pub use one_hot::{OneHotConstraint, OneHotConstraintError};
 pub use promotion::{
-    build_one_hot_promotion_candidate, is_one_hot_determined, may_satisfy_binary_sum,
-    plan_promote_one_hot, plan_reify_and_promote_one_hot, BatchInfeasibility,
-    BatchOperationalError, OneHotPromotionError, OneHotReificationPlan, OneHotReifyError,
-    PlannedOneHot, PromotionView, RegularRowLookup, ReifiedPromotion, ReifyBatchError,
+    build_one_hot_promotion_candidate, OneHotPromotionError, PromotionView, RegularRowLookup,
 };
 pub use scalar::Scalar;
-pub use sos1::{
-    DependencyExpr, Sos1Constraint, Sos1ConstraintError, Sos1PropagateError, Sos1PropagateOutcome,
-};
+pub use sos1::{DependencyExpr, Sos1Constraint, Sos1ConstraintError};
 pub use sos1_promotion::{
-    is_sos1_determined, plan_promote_sos1_big_m, plan_reify_and_promote_sos1_big_m,
-    PlannedSos1BigM, SelectorObstacle, Sos1BatchPlan, Sos1BigMSelectorClaim, Sos1LinkSide,
-    Sos1PromotionError, Sos1ReificationPlan, Sos1ReifyError,
+    build_sos1_candidate, SelectorObstacle, Sos1BigMSelectorClaim, Sos1Candidate, Sos1LinkSide,
+    Sos1PromotionError,
 };
 pub use tolerance::{Tolerance, ToleranceError};

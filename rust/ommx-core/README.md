@@ -1,19 +1,20 @@
 # `ommx-core`
 
-Minimal-dependency, scalar-generic (`f64`, `f32`, `num::BigRational`) core of
-OMMX's instance model and mathematical transformations, structured for direct
-Rust → Lean 4 translation via [Charon](https://github.com/AeneasVerif/charon)
-and [Aeneas](https://github.com/AeneasVerif/aeneas).
+Scalar-generic validators for native OneHot and SOS1 Big-M promotion in an
+instance. `ommx` calls these validators through a read-only `PromotionView`;
+its batch planning and application code remain in `ommx`.
 
-> [!NOTE]
-> `ommx-core` is versioned independently as `0.x.y`. Its implementation is
-> stable, but its public API is experimental and may change in any `0.x` minor
-> release.
+Charon and Aeneas translate the validators to Lean 4. The retained theorems
+prove exact rational candidate semantics: OneHot satisfaction and reconstruction of its source equality, and SOS1
+satisfaction, implied bounds, and source-row reconstruction with canonical
+fresh selectors. They do not prove floating-point execution,
+fixed-variable reduction, propagation, or host mutation. See
+[lean/TRUST.md](lean/TRUST.md) for the assumptions and
+[lean/README.md](lean/README.md) for the proof layout.
 
-- **Trust boundary (what is proved and what is trusted):** see
-  [lean/TRUST.md](lean/TRUST.md).
-- **Lean directory layout (`Spec/` vs `Extracted/` vs `Proofs/`):** see
-  [lean/README.md](lean/README.md).
+`Instance` is an affine instance used to state and test the contracts. The
+host adapter reads `ommx::Instance` directly; it does not copy it into this type.
+The crate is versioned independently at `0.x.y`; its public API is experimental.
 
 ## Cargo Features
 

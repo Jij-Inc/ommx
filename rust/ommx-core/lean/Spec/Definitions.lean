@@ -7,14 +7,13 @@ import Mathlib.Data.Rat.Floor
 /-!
 # Human-Reviewed Specification Definitions for `ommx-core`
 
-Exact-rational `Scalar` instance, problem denotation, and `CoreTransform`
-predicates over the Aeneas-extracted `OmmxCore` types and functions, with zero
+Exact-rational `Scalar` instance and native-promotion predicates over the Aeneas-extracted `OmmxCore` types and functions, with zero
 tactics and zero imports from `Proofs/` or `OMMXProof`.
 -/
 
 namespace OmmxCore.Spec
 
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result OmmxCore OmmxCore.Spec.BTreeModel
 
 /-- Exact-rational `Clone` dictionary over `ℚ`. -/
 def ratClone : core.clone.Clone ℚ where
@@ -77,11 +76,6 @@ def DomainHolds (dv : OmmxCore.decision_variable.DecisionVariable ℚ) (v : ℚ)
   | .SemiContinuous => v = 0 ∨ BoundHolds dv.bound v
   | .SemiInteger => v = 0 ∨ (v.den = 1 ∧ BoundHolds dv.bound v)
 
-/-- Decision-variable kinds supported by indicator Big-M lowering. -/
-def SupportedKind : OmmxCore.decision_variable.Kind → Prop
-  | .Continuous | .Integer | .Binary => True
-  | .SemiContinuous | .SemiInteger | .FiniteDomain => False
-
 /-- Exact rational evaluation of an extracted `Linear ℚ` under `x`. -/
 def evalLinear (f : OmmxCore.linear.Linear ℚ) (x : Assignment) : ℚ :=
   (f.terms.entries.map (fun p => p.2 * x p.1)).sum + f.constant
@@ -122,18 +116,6 @@ def evalDep (d : OmmxCore.sos1.DependencyExpr) (x : Assignment) : ℚ :=
   match d with
   | .NonzeroIndicator m => if x m = 0 then 0 else 1
 
-/-- Reconstruct a full variable assignment from a solver assignment `raw` by
-overlaying `inst.fixed_values`, then evaluating bipartite depth-1 `inst.dependencies`. -/
-def populateState (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : Assignment :=
-  let fixed := fun v =>
-    match OmmxCore.Spec.BTreeModel.mapLookup v inst.fixed_values.entries with
-    | some c => c
-    | none => raw v
-  fun v =>
-    match OmmxCore.Spec.BTreeModel.mapLookup v inst.dependencies.entries with
-    | some dep => evalDep dep fixed
-    | none => fixed v
-
 /-- Exact full-space feasibility of `x` for an extracted `Instance ℚ`: domains,
 `fixed_values`, `dependencies`, and all active regular/indicator/one-hot/SOS1 rows. -/
 def FullFeasible (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : Prop :=
@@ -144,56 +126,6 @@ def FullFeasible (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : Prop
   (∀ p ∈ inst.indicator_constraints.entries, IndicatorHolds p.2 x) ∧
   (∀ p ∈ inst.one_hot_constraints.entries, OneHotHolds p.2 x) ∧
   (∀ p ∈ inst.sos1_constraints.entries, Sos1Holds p.2 x)
-
-/-- Alias for `FullFeasible` retained for Milestone 1 theorem readability. -/
-abbrev Feasible := FullFeasible
-
-/-- Exact objective value of an extracted `Instance ℚ` under `x`. -/
-def ObjectiveValue (inst : OmmxCore.instance.Instance ℚ) (x : Assignment) : ℚ :=
-  evalLinear inst.objective x
-
-/-- Observable feasibility of a solver assignment `raw` after `populateState`. -/
-def ActiveFeasible (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : Prop :=
-  FullFeasible inst (populateState inst raw)
-
-/-- Observable objective value of a solver assignment `raw` after `populateState`. -/
-def EvalObjective (inst : OmmxCore.instance.Instance ℚ) (raw : Assignment) : ℚ :=
-  ObjectiveValue inst (populateState inst raw)
-
-/-- Partial bidirectional state-map transformation between two extracted
-`Instance ℚ` values, mirroring `OMMXProof.Instance.Transform`. -/
-structure CoreTransform (source target : OmmxCore.instance.Instance ℚ) where
-  encode : Assignment → Option Assignment
-  decode : Assignment → Option Assignment
-
-namespace CoreTransform
-
-def IsReduction {s t : OmmxCore.instance.Instance ℚ} (tr : CoreTransform s t) : Prop :=
-  ∀ {y}, FullFeasible t y → ∃ x ∈ tr.decode y, FullFeasible s x
-
-def IsRelaxation {s t : OmmxCore.instance.Instance ℚ} (tr : CoreTransform s t) : Prop :=
-  ∀ {x}, FullFeasible s x → ∃ y ∈ tr.encode x, FullFeasible t y
-
-def SensePreserving {s t : OmmxCore.instance.Instance ℚ} (_ : CoreTransform s t) : Prop :=
-  s.sense = t.sense
-
-def SourceObjectivePreserving {s t : OmmxCore.instance.Instance ℚ} (tr : CoreTransform s t) : Prop :=
-  tr.SensePreserving ∧
-  ∀ {x}, FullFeasible s x →
-    Option.map (ObjectiveValue t) (tr.encode x) = some (ObjectiveValue s x)
-
-def TargetObjectivePreserving {s t : OmmxCore.instance.Instance ℚ} (tr : CoreTransform s t) : Prop :=
-  tr.SensePreserving ∧
-  ∀ {y}, FullFeasible t y →
-    Option.map (ObjectiveValue s) (tr.decode y) = some (ObjectiveValue t y)
-
-def SourceRoundTrip {s t : OmmxCore.instance.Instance ℚ} (tr : CoreTransform s t) : Prop :=
-  ∀ {x}, FullFeasible s x → tr.encode x >>= tr.decode = some x
-
-def TargetRoundTrip {s t : OmmxCore.instance.Instance ℚ} (tr : CoreTransform s t) : Prop :=
-  ∀ {y}, FullFeasible t y → tr.decode y >>= tr.encode = some y
-
-end CoreTransform
 
 /-- Consistency of an arbitrary read-only `PromotionView` with an exact
 `Instance ℚ` (allowing non-linear rows outside `inst.constraints`). -/
@@ -258,5 +190,72 @@ def WellFormed (inst : OmmxCore.instance.Instance ℚ) : Prop :=
     ok (.Ok inst)) ∧
   (∀ p ∈ inst.fixed_values.entries, ∀ dv,
     (p.1, dv) ∈ inst.decision_variables.entries → DomainHolds dv p.2)
+
+
+/-- Member kinds supported by native SOS1 promotion. -/
+def Sos1MemberKind : decision_variable.Kind → Prop
+  | .SemiContinuous | .SemiInteger => False
+  | .Continuous | .Integer | .Binary | .FiniteDomain => True
+
+
+/-- Tightened bound when present, otherwise the variable's original bound. -/
+def effBound (tightened : collections.OrderedMap id.VariableID (bound.Bound ℚ))
+    (v : id.VariableID) (fallback : bound.Bound ℚ) : bound.Bound ℚ :=
+  match mapLookup v tightened.entries with
+  | some b => b
+  | none => fallback
+
+
+/-- Candidate semantics: member validity, selector isolation, implied bounds,
+and source-row reconstruction under canonical selector values. -/
+def Sos1CandidateSound (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
+    (cardinality : id.ConstraintID) (cand : sos1_promotion.Sos1Candidate ℚ) : Prop :=
+  cand.sos1_constraint.variables.entries ≠ [] ∧
+  cardinality ∈ cand.relaxed_constraint_ids.entries ∧
+  (∃ c_card, (cardinality, c_card) ∈ inst.constraints.entries ∧
+    (∀ m ∈ cand.sos1_constraint.variables.entries,
+      match mapLookup m cand.fresh_selectors.entries with
+      | some s => s ∈ c_card.function.terms.entries.map Prod.fst
+      | none => m ∈ c_card.function.terms.entries.map Prod.fst)) ∧
+  (∀ m ∈ cand.sos1_constraint.variables.entries,
+    ∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧
+      Sos1MemberKind dv.kind ∧
+      mapLookup m inst.fixed_values.entries = none ∧
+      mapLookup m inst.dependencies.entries = none ∧
+      (mapLookup m cand.fresh_selectors.entries = none → dv.kind = .Binary) ∧
+      (∀ s, mapLookup m cand.fresh_selectors.entries = some s → dv.kind ≠ .Binary)) ∧
+  (∀ p ∈ cand.fresh_selectors.entries,
+    p.1 ∈ cand.sos1_constraint.variables.entries ∧
+    p.2 ∉ cand.sos1_constraint.variables.entries ∧
+    (∀ q ∈ cand.fresh_selectors.entries, q.2 = p.2 → q.1 = p.1) ∧
+    (∃ dv_m, (p.1, dv_m) ∈ inst.decision_variables.entries ∧ dv_m.kind ≠ .Binary ∧ Sos1MemberKind dv_m.kind ∧
+      ∃ dv_s, (p.2, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
+        (∀ v, BoundHolds (effBound cand.tightened_bounds p.1 dv_m.bound) v →
+          BoundHolds (effBound cand.tightened_bounds p.2 dv_s.bound) (if v = 0 then 0 else 1))) ∧
+    mapLookup p.2 inst.fixed_values.entries = none ∧
+    mapLookup p.2 inst.dependencies.entries = none ∧
+    (∀ q ∈ inst.objective.terms.entries, q.1 ≠ p.2) ∧
+    (∀ q ∈ inst.constraints.entries, q.1 ∉ cand.relaxed_constraint_ids.entries →
+      ∀ r ∈ q.2.function.terms.entries, r.1 ≠ p.2) ∧
+    (∀ q ∈ inst.indicator_constraints.entries,
+      q.2.indicator_variable ≠ p.2 ∧ ∀ r ∈ q.2.function.terms.entries, r.1 ≠ p.2) ∧
+    (∀ q ∈ inst.one_hot_constraints.entries, p.2 ∉ q.2.variables.entries) ∧
+    (∀ q ∈ inst.sos1_constraints.entries, p.2 ∉ q.2.variables.entries)) ∧
+  (∀ p ∈ cand.tightened_bounds.entries,
+    ValidBound p.2 ∧
+    ∃ dv, (p.1, dv) ∈ inst.decision_variables.entries ∧
+      (Sos1MemberKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
+      (∀ x, HostFeasible x → BoundHolds p.2 (x p.1)) ∧
+      (Sos1MemberKind dv.kind ∧ (dv.kind = .Binary → ∃ m, (m, p.1) ∈ cand.fresh_selectors.entries))) ∧
+  (∀ x, HostFeasible x → Sos1Holds cand.sos1_constraint x) ∧
+  (∀ y,
+    (∀ p ∈ inst.decision_variables.entries,
+      DomainHolds p.2 (y p.1)) →
+    (∀ p ∈ cand.tightened_bounds.entries, BoundHolds p.2 (y p.1)) →
+    (∀ p ∈ cand.fresh_selectors.entries, y p.2 = if y p.1 = 0 then 0 else 1) →
+    Sos1Holds cand.sos1_constraint y →
+    ∀ cid ∈ cand.relaxed_constraint_ids.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
+      ConstraintHolds c y)
+
 
 end OmmxCore.Spec

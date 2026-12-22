@@ -155,7 +155,3 @@ harness = false
 [[bench]]
 name = "bound_and_atol"
 harness = false
-
-[[bench]]
-name = "promotion"
-harness = false

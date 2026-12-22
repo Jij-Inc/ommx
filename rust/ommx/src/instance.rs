@@ -31,6 +31,7 @@ mod parse;
 mod partial_evaluate;
 mod pass;
 mod penalty;
+mod promotion_view;
 pub use penalty::{FixedPenaltyWeightIDMismatch, InvalidPenaltyWeight};
 mod preparation;
 mod promotion_allowing_fixed_variables;

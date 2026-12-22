@@ -286,12 +286,4 @@ impl<N: Scalar> DecisionVariable<N> {
         };
         self.kind.consistent_bound_exact(intersected)
     }
-
-    /// Return a copy of this variable carrying the validated clipped `interval`.
-    pub(crate) fn with_bound(&self, interval: Bound<N>) -> Self {
-        Self {
-            kind: self.kind,
-            bound: interval,
-        }
-    }
 }
