@@ -12,7 +12,14 @@ use crate::{Bound, ConstraintID};
 // whether the supplied values were forced.
 #[derive(Debug, Error)]
 #[error("{0}")]
-pub struct PropagationConflict(pub String);
+pub struct AssignmentPropagationConflict(pub String);
+
+impl AssignmentPropagationConflict {
+    pub fn report(message: String) -> crate::Error {
+        tracing::error!("{message}");
+        Self(message).into()
+    }
+}
 
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///

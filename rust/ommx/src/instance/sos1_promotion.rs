@@ -39,9 +39,8 @@ use crate::{
     VariableID, VariableIDSet,
 };
 use num::ToPrimitive;
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
-
-pub(super) const PROMOTION_REASON: &str = "promoted validated SOS1 Big-M formulation";
 
 /// Claimed selector role for one member of an SOS1 Big-M formulation.
 ///
@@ -67,7 +66,7 @@ pub enum Sos1BigMSelectorClaim {
     /// Treat the selector as private if its only active uses are the cardinality
     /// and its links, and it is neither fixed nor dependent. Otherwise use
     /// the selector itself as a binary member and leave its links active.
-    FreshIfIsolated {
+    FreshOrSelectorIfUsedElsewhere {
         selector: VariableID,
         upper_link: Option<ConstraintID>,
         lower_link: Option<ConstraintID>,
@@ -85,7 +84,7 @@ pub(super) fn linked_selector(
             upper_link,
             lower_link,
         }
-        | FreshIfIsolated {
+        | FreshOrSelectorIfUsedElsewhere {
             selector,
             upper_link,
             lower_link,
@@ -388,7 +387,7 @@ fn canonical_sos1_big_m_cardinality(
 
 impl<'a> Sos1BigMPromotionPlan<'a> {
     fn new(instance: &'a mut Instance, request: &Sos1BigMPromotionRequest) -> Self {
-        let usage = instance.decision_variable_usage();
+        let usage = LazyCell::new(|| instance.decision_variable_usage());
         let mut candidates = request
             .iter()
             .map(|(&cardinality, claims)| {
@@ -677,7 +676,7 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
                             id,
                             InactiveConstraintMetadata {
                                 skip_feasibility_check: false,
-                                reason: PROMOTION_REASON.to_string(),
+                                reason: "promoted validated SOS1 Big-M formulation".to_string(),
                                 parameters: [(
                                     "sos1_constraint_id".to_string(),
                                     planned.sos1_constraint_id.to_string(),
@@ -1194,7 +1193,7 @@ impl Instance {
         let mut resolved = BTreeMap::new();
         for (&member, &claim) in claims {
             let (key, role) = match claim {
-                Sos1BigMSelectorClaim::FreshIfIsolated { selector, .. }
+                Sos1BigMSelectorClaim::FreshOrSelectorIfUsedElsewhere { selector, .. }
                     if obstacle(claim).is_some() =>
                 {
                     (selector, Sos1BigMSelectorClaim::Reused)

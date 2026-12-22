@@ -24,7 +24,7 @@ impl Propagate for OneHotConstraint<Created> {
                 fixed_deviation = fixed_deviation.max((value - 1.0).abs());
                 // Variable is ~1
                 if let Some(first) = fixed_to_one {
-                    crate::bail!(crate::infeasibility::PropagationConflict(format!(
+                    return Err(crate::infeasibility::AssignmentPropagationConflict::report(format!(
                         "Multiple variables fixed to 1 in one-hot constraint: {first:?} and {var_id:?}"
                     )));
                 }
@@ -54,9 +54,9 @@ impl Propagate for OneHotConstraint<Created> {
             Ok((PropagateOutcome::Consumed(self), additional))
         } else if unfixed.is_empty() {
             // All variables fixed to 0 → infeasible
-            crate::bail!(crate::infeasibility::PropagationConflict(
+            Err(crate::infeasibility::AssignmentPropagationConflict::report(
                 "All variables in one-hot constraint are fixed to 0, constraint cannot be satisfied".into()
-            ));
+            ))
         } else if unfixed.len() == 1 {
             // Unit propagation: exactly one unfixed variable → must be 1
             let var_id = *unfixed.iter().next().unwrap();

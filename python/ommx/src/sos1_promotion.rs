@@ -60,7 +60,7 @@ impl Sos1BigMSelectorClaim {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
             ommx::Sos1BigMSelectorClaim::Fresh { selector, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { selector, .. } => {
+            | ommx::Sos1BigMSelectorClaim::FreshOrSelectorIfUsedElsewhere { selector, .. } => {
                 Some(selector.into_inner())
             }
         }
@@ -72,7 +72,7 @@ impl Sos1BigMSelectorClaim {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
             ommx::Sos1BigMSelectorClaim::Fresh { upper_link, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { upper_link, .. } => {
+            | ommx::Sos1BigMSelectorClaim::FreshOrSelectorIfUsedElsewhere { upper_link, .. } => {
                 upper_link.map(Into::into)
             }
         }
@@ -84,7 +84,7 @@ impl Sos1BigMSelectorClaim {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
             ommx::Sos1BigMSelectorClaim::Fresh { lower_link, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { lower_link, .. } => {
+            | ommx::Sos1BigMSelectorClaim::FreshOrSelectorIfUsedElsewhere { lower_link, .. } => {
                 lower_link.map(Into::into)
             }
         }

@@ -38,7 +38,7 @@ impl Propagate for Sos1Constraint<Created> {
             } else {
                 // Variable is non-zero
                 if let Some(first) = fixed_nonzero {
-                    crate::bail!(crate::infeasibility::PropagationConflict(format!(
+                    return Err(crate::infeasibility::AssignmentPropagationConflict::report(format!(
                         "Multiple variables fixed to non-zero in SOS1 constraint: {first:?} and {var_id:?}"
                     )));
                 }

@@ -5,22 +5,25 @@ use super::{
     Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
-    v1::State, ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
-    OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
+    infeasibility::AssignmentPropagationConflict, v1::State, ATol, ConstraintID, Equality,
+    InfeasibleDetected, Kind, Linear, LinearMonomial, OneHotConstraintID, Result, Sos1ConstraintID,
+    VariableID, VariableIDSet,
 };
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 type Claims = BTreeMap<VariableID, Claim>;
 
 /// Outcome for one source row after substitution.
 #[derive(Debug)]
-pub enum ReifiedPromotion<Id> {
+#[non_exhaustive]
+pub enum PromotionOutcome<Id> {
     /// Propagation may already have deactivated the new constraint.
     Promoted(Id),
-    /// All claimed members and selectors are fixed.
-    Determined,
-    /// The row stays regular and at least one claimed variable is still unfixed.
-    LeftRegular,
+    /// The source row stays regular because its remaining part needs no special constraint.
+    NoPromotionNeeded,
     /// The source rows and fixed values alone prove a contradiction.
     Infeasible(InfeasibleDetected),
     /// The claimed formulation could not be verified.
@@ -28,35 +31,27 @@ pub enum ReifiedPromotion<Id> {
 }
 
 /// One outcome per requested regular constraint ID.
-pub type ReificationReport<Id> = BTreeMap<ConstraintID, ReifiedPromotion<Id>>;
+pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 
 impl Instance {
     /// Promote OneHot equalities using the member IDs from before substitution.
     /// Use the same tolerance for substitution, promotion, and evaluation.
     ///
-    /// A local contradiction is a [`ReifiedPromotion::Infeasible`] outcome.
+    /// A local contradiction is a [`PromotionOutcome::Infeasible`] outcome.
     /// Failure to apply the combined fixes consumes the instance. Only an
     /// outer [`InfeasibleDetected`] certifies a conflict. Directly conflicting
     /// fixes qualify. For conflicts during propagation, we withhold the
     /// certificate if a retained OneHot or SOS1 promotion source has a
     /// coefficient with `|a| <= atol`. Dropping source rows or their metadata
     /// removes this safeguard.
-    pub fn reify_and_promote_one_hot(
+    pub fn promote_one_hot_after_partial_evaluation(
         self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
         atol: ATol,
-    ) -> Result<(Self, ReificationReport<OneHotConstraintID>)> {
-        self.reify_batch(
-            request,
-            atol,
-            Self::reify_one_hot,
-            |model, rows| model.promote_one_hot(&rows.into_keys().collect()),
-            |model, members| {
-                members
-                    .iter()
-                    .all(|v| model.fixed_decision_variable_values().contains_key(v))
-            },
-        )
+    ) -> Result<(Self, PromotionReport<OneHotConstraintID>)> {
+        self.promote_reduced(request, atol, Self::reduce_one_hot, |model, rows| {
+            model.promote_one_hot(&rows.into_keys().collect())
+        })
     }
 
     /// Promote SOS1 formulations using the claims made before substitution.
@@ -66,47 +61,35 @@ impl Instance {
     /// still set a continuous member to zero.
     ///
     /// The tolerance and instance-consuming error contract is the same as for
-    /// [`Self::reify_and_promote_one_hot`].
-    pub fn reify_and_promote_sos1_big_m(
+    /// [`Self::promote_one_hot_after_partial_evaluation`].
+    pub fn promote_sos1_big_m_after_partial_evaluation(
         self,
         request: &Sos1BigMPromotionRequest,
         atol: ATol,
-    ) -> Result<(Self, ReificationReport<Sos1ConstraintID>)> {
-        self.reify_batch(
-            request,
-            atol,
-            Self::reify_sos1,
-            |model, rows| model.promote_sos1_big_m(&rows),
-            |model, claims| {
-                let fixed = model.fixed_decision_variable_values();
-                claims.iter().all(|(&x, &c)| {
-                    fixed.contains_key(&x) && fixed.contains_key(&selector_id(x, c))
-                })
-            },
-        )
+    ) -> Result<(Self, PromotionReport<Sos1ConstraintID>)> {
+        self.promote_reduced(request, atol, Self::reduce_sos1, |model, rows| {
+            model.promote_sos1_big_m(&rows)
+        })
     }
 
-    fn reify_batch<R, T, Id>(
+    fn promote_reduced<R, T, Id>(
         mut self,
         request: &BTreeMap<ConstraintID, R>,
         atol: ATol,
-        reify: impl Fn(&Self, ConstraintID, &R, ATol, &mut State) -> Result<Option<T>>,
+        reduce: impl Fn(&Self, ConstraintID, &R, ATol, &mut State) -> Result<Option<T>>,
         promote: impl FnOnce(&mut Self, BTreeMap<ConstraintID, T>) -> BTreeMap<ConstraintID, Result<Id>>,
-        determined: impl Fn(&Self, &R) -> bool,
-    ) -> Result<(Self, ReificationReport<Id>)> {
-        use ReifiedPromotion::*;
+    ) -> Result<(Self, PromotionReport<Id>)> {
+        use PromotionOutcome::*;
         let mut pending = BTreeMap::new();
         let mut report = BTreeMap::new();
-        let mut derived = Vec::new();
+        let mut fixes = State::default();
         for (&id, original) in request {
-            // Keep tentative fixes private until the whole request has passed.
-            let mut local = State::default();
-            match reify(&self, id, original, atol, &mut local) {
+            match reduce(&self, id, original, atol, &mut fixes) {
                 Ok(Some(reduced)) => {
                     pending.insert(id, reduced);
                 }
                 Ok(None) => {
-                    report.insert(id, LeftRegular);
+                    report.insert(id, NoPromotionNeeded);
                 }
                 Err(error) => {
                     let outcome = match error.downcast::<InfeasibleDetected>() {
@@ -114,32 +97,31 @@ impl Instance {
                         Err(other) => Rejected(other),
                     };
                     report.insert(id, outcome);
-                    continue;
                 }
             }
-            if !local.entries.is_empty() {
-                derived.push((id, local));
-            }
         }
+        let inactive: BTreeSet<_> = self.inactive_constraints().keys().copied().collect();
         for (id, result) in promote(&mut self, pending) {
             report.insert(id, result.map_or_else(Rejected, Promoted));
         }
-        let mut fixes = State::default();
-        for (id, local) in derived {
-            if matches!(report[&id], Rejected(_)) {
-                continue;
-            }
-            for (v, value) in local.entries {
-                self.fix(&mut fixes, v.into(), value, atol)?;
-            }
-        }
+        // A binary can violate such a row by one unit within tolerance, but not the new constraint.
+        let may_lose_solutions = self
+            .inactive_constraints()
+            .iter()
+            .filter(|(id, _)| !inactive.contains(id))
+            .filter_map(|(_, (row, _))| row.function().linear_terms())
+            .flatten()
+            .any(|(_, a)| atol.approx_is_zero(a.into_inner()));
         if !fixes.entries.is_empty() {
-            self = self.apply_derived_fixes(&fixes, atol)?;
-        }
-        for (&id, outcome) in &mut report {
-            if matches!(outcome, LeftRegular) && determined(&self, &request[&id]) {
-                *outcome = Determined;
-            }
+            self = self.into_partial_evaluated(&fixes, atol).map_err(|error| {
+                match error.downcast::<AssignmentPropagationConflict>() {
+                    Ok(conflict) if !may_lose_solutions => {
+                        InfeasibleDetected::fixed_values(conflict.0).into()
+                    }
+                    Ok(conflict) => conflict.into(),
+                    Err(other) => other,
+                }
+            })?;
         }
         Ok((self, report))
     }
@@ -171,7 +153,7 @@ impl Instance {
         Ok(())
     }
 
-    fn reify_one_hot(
+    fn reduce_one_hot(
         &self,
         id: ConstraintID,
         members: &VariableIDSet,
@@ -183,7 +165,7 @@ impl Instance {
             return Ok(Some(()));
         }
         let row = self.linear_row(id, Equality::EqualToZero)?;
-        let (live, ones) = self.check_cardinality(id, &row, members, atol)?;
+        let live = self.unfixed_binaries(id, &row, members, atol)?;
         let c = row.constant_term();
         let Some((_, scale)) = row.linear_terms().next() else {
             if !atol.approx_is_zero(c) {
@@ -196,54 +178,48 @@ impl Instance {
             row.linear_terms().all(|(_, b)| b == scale),
             "Unequal OneHot coefficients in {id:?}"
         );
-        if c == -a {
-            if live.len() > 1 || atol.approx_is_zero(a) {
-                return Ok(Some(()));
-            }
-            self.fix(fixes, *live.first().unwrap(), 1.0, atol)?;
-        } else if ones == 1 && c == 0.0 && !atol.approx_is_zero(a) {
+        let exactly_one = c == -a;
+        if exactly_one && live.len() > 1 {
+            return Ok(Some(()));
+        }
+        if !atol.approx_is_zero(a) && (exactly_one || c == 0.0) {
             for v in live {
-                self.fix(fixes, v, 0.0, atol)?;
+                self.fix(fixes, v, f64::from(exactly_one), atol)?;
             }
-        } else if may_satisfy_binary_sum(a, c, live.len(), atol) {
-            crate::bail!("Unexpected OneHot constant in {id:?}");
-        } else {
+            return Ok(None);
+        }
+        if a * c > 0.0 && !atol.approx_is_zero(c) {
             return Err(contradiction(id));
         }
-        Ok(None)
+        crate::bail!("Unexpected OneHot constant in {id:?}")
     }
 
-    fn check_cardinality(
+    fn unfixed_binaries(
         &self,
         id: ConstraintID,
         row: &Linear,
-        selectors: &VariableIDSet,
+        claimed: &VariableIDSet,
         atol: ATol,
-    ) -> Result<(VariableIDSet, usize)> {
-        crate::ensure!(atol < 0.5, "Binary reification requires atol < 0.5");
-        let mut live = VariableIDSet::new();
-        let mut ones = 0;
-        for &v in selectors {
-            let kind = self.decision_variables().get(&v).map(|d| d.kind());
+    ) -> Result<VariableIDSet> {
+        crate::ensure!(
+            atol < 0.5,
+            "Promotion after partial evaluation requires atol < 0.5"
+        );
+        for v in claimed {
             crate::ensure!(
-                kind == Some(Kind::Binary),
+                self.decision_variables().get(v).map(|d| d.kind()) == Some(Kind::Binary),
                 "Expected binary {v:?} in {id:?}"
             );
-            match self.fixed_decision_variable_value(v) {
-                None => {
-                    live.insert(v);
-                }
-                Some(0.0) => {}
-                Some(1.0) => ones += 1,
-                Some(_) => crate::bail!("Noncanonical fixed value for {v:?}"),
-            }
         }
+        let fixed = self.fixed_decision_variable_values();
+        let mut live = claimed.clone();
+        live.retain(|v| !fixed.contains_key(v));
         let support: VariableIDSet = row.linear_terms().map(|(v, _)| v).collect();
         crate::ensure!(support == live, "Unexpected remaining variables in {id:?}");
-        Ok((live, ones))
+        Ok(live)
     }
 
-    fn reify_sos1(
+    fn reduce_sos1(
         &self,
         id: ConstraintID,
         claims: &Claims,
@@ -259,20 +235,16 @@ impl Instance {
         }
         let row = self.linear_row(id, Equality::LessThanOrEqualToZero)?;
         let selectors: VariableIDSet = claims.iter().map(|(&x, &c)| selector_id(x, c)).collect();
+        let live = self.unfixed_binaries(id, &row, &selectors, atol)?;
+        let c = row.constant_term();
         crate::ensure!(
-            selectors.len() == claims.len(),
-            "Repeated selector in {id:?}"
-        );
-        let (live, ones) = self.check_cardinality(id, &row, &selectors, atol)?;
-        crate::ensure!(
-            row.constant_term() == ones as f64 - 1.0
-                && row.linear_terms().all(|(_, a)| a.into_inner() == 1.0),
+            (c == -1.0 || c >= 0.0) && row.linear_terms().all(|(_, a)| a.into_inner() == 1.0),
             "Unexpected SOS1 cardinality row at {id:?}"
         );
-
-        if ones > 1 {
+        if c > *atol {
             return Err(contradiction(id));
         }
+        let another_is_on = c >= 0.0;
         let mut reduced = BTreeMap::new();
         let mut forced = VariableIDSet::new();
         let mut off_members = Vec::new();
@@ -284,13 +256,7 @@ impl Instance {
                 } else {
                     (x, claim)
                 };
-                crate::ensure!(
-                    reduced.insert(key, role).is_none(),
-                    "Duplicate member {key:?}"
-                );
-                if self.decision_variables()[&y].bound().lower() == 1.0 {
-                    forced.insert(y);
-                }
+                reduced.insert(key, role);
             }
             let Some((_, links)) = linked_selector(claim) else {
                 continue;
@@ -316,19 +282,12 @@ impl Instance {
                 }
             } else if fixed(y) != Some(1.0) && self.off_implies_zero(x, y, links, atol) {
                 off_members.push((x, y));
-                let member = &self.decision_variables()[&x];
-                if member.check_value_consistency(x, 0.0, atol).is_err() {
-                    if fixed(y) == Some(0.0) {
-                        return Err(contradiction(id));
-                    }
-                    forced.insert(y);
-                }
             }
         }
-        if ones + forced.len() > 1 {
+        if usize::from(another_is_on) + forced.len() > 1 {
             return Err(contradiction(id));
         }
-        let full = ones == 1 || !forced.is_empty();
+        let full = another_is_on || !forced.is_empty();
         if full {
             for y in live {
                 self.fix(fixes, y, f64::from(forced.contains(&y)), atol)?;
@@ -373,26 +332,6 @@ impl Instance {
         }
         positive && negative
     }
-}
-
-// Bound every evaluation order for each possible number of ones. The constant
-// either comes last or was already included before the last addition of a.
-// Rounded addition is monotone, so updating just the two endpoints suffices.
-fn may_satisfy_binary_sum(a: f64, c: f64, n: usize, atol: ATol) -> bool {
-    if atol.approx_is_zero(c) {
-        return true;
-    }
-    let mut sum = 0.0;
-    let (mut lo, mut hi) = (c, c);
-    for _ in 0..n {
-        sum += a;
-        lo = (lo + a).min(sum + c);
-        hi = (hi + a).max(sum + c);
-        if lo <= *atol && hi >= -*atol {
-            return true;
-        }
-    }
-    false
 }
 
 fn coefficient(row: &Linear, v: VariableID) -> f64 {
