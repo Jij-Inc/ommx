@@ -762,11 +762,9 @@ mod tests {
         assert!(active_decision_variable_ids_except(&instance, &all_roots).is_empty());
 
         let queried: VariableIDSet = [0, 2, 3, 5, 6, 100].map(VariableID::from).into();
-        let expected = usage
-            .by_active_variable()
-            .clone()
-            .into_iter()
-            .filter(|(id, _)| queried.contains(id))
+        let expected = queried
+            .iter()
+            .filter_map(|&id| Some((id, usage.get(id)?.clone())))
             .collect();
         let queried_usage = decision_variable_usage_of_vars(&instance, &queried);
         assert_eq!(queried_usage, expected);
