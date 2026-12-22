@@ -24,8 +24,50 @@ recover a particular failure — either by downcast (when the failure
 arrived as `ommx::Error`) or by direct pattern matching (when an API
 returns the typed error directly):
 
-- [`InfeasibleDetected`](crate::InfeasibleDetected) — the instance is
-  proven to have no feasible point. The reason enum and its payloads are
+- [`InfeasibleDetected`](crate::InfeasibleDetected) — during partial evaluation,
+  SOS1 and OneHot propagation can detect contradictory fixings. An active
+  regular constraint can also reduce to a violating constant. The signal
+  applies after all supplied and propagated fixings, including exact zeros
+  from SOS1. Direct evaluation can accept a candidate whose small nonzero
+  values differ from those zeros. A constant violation is always
+  [`ConstantConstraint`](crate::InfeasibleDetected::ConstantConstraint),
+  whether the caller supplied the values or propagation derived them.
+  Expressions with no remaining variables, including `signum` and negative
+  integer powers, are evaluated at the supplied tolerance. In the final
+  check of constant rows, a violation takes precedence over an undefined
+  residual in another row, regardless of row order. If no row violates its
+  constraint, an undefined residual returns
+  [`FunctionEvaluationError`](crate::FunctionEvaluationError). Errors during
+  substitution stop the operation before this check.
+  A propagated fixing outside a variable's domain gives
+  [`VariableDomain`](crate::InfeasibleDetected::VariableDomain) with the
+  variable ID, value, variable definition, and tolerance. This includes
+  zero propagated into the finite set `{-1, 1}`. Supplying the same invalid
+  value directly fails input validation with [`DecisionVariableError`](crate::DecisionVariableError).
+  If propagation fixed additional variables, downcast the same error to
+  [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect
+  the `trace` on its `Propagation` variant. Each entry in
+  [`trace.history()`](crate::PropagationTrace::history) represents one rule
+  application. Both entry points record the constraint ID, the previously
+  known values (including members removed in earlier rounds), and the
+  variables fixed together. For an all-zero OneHot conflict,
+  [`OneHotAllZero::members`](crate::InfeasibleDetected::OneHotAllZero)
+  identifies every member at the start of the call, including zeros removed
+  in earlier rounds. The history can include steps unrelated
+  to the final contradiction. For more than ten steps, the display shows
+  the first three and last five. Each side of a step and a finite domain
+  show up to five values. Long rows in the trace show the first 160 characters.
+  [`trace.explain()`](crate::PropagationTrace::explain) renders all steps and
+  the final conflict on demand, even after the original instance is dropped.
+  Successful partial evaluation leaves feasibility open.
+  [`promote_one_hot_allowing_fixed_variables`](crate::Instance::promote_one_hot_allowing_fixed_variables)
+  and [`promote_sos1_big_m_allowing_fixed_variables`](crate::Instance::promote_sos1_big_m_allowing_fixed_variables)
+  report a contradiction in a single request as
+  [`PromotionOutcome::Infeasible`](crate::PromotionOutcome::Infeasible), and
+  return this signal if fixing further variables fails. The trace of that error
+  starts with the values that the requested constraints imply, if any. Both
+  apply to the constraints as promoted so far, so a point that satisfies the
+  original constraints only within the tolerance may still exist. The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.
 - [`InfeasibleOrUnboundedDetected`](crate::InfeasibleOrUnboundedDetected) — a
@@ -224,5 +266,5 @@ ommx::bail!(
 );
 
 // Signal expression — no tracing event, since callers recover it
-ommx::bail!(InfeasibleDetected);
+ommx::bail!(InfeasibleDetected::inequality_constraint_bound(id, bound));
 ```

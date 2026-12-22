@@ -38,9 +38,9 @@ panic-freedom.
   deactivation, metadata, and selector dependency insertion remain in `ommx`.
   Post-commit feasible-region and objective preservation are not proved here.
 - The `promote_*_allowing_fixed_variables` reduction, implied-value application,
-  infeasibility reports, and partial-evaluation propagation remain entirely in
-  `ommx`. Their behavior is covered by the target branch's unchanged tests,
-  not by these Lean theorems.
+  typed infeasibility reports, propagation traces, and partial-evaluation
+  propagation remain entirely in `ommx`. Their behavior is covered by the target
+  branch's unchanged tests, not by these Lean theorems.
 
 The obsolete core reification, propagation, batch execution, and indicator
 lowering implementations and their proofs have been removed.

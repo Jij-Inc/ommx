@@ -124,7 +124,7 @@ fn rewrite_active_rows_by_value_preserves_context_and_lifecycle() {
         ConstraintCollection::<Constraint>::with_context(active, inactive, context).unwrap();
 
     let collection = collection
-        .rewrite_active_rows_by_value(|id, row| {
+        .rewrite_active_rows_by_value(|id, row, _| {
             Ok(if id == inactive_id {
                 ActiveRowRewrite::Inactive(row, inactive_metadata())
             } else {
@@ -156,7 +156,7 @@ fn rewrite_active_rows_by_value_propagates_error_without_partial_value() {
     .unwrap();
 
     let error = collection
-        .rewrite_active_rows_by_value(|_id, _row| Err(crate::error!("owned row rewrite failed")))
+        .rewrite_active_rows_by_value(|_id, _row, _| Err(crate::error!("owned row rewrite failed")))
         .unwrap_err();
 
     assert_eq!(error.to_string(), "owned row rewrite failed");

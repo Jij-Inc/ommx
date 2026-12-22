@@ -18,11 +18,24 @@ impl Propagate for Sos1Constraint<Created> {
     type Transformed = std::convert::Infallible;
 
     fn propagate(
-        mut self,
+        self,
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
-        let mut fixed_nonzero: Option<VariableID> = None;
+        self.propagate_recording_removals(state, atol, |_| {})
+    }
+}
+
+impl Sos1Constraint<Created> {
+    /// Instance propagation needs earlier premises even after this row shrinks.
+    pub(crate) fn propagate_recording_removals(
+        mut self,
+        state: &crate::v1::State,
+        atol: ATol,
+        mut removed: impl FnMut(VariableID),
+    ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
+        let mut fixed_nonzero = None;
+        let mut conflict = None;
         let mut unfixed = BTreeSet::new();
         let mut fixed_deviation = 0.0_f64;
 
@@ -35,17 +48,20 @@ impl Propagate for Sos1Constraint<Created> {
             ensure_sos1_value_is_finite(var_id, value)?;
             if atol.approx_is_zero(value) {
                 fixed_deviation = fixed_deviation.max(value.abs());
+            } else if let Some(first) = fixed_nonzero {
+                // Finish validating the supplied members before classifying the row.
+                conflict.get_or_insert(crate::InfeasibleDetected::Sos1MultipleNonzero {
+                    first,
+                    second: (var_id, value),
+                    atol,
+                });
             } else {
-                // Variable is non-zero
-                if let Some(first) = fixed_nonzero {
-                    crate::bail!(
-                        "Multiple variables fixed to non-zero in SOS1 constraint: {:?} and {:?}",
-                        first,
-                        var_id
-                    );
-                }
-                fixed_nonzero = Some(var_id);
+                fixed_nonzero = Some((var_id, value));
             }
+        }
+
+        if let Some(reason) = conflict {
+            return Err(reason.into());
         }
 
         if fixed_nonzero.is_some() {
@@ -74,7 +90,12 @@ impl Propagate for Sos1Constraint<Created> {
             // SOS1 feasibility counts members with |value| > atol. Removing the
             // fixed members here preserves that count, even for a singleton
             // remainder, though the second-largest magnitude can change.
-            self.variables = unfixed;
+            if self.variables.len() != unfixed.len() {
+                for &id in self.variables.difference(&unfixed) {
+                    removed(id);
+                }
+                self.variables = unfixed;
+            }
             Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
@@ -361,7 +382,16 @@ mod tests {
             let nonzero = fixed.entries.values().filter(|x| x.abs() > *atol).count();
             let result = row.clone().propagate(&fixed, atol);
             if nonzero > 1 {
-                prop_assert!(result.is_err());
+                let error = result.unwrap_err();
+                let reason = error.downcast_ref::<crate::InfeasibleDetected>();
+                let Some(crate::InfeasibleDetected::Sos1MultipleNonzero { first, second, .. }) = reason else {
+                    return Err(TestCaseError::fail(format!("unexpected error: {error:#}")));
+                };
+                prop_assert_ne!(first.0, second.0);
+                for &(id, value) in [first, second] {
+                    prop_assert_eq!(fixed.entries.get(&id.into_inner()), Some(&value));
+                    prop_assert!(value.abs() > *atol);
+                }
                 return Ok(());
             }
             let (outcome, additional) = result.unwrap();
@@ -430,17 +460,24 @@ mod tests {
     fn test_propagate_multiple_nonzero_error() {
         let c = make_sos1(1, &[1, 2, 3]);
         let state = crate::v1::State::from(HashMap::from([(1, 1.0), (2, 2.0)]));
-        let result = c.propagate(&state, ATol::default());
-        assert!(result.is_err());
+        let error = c.propagate(&state, ATol::default()).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<crate::InfeasibleDetected>(),
+            Some(crate::InfeasibleDetected::Sos1MultipleNonzero { .. })
+        ));
     }
 
     #[test]
     fn test_propagate_rejects_non_finite_value() {
         let c = make_sos1(1, &[1, 2, 3]);
-        let state = crate::v1::State::from(HashMap::from([(1, f64::INFINITY)]));
-
-        let err = c.propagate(&state, ATol::default()).unwrap_err();
-        assert!(err.to_string().contains("must be finite"));
+        for state in [
+            crate::v1::State::from_iter([(1, f64::INFINITY)]),
+            crate::v1::State::from_iter([(1, 1.0), (2, 1.0), (3, f64::INFINITY)]),
+        ] {
+            let err = c.clone().propagate(&state, ATol::default()).unwrap_err();
+            assert!(!err.is::<crate::InfeasibleDetected>());
+            assert!(err.to_string().contains("must be finite"));
+        }
     }
 
     #[test]
