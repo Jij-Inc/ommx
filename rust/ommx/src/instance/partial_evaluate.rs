@@ -12,14 +12,134 @@ use super::{
         canonicalize_state_value, canonicalize_supplied_state_values,
         dependent_function_evaluation_error, ensure_state_value_is_finite, values_are_consistent,
     },
-    propagation::Propagation,
+    propagation::{partial_evaluate_inactive_metadata, Propagation},
     Instance,
 };
 use crate::{
-    v1, ATol, AcyclicAssignments, DecisionVariableError, Evaluate, InconsistentDependentValue,
+    constraint::InactiveConstraintMetadata, indicator_constraint::IndicatorPartialEvaluateOutcome,
+    v1, ATol, AcyclicAssignments, Constraint, ConstraintID, DecisionVariableError, Evaluate,
+    InconsistentDependentValue, IndicatorConstraint, IndicatorConstraintID, InfeasibleDetected,
     Result, UnknownStateEntries, UnverifiableDependentAssertion, VariableID, VariableIDSet,
 };
 use std::collections::BTreeMap;
+
+/// Keep the first result of highest priority across active rows.
+/// A violated constant rules out every completion even if another residual
+/// is undefined. Substitution errors bypass this fold and return immediately.
+enum ConstantCheck {
+    NoError,
+    EvaluationError(crate::Error),
+    Infeasible(crate::Error),
+}
+
+impl ConstantCheck {
+    fn fold_row(
+        &mut self,
+        row: &crate::Constraint,
+        atol: ATol,
+        report: impl FnOnce(InfeasibleDetected) -> crate::Error,
+    ) {
+        if matches!(self, Self::Infeasible(_)) {
+            return;
+        }
+        match row.constant_conflict(atol) {
+            Ok(Some(reason)) => *self = Self::Infeasible(report(reason)),
+            Err(error) if matches!(self, Self::NoError) => *self = Self::EvaluationError(error),
+            Ok(None) | Err(_) => {}
+        }
+    }
+
+    fn into_result(self) -> Result<()> {
+        match self {
+            Self::NoError => Ok(()),
+            Self::EvaluationError(error) | Self::Infeasible(error) => Err(error),
+        }
+    }
+}
+
+/// Indicators cannot derive fixings. Both paths substitute their bodies once,
+/// after all fixings are known, and check promoted rows before allocating IDs.
+struct IndicatorPlan {
+    replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
+    deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
+    promotions: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
+}
+
+impl IndicatorPlan {
+    fn prepare(
+        instance: &Instance,
+        state: &v1::State,
+        atol: ATol,
+        check: &mut ConstantCheck,
+        report: impl Fn(IndicatorConstraintID, &IndicatorConstraint, InfeasibleDetected) -> crate::Error,
+    ) -> Result<Self> {
+        let mut replacements = BTreeMap::new();
+        let mut deactivations = BTreeMap::new();
+        let mut pending_promotions = Vec::new();
+        for (&id, indicator) in instance.indicator_constraint_collection.active() {
+            match indicator.plan_partial_evaluate(state, atol)? {
+                IndicatorPartialEvaluateOutcome::Unchanged => {}
+                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
+                    replacements.insert(id, replacement);
+                }
+                IndicatorPartialEvaluateOutcome::Deactivate => {
+                    deactivations.insert(id, partial_evaluate_inactive_metadata());
+                }
+                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
+                    check.fold_row(&constraint, atol, |reason| report(id, indicator, reason));
+                    pending_promotions.push((id, constraint));
+                }
+            }
+        }
+
+        instance.ensure_constraint_id_capacity(pending_promotions.len())?;
+        let mut promotions = Vec::with_capacity(pending_promotions.len());
+        if !pending_promotions.is_empty() {
+            let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
+            for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
+                let new_id = ConstraintID::from(first_new_id + offset as u64);
+                let mut metadata = partial_evaluate_inactive_metadata();
+                metadata
+                    .parameters
+                    .insert("constraint_id".into(), new_id.into_inner().to_string());
+                deactivations.insert(indicator_id, metadata);
+                promotions.push((indicator_id, new_id, constraint));
+            }
+        }
+
+        Ok(Self {
+            replacements,
+            deactivations,
+            promotions,
+        })
+    }
+
+    fn commit(self, instance: &mut Instance) {
+        instance
+            .indicator_constraint_collection
+            .replace_active_rows(self.replacements)
+            .expect("partial-evaluate plan prepared replacements from active indicator IDs");
+        instance
+            .indicator_constraint_collection
+            .move_active_rows_to_inactive_with_reasons(self.deactivations)
+            .expect("partial-evaluate plan prepared deactivations from active indicator IDs");
+        for (indicator_id, new_id, constraint) in self.promotions {
+            let mut context = instance
+                .indicator_constraint_collection
+                .context()
+                .collect_for(indicator_id);
+            context
+                .provenance
+                .push(crate::constraint::Provenance::IndicatorConstraint(
+                    indicator_id,
+                ));
+            instance
+                .constraint_collection
+                .insert_active_with_context(new_id, constraint, context)
+                .expect("partial-evaluate plan pre-allocated fresh regular constraint IDs");
+        }
+    }
+}
 
 /// The borrowed entry point only commits after all fallible work succeeds.
 pub fn apply(instance: &mut Instance, state: &v1::State, atol: ATol) -> Result<()> {
@@ -28,11 +148,8 @@ pub fn apply(instance: &mut Instance, state: &v1::State, atol: ATol) -> Result<(
         return Ok(());
     }
 
-    // Propagation consumes rows and must run on a rollback copy.
-    let mut working = instance.clone();
-    working.partial_evaluate_fallback_in_place(state, atol)?;
-    // All operations succeeded; commit changes atomically.
-    *instance = working;
+    // Commit only after the consuming operation succeeds on the rollback copy.
+    *instance = instance.clone().into_partial_evaluated(state, atol)?;
     Ok(())
 }
 
@@ -123,34 +240,27 @@ impl Instance {
     /// canonicalization as [`Self::populate_state`] before propagation and
     /// substitution. This does not change partial evaluation's existing
     /// kind/bound validation and rejection contract.
+    ///
+    /// As in [`Self::partial_evaluate`], a detected contradiction of an active
+    /// row or a propagated fixing outside a variable's domain returns
+    /// [`crate::InfeasibleDetected`] in the error chain. SOS1 propagates exact
+    /// zeros even for continuous variables. Success does not prove feasibility.
+    /// A [`crate::PropagationTrace`] owns the premises and conclusions of
+    /// each applied rule, including members pruned in earlier rounds.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
-        self.partial_evaluate_in_place(state, atol)?;
-        Ok(self)
-    }
-
-    fn partial_evaluate_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
-        if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(self, state, atol)? {
-            plan.commit(self, atol);
-            return Ok(());
+        if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(&self, state, atol)? {
+            plan.commit(&mut self, atol);
+            return Ok(self);
         }
 
-        self.partial_evaluate_fallback_in_place(state, atol)
-    }
-
-    /// Execute the consuming fallback on a discardable instance value.
-    ///
-    /// Some nested tables are moved out before fallible work to avoid a second
-    /// clone layer. Therefore callers must discard this instance on error. The
-    /// borrowed public API satisfies that contract by running this method on its
-    /// rollback copy; `into_partial_evaluated` consumes its instance outright.
-    fn partial_evaluate_fallback_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
-        let expanded = prepare_state(self, state, atol)?;
-        let propagation = Propagation::run(self, expanded, atol)?;
+        let expanded = prepare_state(&self, state, atol)?;
+        let propagation = Propagation::run(&mut self, state, expanded, atol)?;
 
         // Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
         // normalization below; they are not direct writes to fixed values.
         let mut dependent_assertions = BTreeMap::new();
+        let mut rejected: Option<(VariableID, f64)> = None;
         for (id, value) in &propagation.expanded().entries {
             let var_id = VariableID::from(*id);
             let Some(dv) = self.decision_variables.get(&var_id) else {
@@ -158,8 +268,21 @@ impl Instance {
                     "special-constraint propagation produced an unknown decision variable (ID={id})"
                 ));
             };
-            dv.check_value_consistency(var_id, *value, atol)
-                .map_err(|error| invalid_propagated_value(var_id, *value, error))?;
+            match dv.check_value_consistency(var_id, *value, atol) {
+                Ok(()) => {}
+                Err(DecisionVariableError::SubstitutedValueInconsistent { .. })
+                    if !state.entries.contains_key(id) =>
+                {
+                    // Only propagation added these entries. Trust the variable's
+                    // exact domain (including holes and semi-domain zeros).
+                    // Report the lowest conflicting ID regardless of hash order.
+                    if rejected.is_none_or(|(other, _)| var_id < other) {
+                        rejected = Some((var_id, *value));
+                    }
+                    continue;
+                }
+                Err(error) => return Err(invalid_propagated_value(var_id, *value, error)),
+            }
             if self.decision_variable_dependency.get(&var_id).is_some() {
                 dependent_assertions.insert(var_id, *value);
             } else {
@@ -173,13 +296,38 @@ impl Instance {
             }
         }
 
+        if let Some((id, value)) = rejected {
+            return Err(propagation.variable_domain_error(&self, id, value, atol));
+        }
         let normalized_state = self.normalize_constant_dependencies(dependent_assertions, atol)?;
 
         // Regular partial evaluation with normalized fixed values.
-        // Special constraint collections are already handled by propagation — not called again.
         self.objective.partial_evaluate(&normalized_state, atol)?;
-        self.constraint_collection
-            .partial_evaluate(&normalized_state, atol)?;
+        let mut check = ConstantCheck::NoError;
+        // Inspect the residual while its original row is still available.
+        // A later substitution failure still takes precedence over these checks.
+        let rows = std::mem::take(&mut self.constraint_collection).substitute_active_rows(
+            &normalized_state,
+            atol,
+            |id, original, residual| {
+                check.fold_row(residual, atol, |reason| {
+                    propagation.constraint_error(&self, id, original, reason)
+                });
+            },
+        )?;
+        self.constraint_collection = rows;
+
+        // Promoted rows already contain the final substitutions. Insert them
+        // after regular rows so they never pass through substitution twice.
+        let indicators = IndicatorPlan::prepare(
+            &self,
+            &normalized_state,
+            atol,
+            &mut check,
+            |id, original, reason| propagation.constraint_error(&self, id, original, reason),
+        )?;
+        check.into_result()?;
+        indicators.commit(&mut self);
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
 
@@ -193,7 +341,7 @@ impl Instance {
             }
         }
 
-        Ok(())
+        Ok(self)
     }
 
     fn normalize_constant_dependencies(

@@ -176,6 +176,27 @@ fn canonicalize_borrowed_polynomial(function: &crate::Polynomial) -> Function {
 }
 
 impl Function {
+    /// Return a value only when no variables remain. Unlike `as_constant`,
+    /// this evaluates retained operations such as signum and division at
+    /// the caller's tolerance without folding them into the stored function.
+    pub(crate) fn evaluate_if_constant(&self, atol: crate::ATol) -> crate::Result<Option<f64>> {
+        let Function::Expression(expression) = self else {
+            return Ok(as_constant(self));
+        };
+        // Stop at the first variable instead of building the full ID set
+        // for every active expression during partial evaluation.
+        for instruction in instructions(expression) {
+            if let Instruction::Push(atom) = instruction {
+                if !super::operation::PolynomialRef::from_atom(atom)
+                    .all_terms(|monomial, _| monomial.len() == 0)
+                {
+                    return Ok(None);
+                }
+            }
+        }
+        self.evaluate(&crate::v1::State::default(), atol).map(Some)
+    }
+
     /// Prepare a replacement for the `Instance`-owned atomic plan without
     /// mutating or cloning a function that needs no substitution,
     /// canonicalization, or closed-expression folding.

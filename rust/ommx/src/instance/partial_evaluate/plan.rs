@@ -1,13 +1,9 @@
 //! Stage all fallible work before committing a partial evaluation that
 //! cannot derive additional fixings. Other instances use the propagation path.
-use super::prepare_state;
-use crate::instance::propagation::{
-    partial_evaluate_inactive_metadata, promoted_indicator_inactive_metadata,
-};
+use super::{prepare_state, ConstantCheck, IndicatorPlan};
 use crate::{
-    constraint::InactiveConstraintMetadata, indicator_constraint::IndicatorPartialEvaluateOutcome,
-    v1, ATol, Constraint, ConstraintID, ConstraintKind, Evaluate, Function, IndicatorConstraint,
-    IndicatorConstraintID, Instance, Result, VariableID,
+    v1, ATol, Constraint, ConstraintID, ConstraintKind, Evaluate, Function, Instance, Result,
+    VariableID,
 };
 use std::collections::BTreeMap;
 
@@ -19,9 +15,7 @@ pub enum PartialEvaluatePlan {
         fixed_values: BTreeMap<VariableID, f64>,
         objective: Option<Function>,
         active_constraint_replacements: BTreeMap<ConstraintID, Constraint>,
-        active_indicator_replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
-        indicator_deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
-        promoted_constraints: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
+        indicators: IndicatorPlan,
     },
 }
 
@@ -44,53 +38,38 @@ impl PartialEvaluatePlan {
             .objective
             .partial_evaluate_replacement(&evaluation_state, atol)?;
 
+        // Check rows as we prepare them, but finish every substitution first.
+        let mut check = ConstantCheck::NoError;
         let mut active_constraint_replacements = BTreeMap::new();
         for (&id, constraint) in instance.constraint_collection.active() {
-            let Some(replacement) =
-                constraint.partial_evaluate_replacement(&evaluation_state, atol)?
-            else {
-                continue;
-            };
-            active_constraint_replacements.insert(id, replacement);
-        }
-
-        let mut active_indicator_replacements = BTreeMap::new();
-        let mut indicator_deactivations = BTreeMap::new();
-        let mut pending_promotions = Vec::new();
-        for (&id, indicator) in instance.indicator_constraint_collection.active() {
-            match indicator.plan_partial_evaluate(&evaluation_state, atol)? {
-                IndicatorPartialEvaluateOutcome::Unchanged => {}
-                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
-                    active_indicator_replacements.insert(id, replacement);
-                }
-                IndicatorPartialEvaluateOutcome::Deactivate => {
-                    indicator_deactivations.insert(id, partial_evaluate_inactive_metadata());
-                }
-                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
-                    pending_promotions.push((id, constraint));
-                }
+            let replacement = constraint.partial_evaluate_replacement(&evaluation_state, atol)?;
+            let row = replacement.as_ref().unwrap_or(constraint);
+            check.fold_row(row, atol, |reason| {
+                crate::Error::from(reason)
+                    .context(format!("Partial evaluation failed at {id:?}  {constraint}"))
+            });
+            if let Some(replacement) = replacement {
+                active_constraint_replacements.insert(id, replacement);
             }
         }
 
-        instance.ensure_constraint_id_capacity(pending_promotions.len())?;
-        let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
-        if !pending_promotions.is_empty() {
-            let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
-            for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
-                let new_id = ConstraintID::from(first_new_id + offset as u64);
-                indicator_deactivations
-                    .insert(indicator_id, promoted_indicator_inactive_metadata(new_id));
-                promoted_constraints.push((indicator_id, new_id, constraint));
-            }
-        }
+        let indicators = IndicatorPlan::prepare(
+            instance,
+            &evaluation_state,
+            atol,
+            &mut check,
+            |id, indicator, reason| {
+                crate::Error::from(reason)
+                    .context(format!("Partial evaluation failed at {id:?}  {indicator}"))
+            },
+        )?;
+        check.into_result()?;
 
         Ok(Some(Self::Replacement {
             fixed_values,
             objective,
             active_constraint_replacements,
-            active_indicator_replacements,
-            indicator_deactivations,
-            promoted_constraints,
+            indicators,
         }))
     }
 
@@ -165,9 +144,7 @@ impl PartialEvaluatePlan {
                 fixed_values,
                 objective,
                 active_constraint_replacements,
-                active_indicator_replacements,
-                indicator_deactivations,
-                promoted_constraints,
+                indicators,
             } => {
                 instance
                     .decision_variables
@@ -181,33 +158,7 @@ impl PartialEvaluatePlan {
                     .expect(
                         "partial-evaluate plan prepared replacements from active constraint IDs",
                     );
-                instance
-                    .indicator_constraint_collection
-                    .replace_active_rows(active_indicator_replacements)
-                    .expect(
-                        "partial-evaluate plan prepared replacements from active indicator IDs",
-                    );
-                instance
-                    .indicator_constraint_collection
-                    .move_active_rows_to_inactive_with_reasons(indicator_deactivations)
-                    .expect(
-                        "partial-evaluate plan prepared deactivations from active indicator IDs",
-                    );
-                for (indicator_id, new_id, constraint) in promoted_constraints {
-                    let mut context = instance
-                        .indicator_constraint_collection
-                        .context()
-                        .collect_for(indicator_id);
-                    context
-                        .provenance
-                        .push(crate::constraint::Provenance::IndicatorConstraint(
-                            indicator_id,
-                        ));
-                    instance
-                        .constraint_collection
-                        .insert_active_with_context(new_id, constraint, context)
-                        .expect("partial-evaluate plan pre-allocated fresh regular constraint IDs");
-                }
+                indicators.commit(instance);
             }
         }
     }

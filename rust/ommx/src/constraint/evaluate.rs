@@ -2,8 +2,29 @@ use super::*;
 use crate::{Evaluate, VariableIDSet};
 
 impl Constraint<Created> {
-    /// Prepare an intrinsic row replacement for the `Instance`-owned atomic
-    /// partial-evaluation plan while preserving this constraint's equality.
+    /// After substituting supplied and propagated fixings, no remaining
+    /// variable can change a constant residual.
+    /// The instance decides how to prioritize a violation in one row and an
+    /// evaluation error in another.
+    pub(crate) fn constant_conflict(
+        &self,
+        atol: crate::ATol,
+    ) -> crate::Result<Option<crate::InfeasibleDetected>> {
+        if let Some(value) = self.function().evaluate_if_constant(atol)? {
+            crate::ensure!(value.is_finite(), "Non-finite constraint residual {value}");
+            if !self.equality.is_satisfied(value, atol) {
+                return Ok(Some(crate::InfeasibleDetected::ConstantConstraint {
+                    equality: self.equality,
+                    value,
+                    atol,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Instance can inspect the residual alongside this row before committing
+    /// a replacement, preserving the original equation for diagnostics.
     pub(crate) fn partial_evaluate_replacement(
         &self,
         state: &crate::v1::State,
