@@ -645,6 +645,33 @@ def test_only_triggered_indicators_can_contradict_fixings(fallback: bool) -> Non
         instance.partial_evaluate({0: 0, 2: 1}, atol=atol)
 
 
+def test_late_indicator_trigger_explains_the_original_body() -> None:
+    xs = [ommx.DecisionVariable.binary(i) for i in range(4)]
+    instance = ommx.Instance.from_components(
+        decision_variables=xs,
+        sense=ommx.Sense.Minimize,
+        objective=0,
+        active_constraints={},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=xs[:2])},
+        active_one_hot_constraints={8: ommx.OneHotConstraint(variables=xs[1:])},
+        active_indicator_constraints={
+            9: ommx.IndicatorConstraint(
+                indicator_variable=xs[2],
+                function=xs[3] - 1,
+                equality=ommx.Equality.EqualToZero,
+            )
+        },
+    )
+    # The first round removes x3 from OneHot and substitutes it into the
+    # indicator body. Only the next round can derive x2 = 1 and trigger it.
+    with pytest.raises(ommx.InfeasibleDetected) as error:
+        instance.partial_evaluate({0: 1, 3: 0})
+    full = error.value.explain()
+    assert "OneHotConstraintID(8)  x1 = 0, x3 = 0  =>  x2 = 1" in full
+    assert "x3" in full.split("Conflict in IndicatorConstraintID(9)")[1]
+    assert "constant residual -1" in full
+
+
 @pytest.mark.parametrize("as_row", [False, True])
 def test_propagated_zero_contradicts_lower_bound_in_either_form(as_row: bool) -> None:
     instance = _instance_with_sos1_lower_bound(as_row=as_row)

@@ -23,8 +23,8 @@ impl Constraint<Created> {
         Ok(None)
     }
 
-    /// Prepare an intrinsic row replacement for the `Instance`-owned atomic
-    /// partial-evaluation plan while preserving this constraint's equality.
+    /// Instance can inspect the residual alongside this row before committing
+    /// a replacement, preserving the original equation for diagnostics.
     pub(crate) fn partial_evaluate_replacement(
         &self,
         state: &crate::v1::State,

@@ -15,7 +15,7 @@ impl Propagate for OneHotConstraint<Created> {
 
 impl OneHotConstraint<Created> {
     /// Instance propagation can revisit a reduced row. Report the exact zeros
-    /// removed here so a consuming caller can reconstruct an all-zero witness.
+    /// removed here to explain both later fixings and all-zero conflicts.
     pub(crate) fn propagate_recording_removals(
         mut self,
         state: &crate::v1::State,

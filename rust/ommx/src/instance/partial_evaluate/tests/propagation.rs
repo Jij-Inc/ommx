@@ -388,6 +388,85 @@ fn test_partial_evaluate_cascade_one_hot_sos1() {
 }
 
 #[test]
+fn history_preserves_premises_pruned_before_a_productive_round() {
+    use crate::{InfeasibilityDerivation, OneHotConstraint, Sos1Constraint};
+
+    // The first pass drops x3 from OneHot(1,2,3) and x4 from SOS1(2,4,5).
+    // SOS1(0,1) then starts a chain which needs both reduced rows.
+    let mut instance = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(Function::Zero)
+        .decision_variables(
+            (0..6)
+                .map(|i| {
+                    (
+                        i.into(),
+                        if i == 4 {
+                            DecisionVariable::continuous()
+                        } else {
+                            DecisionVariable::binary()
+                        },
+                    )
+                })
+                .collect(),
+        )
+        .active_constraints(BTreeMap::from([(
+            9.into(),
+            Constraint::equal_to_zero((linear!(5) + coeff!(-1.0)).unwrap().into()),
+        )]))
+        .active_one_hot_constraints(BTreeMap::from([(
+            8.into(),
+            OneHotConstraint::new([1.into(), 2.into(), 3.into()].into()).unwrap(),
+        )]))
+        .active_sos1_constraints(BTreeMap::from([
+            (
+                7.into(),
+                Sos1Constraint::new([0.into(), 1.into()].into()).unwrap(),
+            ),
+            (
+                10.into(),
+                Sos1Constraint::new([2.into(), 4.into(), 5.into()].into()).unwrap(),
+            ),
+        ]))
+        .build()
+        .unwrap();
+    let input = v1::State::from_iter([(0, 1.0), (3, 0.0), (4, 0.125)]);
+    let atol = ATol::new(0.125).unwrap();
+    let original = instance.clone();
+    let borrowed = instance.partial_evaluate(&input, atol).unwrap_err();
+    assert_eq!(instance, original);
+    let owned = instance.into_partial_evaluated(&input, atol).unwrap_err();
+    drop(input);
+    for error in [&owned, &borrowed] {
+        let InfeasibilityDerivation::Propagation { trace } = error.downcast_ref().unwrap();
+        assert_eq!(
+            trace.history(),
+            &[
+                PropagationDiagnostic::Sos1 {
+                    id: 7.into(),
+                    premises: Box::new([(0.into(), 1.0)]),
+                    fixed_to_zero: Box::new([1.into()]),
+                },
+                PropagationDiagnostic::OneHotLastRemaining {
+                    id: 8.into(),
+                    premises: Box::new([(1.into(), 0.0), (3.into(), 0.0)]),
+                    fixed_to_one: 2.into(),
+                },
+                PropagationDiagnostic::Sos1 {
+                    id: 10.into(),
+                    premises: Box::new([(2.into(), 1.0), (4.into(), 0.125)]),
+                    fixed_to_zero: Box::new([5.into()]),
+                }
+            ]
+        );
+        assert!(trace
+            .explain()
+            .contains(&original.active_constraints()[&9.into()].to_string()));
+    }
+    assert_eq!(format!("{owned:#}"), format!("{borrowed:#}"));
+}
+
+#[test]
 fn all_zero_witness_includes_members_pruned_in_an_earlier_round() {
     use crate::{InfeasibilityDerivation, InfeasibleDetected, OneHotConstraint, Sos1Constraint};
 

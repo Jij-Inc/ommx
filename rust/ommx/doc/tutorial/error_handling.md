@@ -48,8 +48,9 @@ returns the typed error directly):
   [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect
   the `trace` on its `Propagation` variant. Each entry in
   [`trace.history()`](crate::PropagationTrace::history) represents one rule
-  application. It records the constraint ID, the previously known values,
-  and the variables fixed together. For an all-zero OneHot conflict,
+  application. Both entry points record the constraint ID, the previously
+  known values (including members removed in earlier rounds), and the
+  variables fixed together. For an all-zero OneHot conflict,
   [`OneHotAllZero::members`](crate::InfeasibleDetected::OneHotAllZero)
   identifies every member at the start of the call, including zeros removed
   in earlier rounds. The history can include steps unrelated

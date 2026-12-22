@@ -12,7 +12,7 @@ use super::{
         canonicalize_state_value, canonicalize_supplied_state_values,
         dependent_function_evaluation_error, ensure_state_value_is_finite, values_are_consistent,
     },
-    propagation::{Propagation, Replay},
+    propagation::Propagation,
     Instance,
 };
 use crate::{
@@ -62,11 +62,8 @@ pub fn apply(instance: &mut Instance, state: &v1::State, atol: ATol) -> Result<(
         return Ok(());
     }
 
-    // Propagation consumes rows and must run on a rollback copy.
-    let mut working = instance.clone();
-    working.partial_evaluate_fallback_in_place(state, atol, Some(instance))?;
-    // All operations succeeded; commit changes atomically.
-    *instance = working;
+    // Commit only after the consuming operation succeeds on the rollback copy.
+    *instance = instance.clone().into_partial_evaluated(state, atol)?;
     Ok(())
 }
 
@@ -163,36 +160,21 @@ impl Instance {
     /// [`crate::InfeasibleDetected`] in the error chain. SOS1 propagates exact
     /// zeros even for continuous variables. Success does not prove feasibility.
     /// A [`crate::PropagationTrace`] owns the premises and conclusions of
-    /// each applied rule as it ran, including rows simplified in earlier rounds.
-    /// The original text of a substituted regular row may no longer be available.
+    /// each applied rule, including members pruned in earlier rounds.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
+        if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(&self, state, atol)? {
+            plan.commit(&mut self, atol);
+            return Ok(self);
+        }
+
         self.partial_evaluate_in_place(state, atol)?;
         Ok(self)
     }
 
+    /// Only run on a disposable instance. An error can leave collections moved out.
     fn partial_evaluate_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
-        if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(self, state, atol)? {
-            plan.commit(self, atol);
-            return Ok(());
-        }
-
-        self.partial_evaluate_fallback_in_place(state, atol, None)
-    }
-
-    /// Execute the consuming fallback on a discardable instance value.
-    ///
-    /// Some nested tables are moved out before fallible work to avoid a second
-    /// clone layer. Therefore callers must discard this instance on error. The
-    /// borrowed public API satisfies that contract by running this method on its
-    /// rollback copy; `into_partial_evaluated` consumes its instance outright.
-    fn partial_evaluate_fallback_in_place(
-        &mut self,
-        state: &v1::State,
-        atol: ATol,
-        source: Option<&Instance>,
-    ) -> Result<()> {
         let expanded = prepare_state(self, state, atol)?;
-        let propagation = Propagation::run(self, state, expanded, atol, source)?;
+        let propagation = Propagation::run(self, state, expanded, atol)?;
 
         // Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
@@ -235,34 +217,24 @@ impl Instance {
         }
 
         if let Some((id, value)) = rejected {
-            let variable = self.decision_variables.get(&id).expect("checked above");
-            let conflict = InfeasibleDetected::VariableDomain {
-                id,
-                value,
-                variable: variable.clone(),
-                atol,
-            };
-            return Err(propagation.with_context(
-                conflict.into(),
-                id,
-                Replay::new(self, state, source),
-                None,
-            ));
+            return Err(propagation.variable_domain_error(self, id, value, atol));
         }
         let normalized_state = self.normalize_constant_dependencies(dependent_assertions, atol)?;
 
         // Regular partial evaluation with normalized fixed values.
         // Special constraint collections are already handled by propagation — not called again.
         self.objective.partial_evaluate(&normalized_state, atol)?;
-        self.constraint_collection
-            .partial_evaluate(&normalized_state, atol)?;
         let mut checks = ConstantChecks::default();
-        for (&id, row) in self.constraint_collection.active() {
-            checks.check(row, atol, |reason| {
-                propagation.constraint_error(id, reason, Replay::new(self, state, source))
+        // Inspect the residual while its original row is still available.
+        // A later substitution failure still takes precedence over these checks.
+        let mut rows = std::mem::take(&mut self.constraint_collection);
+        rows.substitute_active_rows(&normalized_state, atol, |id, original, residual| {
+            checks.check(residual, atol, |reason| {
+                propagation.constraint_error(self, id, original, reason)
             });
-        }
+        })?;
         checks.finish()?;
+        self.constraint_collection = rows;
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
 

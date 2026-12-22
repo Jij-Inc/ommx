@@ -44,8 +44,8 @@ pub(crate) enum IndicatorPartialEvaluateOutcome {
 }
 
 impl IndicatorConstraint<Created> {
-    /// Prepare a row-level partial-evaluation outcome for `Instance`'s atomic
-    /// `PartialEvaluatePlan` without mutating or cloning unchanged rows.
+    /// Instance uses the same outcome for atomic plans and propagation rounds.
+    /// The caller can retain the original body without cloning unchanged rows.
     pub(crate) fn plan_partial_evaluate(
         &self,
         state: &crate::v1::State,

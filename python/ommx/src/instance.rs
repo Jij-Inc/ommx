@@ -2031,9 +2031,9 @@ impl Instance {
             Some(value) => ommx::ATol::new(value)?,
             None => ommx::ATol::default(),
         };
-        let mut new_inner = self.inner.clone();
-        new_inner.partial_evaluate(&state.0, atol)?;
-        Ok(Self { inner: new_inner })
+        Ok(Self {
+            inner: self.inner.clone().into_partial_evaluated(&state.0, atol)?,
+        })
     }
 
     /// Evaluate multiple candidates into a {class}`~ommx.SampleSet`.

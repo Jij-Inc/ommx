@@ -18,9 +18,21 @@ impl Propagate for Sos1Constraint<Created> {
     type Transformed = std::convert::Infallible;
 
     fn propagate(
+        self,
+        state: &crate::v1::State,
+        atol: ATol,
+    ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
+        self.propagate_recording_removals(state, atol, |_| {})
+    }
+}
+
+impl Sos1Constraint<Created> {
+    /// Instance propagation needs earlier premises even after this row shrinks.
+    pub(crate) fn propagate_recording_removals(
         mut self,
         state: &crate::v1::State,
         atol: ATol,
+        mut removed: impl FnMut(VariableID),
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
         let mut fixed_nonzero = None;
         let mut conflict = None;
@@ -78,7 +90,12 @@ impl Propagate for Sos1Constraint<Created> {
             // SOS1 feasibility counts members with |value| > atol. Removing the
             // fixed members here preserves that count, even for a singleton
             // remainder, though the second-largest magnitude can change.
-            self.variables = unfixed;
+            if self.variables.len() != unfixed.len() {
+                for &id in self.variables.difference(&unfixed) {
+                    removed(id);
+                }
+                self.variables = unfixed;
+            }
             Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
