@@ -3,6 +3,7 @@ import math
 import pickle
 import sys
 import traceback
+import typing
 
 import pytest
 
@@ -304,6 +305,13 @@ def test_constant_contradiction_is_inclusive_at_atol(
         instance.partial_evaluate({0: sign * math.nextafter(atol, math.inf)}, atol=atol)
     partial = instance.partial_evaluate({0: sign * atol}, atol=atol)
     assert partial.evaluate({1: 0, 2: 0}, atol=atol).feasible
+
+
+def test_infeasible_detected_explain_type_hints() -> None:
+    assert typing.get_type_hints(ommx.InfeasibleDetected.explain) == {
+        "self": ommx.InfeasibleDetected,
+        "return": str,
+    }
 
 
 def test_infeasible_detected_explains_propagation_and_direct_substitution() -> None:
