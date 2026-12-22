@@ -58,7 +58,7 @@ use crate::{Bound, ConstraintID};
 #[non_exhaustive]
 pub enum InfeasibleDetected {
     /// Fixed variable values contradict the constraints or variable domains of the
-    /// instance, directly or through values that they imply.
+    /// instance.
     #[non_exhaustive]
     #[error("{reason}")]
     FixedValues {
