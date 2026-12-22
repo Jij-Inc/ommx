@@ -47,12 +47,14 @@ impl Instance {
     /// the requested constraints may already be fixed.
     ///
     /// For each constraint, `request` gives the binary variables that it contained
-    /// originally. Some of them may since have been fixed by
-    /// [`crate::Evaluate::partial_evaluate`]. On `x1 + x2 + x3 - 1 = 0`, fixing
-    /// `x1 = 0` leads to `OneHot({x2, x3})`, while fixing `x1 = 1` gives
-    /// [`PromotionOutcome::FixedVariablesResolveConstraint`] and fixes `x2` and `x3` to 0. If
-    /// none of the given variables is fixed, the constraint is promoted as by
-    /// [`Self::promote_one_hot`], without checking them.
+    /// originally, that is, before any of them was fixed. This includes the
+    /// variables that [`crate::Evaluate::partial_evaluate`] has fixed.
+    ///
+    /// On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` leads to `OneHot({x2, x3})`,
+    /// while fixing `x1 = 1` gives
+    /// [`PromotionOutcome::FixedVariablesResolveConstraint`] and fixes `x2` and
+    /// `x3` to 0. If none of the given variables is fixed, the constraint is
+    /// promoted as by [`Self::promote_one_hot`], without checking them.
     ///
     /// If a requested constraint contradicts already-fixed values or variable
     /// domains, its outcome is [`PromotionOutcome::Infeasible`], and no further
@@ -61,8 +63,11 @@ impl Instance {
     /// constraints, so a promoted constraint may already have been simplified or
     /// deactivated.
     ///
-    /// Pass the same `atol` as to `partial_evaluate`. If it is 0.5 or more,
-    /// requests with fixed variables are [`PromotionOutcome::Rejected`].
+    /// `atol` is how far fixed values may violate a constraint without
+    /// contradicting it. Use the same value as for `partial_evaluate` and
+    /// `evaluate`, so that a violation that they accept is not reported as
+    /// infeasible here. If it is 0.5 or more, requests with fixed variables are
+    /// [`PromotionOutcome::Rejected`].
     ///
     /// # Errors
     ///
@@ -292,7 +297,7 @@ impl Instance {
     ) -> Result<VariableIDSet> {
         crate::ensure!(
             atol < 0.5,
-            "Promotion after partial evaluation requires atol < 0.5"
+            "Promotion with fixed variables requires atol < 0.5"
         );
         for v in claimed {
             crate::ensure!(
