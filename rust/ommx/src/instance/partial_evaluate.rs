@@ -22,36 +22,37 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
-/// One violated constant rules out every completion, even if a different
-/// residual is undefined. Only defer errors from checking closed rows.
-/// Substitution itself must succeed before the result can be reported.
-#[derive(Default)]
-struct ConstantChecks {
-    conflict: Option<crate::Error>,
-    evaluation_error: Option<crate::Error>,
+/// Keep the first result of highest priority across active rows.
+/// A violated constant rules out every completion even if another residual
+/// is undefined. Substitution errors bypass this fold and return immediately.
+enum ConstantCheck {
+    NoError,
+    EvaluationError(crate::Error),
+    Infeasible(crate::Error),
 }
 
-impl ConstantChecks {
-    fn check(
+impl ConstantCheck {
+    fn fold_row(
         &mut self,
         row: &crate::Constraint,
         atol: ATol,
         report: impl FnOnce(InfeasibleDetected) -> crate::Error,
     ) {
-        if self.conflict.is_some() {
+        if matches!(self, Self::Infeasible(_)) {
             return;
         }
         match row.constant_conflict(atol) {
-            Ok(Some(reason)) => self.conflict = Some(report(reason)),
-            Ok(None) => {}
-            Err(error) => {
-                self.evaluation_error.get_or_insert(error);
-            }
+            Ok(Some(reason)) => *self = Self::Infeasible(report(reason)),
+            Err(error) if matches!(self, Self::NoError) => *self = Self::EvaluationError(error),
+            Ok(None) | Err(_) => {}
         }
     }
 
-    fn finish(self) -> Result<()> {
-        self.conflict.or(self.evaluation_error).map_or(Ok(()), Err)
+    fn into_result(self) -> Result<()> {
+        match self {
+            Self::NoError => Ok(()),
+            Self::EvaluationError(error) | Self::Infeasible(error) => Err(error),
+        }
     }
 }
 
@@ -218,19 +219,19 @@ impl Instance {
         // Regular partial evaluation with normalized fixed values.
         // Special constraint collections are already handled by propagation — not called again.
         self.objective.partial_evaluate(&normalized_state, atol)?;
-        let mut checks = ConstantChecks::default();
+        let mut check = ConstantCheck::NoError;
         // Inspect the residual while its original row is still available.
         // A later substitution failure still takes precedence over these checks.
         let rows = std::mem::take(&mut self.constraint_collection).substitute_active_rows(
             &normalized_state,
             atol,
             |id, original, residual| {
-                checks.check(residual, atol, |reason| {
+                check.fold_row(residual, atol, |reason| {
                     propagation.constraint_error(&self, id, original, reason)
                 });
             },
         )?;
-        checks.finish()?;
+        check.into_result()?;
         self.constraint_collection = rows;
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.

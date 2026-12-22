@@ -1,6 +1,6 @@
 //! Stage all fallible work before committing a partial evaluation that
 //! cannot derive additional fixings. Other instances use the propagation path.
-use super::{prepare_state, ConstantChecks};
+use super::{prepare_state, ConstantCheck};
 use crate::instance::propagation::{
     partial_evaluate_inactive_metadata, promoted_indicator_inactive_metadata,
 };
@@ -45,12 +45,12 @@ impl PartialEvaluatePlan {
             .partial_evaluate_replacement(&evaluation_state, atol)?;
 
         // Check rows as we prepare them, but finish every substitution first.
-        let mut checks = ConstantChecks::default();
+        let mut check = ConstantCheck::NoError;
         let mut active_constraint_replacements = BTreeMap::new();
         for (&id, constraint) in instance.constraint_collection.active() {
             let replacement = constraint.partial_evaluate_replacement(&evaluation_state, atol)?;
             let row = replacement.as_ref().unwrap_or(constraint);
-            checks.check(row, atol, |reason| {
+            check.fold_row(row, atol, |reason| {
                 crate::Error::from(reason)
                     .context(format!("Partial evaluation failed at {id:?}  {constraint}"))
             });
@@ -72,7 +72,7 @@ impl PartialEvaluatePlan {
                     indicator_deactivations.insert(id, partial_evaluate_inactive_metadata());
                 }
                 IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
-                    checks.check(&constraint, atol, |reason| {
+                    check.fold_row(&constraint, atol, |reason| {
                         crate::Error::from(reason)
                             .context(format!("Partial evaluation failed at {id:?}  {indicator}"))
                     });
@@ -82,7 +82,7 @@ impl PartialEvaluatePlan {
         }
 
         instance.ensure_constraint_id_capacity(pending_promotions.len())?;
-        checks.finish()?;
+        check.into_result()?;
         let mut promoted_constraints = Vec::with_capacity(pending_promotions.len());
         if !pending_promotions.is_empty() {
             let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);

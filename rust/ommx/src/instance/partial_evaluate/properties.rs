@@ -592,6 +592,8 @@ fn constant_conflicts_take_precedence_over_undefined_residuals_in_either_order()
             (0.0, x_minus_one.clone(), Some(1)),
             (0.0, x.clone(), None),
             (1.0, x_minus_one.clone(), Some(inverse_id)),
+            // Both rows conflict. Keep the first in constraint ID order.
+            (1.0, x.clone(), Some(inverse_id.min(1))),
         ] {
             let source = Instance::new(
                 Sense::Minimize,
@@ -629,6 +631,32 @@ fn constant_conflicts_take_precedence_over_undefined_residuals_in_either_order()
             }
             assert_eq!(instance, source);
         }
+    }
+}
+
+#[test]
+fn first_undefined_residual_wins_when_no_constant_conflicts() {
+    let x = crate::Function::from(linear!(0));
+    let mut instance = Instance::new(
+        Sense::Minimize,
+        crate::Function::Zero,
+        BTreeMap::from([(0.into(), DecisionVariable::continuous())]),
+        BTreeMap::from([
+            (0.into(), Constraint::equal_to_zero(x.clone().powi(-2))),
+            (1.into(), Constraint::equal_to_zero(x.powi(-1))),
+        ]),
+    )
+    .unwrap();
+    let state = State::from_iter([(0, 0.0)]);
+    let atol = ATol::new(0.125).unwrap();
+    for error in [
+        instance.partial_evaluate(&state, atol).unwrap_err(),
+        instance.into_partial_evaluated(&state, atol).unwrap_err(),
+    ] {
+        assert!(matches!(
+            error.downcast_ref::<crate::FunctionEvaluationError>(),
+            Some(crate::FunctionEvaluationError::ZeroToNegativeIntegerPower { exponent: -2 })
+        ));
     }
 }
 
