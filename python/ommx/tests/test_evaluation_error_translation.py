@@ -627,6 +627,56 @@ def test_closed_expression_uses_partial_evaluation_tolerance(propagate: bool) ->
         sign.partial_evaluate({0: math.nextafter(0.125, 1)}, atol=0.125)
 
 
+@pytest.mark.parametrize("propagate", [False, True])
+@pytest.mark.parametrize("indicator", [False, True])
+def test_constant_conflict_precedes_undefined_residual(
+    propagate: bool, indicator: bool
+) -> None:
+    x = ommx.DecisionVariable.continuous(0)
+    w = ommx.DecisionVariable.continuous(1)
+    z = ommx.DecisionVariable.binary(2)
+    inverse = ommx.Function.from_linear(ommx.Linear({0: 1})) ** -1
+    instance = ommx.Instance.from_components(
+        sense=ommx.Sense.Minimize,
+        decision_variables=[x, w, z],
+        objective=0,
+        active_constraints={1: inverse <= 0}
+        if indicator
+        else {1: inverse <= 0, 9: w >= 1},
+        active_indicator_constraints={
+            9: ommx.IndicatorConstraint(
+                indicator_variable=z,
+                function=1 - w,
+                equality=ommx.Equality.LessThanOrEqualToZero,
+            )
+        }
+        if indicator
+        else {},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=[z, w])}
+        if propagate
+        else {},
+    )
+    state = {0: 0, 2: 1} if propagate else {0: 0, 1: 0, 2: 1}
+    with pytest.raises(ommx.InfeasibleDetected) as error:
+        instance.partial_evaluate(state)
+    message = error.value.explain()
+    row = "IndicatorConstraintID(9)" if indicator else "ConstraintID(9)"
+    assert f"Partial evaluation failed at {row}" in message
+    assert ("Sos1ConstraintID(7)" in message) == propagate
+
+
+def test_substitution_overflow_precedes_constant_checks() -> None:
+    x = ommx.DecisionVariable.continuous(0)
+    instance = ommx.Instance.from_components(
+        sense=ommx.Sense.Minimize,
+        decision_variables=[x],
+        objective=0,
+        active_constraints={1: x == 0, 2: sys.float_info.max * x <= 0},
+    )
+    with pytest.raises(ValueError, match="Coefficient must be finite"):
+        instance.partial_evaluate({0: 2})
+
+
 @pytest.mark.parametrize("state", [{1: 0.0}, {1: 0.0, 2: 1.0}])
 def test_supplied_zero_outside_bound_is_invalid_input(state: dict[int, float]) -> None:
     instance = _instance_with_sos1_lower_bound()

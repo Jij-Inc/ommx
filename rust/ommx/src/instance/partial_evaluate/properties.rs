@@ -581,42 +581,54 @@ fn closed_expressions_use_atol_without_changing_the_stored_function() {
 }
 
 #[test]
-fn a_closed_expression_evaluation_failure_is_not_a_contradiction() {
+fn constant_conflicts_take_precedence_over_undefined_residuals_in_either_order() {
     let atol = ATol::new(0.125).unwrap();
     let x = crate::Function::from(linear!(0));
-    let source = Instance::new(
-        Sense::Minimize,
-        crate::Function::Zero,
-        BTreeMap::from([(0.into(), DecisionVariable::continuous())]),
-        BTreeMap::from([
-            (
-                1.into(),
-                Constraint::equal_to_zero((x.clone() - coeff!(1.0)).unwrap()),
-            ),
-            (2.into(), Constraint::less_than_or_equal_to_zero(x.powi(-1))),
-        ]),
-    )
-    .unwrap();
-    let mut instance = source.clone();
-    for value in [0.0, 1.0] {
-        let state = State::from_iter([(0, value)]);
-        for error in [
-            instance.partial_evaluate(&state, atol).unwrap_err(),
-            source
-                .clone()
-                .into_partial_evaluated(&state, atol)
-                .unwrap_err(),
+    let x_minus_one = (x.clone() - coeff!(1.0)).unwrap();
+    for inverse_id in [0, 2] {
+        // x = 1 conflicts at zero, where x^-1 is undefined. With x = 0
+        // as the equality instead, the undefined residual is the only error.
+        for (value, equality, conflict_id) in [
+            (0.0, x_minus_one.clone(), Some(1)),
+            (0.0, x.clone(), None),
+            (1.0, x_minus_one.clone(), Some(inverse_id)),
         ] {
-            if value == 0.0 {
-                // The first row is false, but the second residual is undefined.
-                assert!(error.is::<crate::FunctionEvaluationError>());
-                assert!(!error.is::<InfeasibleDetected>());
-            } else {
-                assert!(error.is::<InfeasibleDetected>());
-                assert!(error.to_string().contains("ConstraintID(2)"));
+            let source = Instance::new(
+                Sense::Minimize,
+                crate::Function::Zero,
+                BTreeMap::from([(0.into(), DecisionVariable::continuous())]),
+                BTreeMap::from([
+                    (1.into(), Constraint::equal_to_zero(equality)),
+                    (
+                        inverse_id.into(),
+                        Constraint::less_than_or_equal_to_zero(x.clone().powi(-1)),
+                    ),
+                ]),
+            )
+            .unwrap();
+            let mut instance = source.clone();
+            let state = State::from_iter([(0, value)]);
+            for error in [
+                instance.partial_evaluate(&state, atol).unwrap_err(),
+                source
+                    .clone()
+                    .into_partial_evaluated(&state, atol)
+                    .unwrap_err(),
+            ] {
+                if let Some(id) = conflict_id {
+                    assert!(matches!(
+                        error.downcast_ref::<InfeasibleDetected>(),
+                        Some(InfeasibleDetected::ConstantConstraint { .. })
+                    ));
+                    assert!(error.to_string().contains(&format!("ConstraintID({id})")));
+                    assert!(!error.is::<crate::FunctionEvaluationError>());
+                } else {
+                    assert!(error.is::<crate::FunctionEvaluationError>());
+                    assert!(!error.is::<InfeasibleDetected>());
+                }
             }
+            assert_eq!(instance, source);
         }
-        assert_eq!(instance, source);
     }
 }
 

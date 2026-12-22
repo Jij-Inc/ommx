@@ -33,8 +33,12 @@ returns the typed error directly):
   [`ConstantConstraint`](crate::InfeasibleDetected::ConstantConstraint),
   whether the caller supplied the values or propagation derived them.
   Expressions with no remaining variables, including `signum` and negative
-  integer powers, are evaluated at the supplied tolerance. An undefined
-  residual remains a [`FunctionEvaluationError`](crate::FunctionEvaluationError).
+  integer powers, are evaluated at the supplied tolerance. In the final
+  check of constant rows, a violation takes precedence over an undefined
+  residual in another row, regardless of row order. If no row violates its
+  constraint, an undefined residual returns
+  [`FunctionEvaluationError`](crate::FunctionEvaluationError). Errors during
+  substitution stop the operation before this check.
   A propagated fixing outside a variable's domain gives
   [`VariableDomain`](crate::InfeasibleDetected::VariableDomain) with the
   variable ID, value, variable definition, and tolerance. This includes

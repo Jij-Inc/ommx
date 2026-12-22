@@ -22,6 +22,39 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+/// One violated constant rules out every completion, even if a different
+/// residual is undefined. Only defer errors from checking closed rows.
+/// Substitution itself must succeed before the result can be reported.
+#[derive(Default)]
+struct ConstantChecks {
+    conflict: Option<crate::Error>,
+    evaluation_error: Option<crate::Error>,
+}
+
+impl ConstantChecks {
+    fn check(
+        &mut self,
+        row: &crate::Constraint,
+        atol: ATol,
+        report: impl FnOnce(InfeasibleDetected) -> crate::Error,
+    ) {
+        if self.conflict.is_some() {
+            return;
+        }
+        match row.constant_conflict(atol) {
+            Ok(Some(reason)) => self.conflict = Some(report(reason)),
+            Ok(None) => {}
+            Err(error) => {
+                self.evaluation_error.get_or_insert(error);
+            }
+        }
+    }
+
+    fn finish(self) -> Result<()> {
+        self.conflict.or(self.evaluation_error).map_or(Ok(()), Err)
+    }
+}
+
 /// The borrowed entry point only commits after all fallible work succeeds.
 pub fn apply(instance: &mut Instance, state: &v1::State, atol: ATol) -> Result<()> {
     if let Some(plan) = PartialEvaluatePlan::prepare(instance, state, atol)? {
@@ -223,15 +256,13 @@ impl Instance {
         self.objective.partial_evaluate(&normalized_state, atol)?;
         self.constraint_collection
             .partial_evaluate(&normalized_state, atol)?;
-        let mut conflict = None;
+        let mut checks = ConstantChecks::default();
         for (&id, row) in self.constraint_collection.active() {
-            if let Some(reason) = row.constant_conflict(atol)? {
-                conflict.get_or_insert((id, reason));
-            }
+            checks.check(row, atol, |reason| {
+                propagation.constraint_error(id, reason, Replay::new(self, state, source))
+            });
         }
-        if let Some((id, reason)) = conflict {
-            return Err(propagation.constraint_error(id, reason, Replay::new(self, state, source)));
-        }
+        checks.finish()?;
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
 

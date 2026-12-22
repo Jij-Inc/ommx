@@ -4,8 +4,8 @@ use crate::{Evaluate, VariableIDSet};
 impl Constraint<Created> {
     /// After substituting supplied and propagated fixings, no remaining
     /// variable can change a constant residual.
-    /// Keep a violation separate from an error evaluating the expression so
-    /// the caller can finish checking other rows for arithmetic failures.
+    /// The instance decides how to prioritize a violation in one row and an
+    /// evaluation error in another.
     pub(crate) fn constant_conflict(
         &self,
         atol: crate::ATol,

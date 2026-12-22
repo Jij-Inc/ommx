@@ -7417,8 +7417,11 @@ class Instance:
         members fixed to zero, or an active equality or inequality reduces to a
         constant whose violation exceeds `atol`. When no variables remain in a row,
         the check evaluates expressions such as `signum(x)` and `x ** -1` at the
-        supplied tolerance. Undefined expressions such as zero raised to a negative
-        power remain evaluation errors.
+        supplied tolerance. In the final check of constant rows, a violation takes
+        precedence over an undefined expression in another row, regardless of row
+        order. If no constant row violates its constraint, an undefined expression
+        such as zero raised to a negative power raises `ValueError`. Errors during
+        substitution stop the operation before this check.
 
         A propagated fixing outside a variable's domain also raises
         {class}`~ommx.InfeasibleDetected`. For example, zero is outside the finite
