@@ -33,8 +33,8 @@ pub enum PromotionOutcome<Id> {
     /// The request contradicts fixed values or variable domains, so the instance
     /// has no feasible point.
     Infeasible(InfeasibleDetected),
-    /// The rows could not be verified to have the claimed form, and were not
-    /// promoted.
+    /// The constraints could not be verified to have the claimed form, and were
+    /// not promoted.
     Rejected(crate::Error),
 }
 
@@ -42,22 +42,23 @@ pub enum PromotionOutcome<Id> {
 pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 
 impl Instance {
-    /// Promote regular equality rows to OneHot constraints. Variables of the
-    /// requested rows may already be fixed.
+    /// Promote regular equality constraints to OneHot constraints. Variables of
+    /// the requested constraints may already be fixed.
     ///
-    /// `request` maps each row to its binary members, including those that
-    /// [`crate::Evaluate::partial_evaluate`] has fixed and removed from the row.
-    /// On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` leads to `OneHot({x2, x3})`,
-    /// while fixing `x1 = 1` gives [`PromotionOutcome::NoPromotionNeeded`] and
-    /// fixes `x2` and `x3` to 0. If no member of a row is fixed, the row is
-    /// promoted as by [`Self::promote_one_hot`], without checking the members
-    /// in `request`.
+    /// For each constraint, `request` gives the binary variables that it contained
+    /// originally. Some of them may since have been fixed by
+    /// [`crate::Evaluate::partial_evaluate`]. On `x1 + x2 + x3 - 1 = 0`, fixing
+    /// `x1 = 0` leads to `OneHot({x2, x3})`, while fixing `x1 = 1` gives
+    /// [`PromotionOutcome::NoPromotionNeeded`] and fixes `x2` and `x3` to 0. If
+    /// none of the given variables is fixed, the constraint is promoted as by
+    /// [`Self::promote_one_hot`], without checking them.
     ///
-    /// If a requested row contradicts already-fixed values or variable domains,
-    /// its outcome is [`PromotionOutcome::Infeasible`], and no further variable
-    /// is fixed. Otherwise, variables whose values follow from the requested rows
-    /// may be fixed too. This may propagate to other constraints, so a promoted
-    /// constraint may already have fewer members or be inactive.
+    /// If a requested constraint contradicts already-fixed values or variable
+    /// domains, its outcome is [`PromotionOutcome::Infeasible`], and no further
+    /// variable is fixed. Otherwise, variables whose values follow from the
+    /// requested constraints may be fixed too. This may propagate to other
+    /// constraints, so a promoted constraint may already have been simplified or
+    /// deactivated.
     ///
     /// Pass the same `atol` as to `partial_evaluate`. If it is 0.5 or more,
     /// requests with fixed variables are [`PromotionOutcome::Rejected`].
@@ -83,12 +84,12 @@ impl Instance {
     /// let atol = ATol::default();
     ///
     /// instance.partial_evaluate(&State::from_iter([(1, 1.0)]), atol)?;
-    /// let (instance, report) = instance.promote_one_hot_after_partial_evaluation(&request, atol)?;
+    /// let (instance, report) = instance.promote_one_hot_allowing_fixed_variables(&request, atol)?;
     /// assert!(matches!(report[&10.into()], PromotionOutcome::NoPromotionNeeded));
     /// assert_eq!(instance.fixed_decision_variable_value(2.into()), Some(0.0));
     /// # Ok::<(), ommx::Error>(())
     /// ```
-    pub fn promote_one_hot_after_partial_evaluation(
+    pub fn promote_one_hot_allowing_fixed_variables(
         mut self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
         atol: ATol,
@@ -104,15 +105,15 @@ impl Instance {
     /// requested formulations may already be fixed.
     ///
     /// `request` has the same form as for [`Self::promote_sos1_big_m`], and
-    /// includes fixed members and selectors. When a formulation is promoted, a
+    /// may include fixed members and selectors. When a formulation is promoted, a
     /// [`Fresh`](crate::Sos1BigMSelectorClaim::Fresh) selector takes the place of
     /// its member in the SOS1 constraint if the member is fixed or the selector
-    /// is also used outside the cardinality row and the links of that member.
+    /// is also used outside the cardinality constraint and the links of that member.
     /// The links then stay active, and `downgrade_reason` says why.
     ///
     /// Infeasible requests, the fixing of further variables, `atol`, and errors
-    /// are handled as in [`Self::promote_one_hot_after_partial_evaluation`].
-    pub fn promote_sos1_big_m_after_partial_evaluation(
+    /// are handled as in [`Self::promote_one_hot_allowing_fixed_variables`].
+    pub fn promote_sos1_big_m_allowing_fixed_variables(
         mut self,
         request: &Sos1BigMPromotionRequest,
         atol: ATol,

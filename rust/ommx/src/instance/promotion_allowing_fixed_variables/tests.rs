@@ -224,7 +224,7 @@ fn one_hot(rows: &[Row], shared_lower: f64) -> (Instance, OneHotRequest) {
 
 fn check_one_hot((model, request): (Instance, OneHotRequest), expect: Expect) {
     check(&model, expect, |model, atol| {
-        model.promote_one_hot_after_partial_evaluation(&request, atol)
+        model.promote_one_hot_allowing_fixed_variables(&request, atol)
     });
 }
 
@@ -289,7 +289,7 @@ fn sos1(
 
 fn check_sos1((model, request): (Instance, Sos1BigMPromotionRequest), expect: Expect) {
     check(&model, expect, |model, atol| {
-        model.promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        model.promote_sos1_big_m_allowing_fixed_variables(&request, atol)
     });
 }
 
@@ -351,8 +351,8 @@ fn both_promotions_can_be_used_in_turn() {
     let one_hot_row = model.add_constraint(selectors, Default::default()).unwrap();
     let one_hot_request = [(one_hot_row, [11.into(), 13.into()].into())].into();
     check(&model, SameSolutions, |model, atol| {
-        let (model, _) = model.promote_one_hot_after_partial_evaluation(&one_hot_request, atol)?;
-        model.promote_sos1_big_m_after_partial_evaluation(&sos1_request, atol)
+        let (model, _) = model.promote_one_hot_allowing_fixed_variables(&one_hot_request, atol)?;
+        model.promote_sos1_big_m_allowing_fixed_variables(&sos1_request, atol)
     });
 }
 
@@ -417,7 +417,7 @@ fn an_entry_reports_what_its_own_rows_imply() {
     // Member 3 has the domain {1}, so member 1 of the same row cannot be 1.
     let (model, request) = one_hot(&one_hot_rows([1.; 3]), 1.);
     let (_, report) = fix(model, &[(1, 1.)])
-        .promote_one_hot_after_partial_evaluation(&request, atol)
+        .promote_one_hot_allowing_fixed_variables(&request, atol)
         .unwrap();
     assert!(matches!(report[&10.into()], Infeasible(_)), "{report:?}");
 
@@ -425,7 +425,7 @@ fn an_entry_reports_what_its_own_rows_imply() {
     let rows = sos1_rows([0., 1.], 1.);
     let (model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
     let (after, report) = fix(model.clone(), &[(13, 0.)])
-        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
         .unwrap();
     let entry = &report[&200.into()];
     assert!(matches!(entry, Promoted { .. }), "{report:?}");
@@ -436,7 +436,7 @@ fn an_entry_reports_what_its_own_rows_imply() {
     let reason = |model: Instance| {
         let model = fix(model, &[(2, 0.)]);
         let (_, report) = model
-            .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+            .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
             .unwrap();
         match &report[&100.into()] {
             Promoted {
@@ -454,7 +454,7 @@ fn an_entry_reports_what_its_own_rows_imply() {
 
     // Members 1 and 2 need both selectors of the first row.
     let (_, report) = fix(model, &[(1, 1.), (2, 1.)])
-        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
         .unwrap();
     assert!(matches!(report[&100.into()], Infeasible(_)), "{report:?}");
 }
@@ -466,7 +466,7 @@ fn contradicting_rows_give_a_typed_error_unless_a_row_is_reported() {
         let (model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
         let state = State::from_iter(values.iter().copied());
         let model = model.into_partial_evaluated(&state, atol).unwrap();
-        model.promote_one_hot_after_partial_evaluation(&request, atol)
+        model.promote_one_hot_allowing_fixed_variables(&request, atol)
     };
 
     // Row 10 implies that member 1 is 0, and row 11 that it is 1.
@@ -499,7 +499,7 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let (mut model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
     let (actual, report) = model
         .clone()
-        .promote_one_hot_after_partial_evaluation(&request, atol)
+        .promote_one_hot_allowing_fixed_variables(&request, atol)
         .unwrap();
     let expected = model.promote_one_hot(&request.keys().copied().collect());
     assert_eq!(actual, model);
@@ -513,7 +513,7 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let (mut model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
     let (actual, report) = model
         .clone()
-        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
         .unwrap();
     let expected = model.promote_sos1_big_m(&request);
     assert_eq!(actual, model);
