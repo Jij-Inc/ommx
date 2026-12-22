@@ -59,7 +59,14 @@ returns the typed error directly):
   show up to five values. Long rows in the trace show the first 160 characters.
   [`trace.explain()`](crate::PropagationTrace::explain) renders all steps and
   the final conflict on demand, even after the original instance is dropped.
-  Successful partial evaluation leaves feasibility open. The reason enum and its payloads are
+  Successful partial evaluation leaves feasibility open.
+  [`promote_one_hot_allowing_fixed_variables`](crate::Instance::promote_one_hot_allowing_fixed_variables)
+  and its SOS1 counterpart can report a contradiction for each request, as
+  [`PromotionOutcome::Infeasible`](crate::PromotionOutcome::Infeasible), or
+  return this signal when fixing further variables fails. The trace then starts
+  with the values that the requested constraints imply. The signal applies to
+  the constraints as promoted so far, so a point that satisfies the original
+  constraints only within the tolerance may still exist. The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.
 - [`InfeasibleOrUnboundedDetected`](crate::InfeasibleOrUnboundedDetected) — a

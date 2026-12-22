@@ -77,7 +77,7 @@ enum Expect {
     Complete,
     /// The request may be wrong: the solutions stay the same.
     SameSolutions,
-    /// Tolerance-sensitive cases: no feasible model is reported as infeasible.
+    /// Tolerance-sensitive cases: no request on a feasible model is `Infeasible`.
     NoFalseInfeasibility,
 }
 use Expect::*;
@@ -102,18 +102,36 @@ fn check<Id: std::fmt::Debug>(
     }));
     for fixing in fixings {
         let state = State::from_iter(fixing.clone());
-        let before = model.clone().into_partial_evaluated(&state, atol).unwrap();
+        let before = match model.clone().into_partial_evaluated(&state, atol) {
+            Ok(before) => before,
+            Err(error) => {
+                let reason = error.downcast_ref();
+                let constant =
+                    matches!(reason, Some(InfeasibleDetected::ConstantConstraint { .. }));
+                assert!(constant, "{fixing:?} {error:#}");
+                let agrees = |point: &&Point| fixing.iter().all(|(v, value)| point[v] == *value);
+                let points: Vec<_> = points.iter().filter(agrees).cloned().collect();
+                assert!(solutions(model, &points, atol).is_empty(), "{fixing:?}");
+                continue;
+            }
+        };
         let expected = solutions(&before, &points, atol);
         let (after, report) = match run(before, atol) {
             Ok(result) => result,
             Err(error) => {
-                let claimed = expect != NoFalseInfeasibility || error.is::<InfeasibleDetected>();
-                assert!(!claimed || expected.is_empty(), "{fixing:?} {error}");
+                // An error holds for the promoted constraints, which can be stricter.
+                let within_tolerance = expect == NoFalseInfeasibility;
+                assert!(
+                    within_tolerance || expected.is_empty(),
+                    "{fixing:?} {error:#}"
+                );
                 continue;
             }
         };
         let context = format!("{fixing:?} {report:?}");
-        let mut infeasible = report.values().any(|entry| matches!(entry, Infeasible(_)));
+        let mut infeasible = report
+            .values()
+            .any(|entry| matches!(entry, Infeasible { .. }));
         assert!(!infeasible || expected.is_empty(), "{context}");
         if expect == NoFalseInfeasibility {
             continue;
@@ -325,7 +343,7 @@ fn a_wrong_request_keeps_the_solutions() {
 }
 
 #[test]
-fn a_model_feasible_within_tolerance_is_not_reported_as_infeasible() {
+fn requests_on_a_model_feasible_within_tolerance_are_not_infeasible() {
     let t = *ATol::default();
     for scales in [[t, 1., 1.], [1., t, 1.], [-t, t, 2. * t]] {
         check_one_hot(one_hot(&one_hot_rows(scales), 0.), NoFalseInfeasibility);
@@ -414,13 +432,6 @@ fn an_entry_reports_what_its_own_rows_imply() {
         model.into_partial_evaluated(&state, atol).unwrap()
     };
 
-    // Member 3 has the domain {1}, so member 1 of the same row cannot be 1.
-    let (model, request) = one_hot(&one_hot_rows([1.; 3]), 1.);
-    let (_, report) = fix(model, &[(1, 1.)])
-        .promote_one_hot_allowing_fixed_variables(&request, atol)
-        .unwrap();
-    assert!(matches!(report[&10.into()], Infeasible(_)), "{report:?}");
-
     // Selector 13 is off, so its link forces member 1 to 0; member 3 is still promoted.
     let rows = sos1_rows([0., 1.], 1.);
     let (model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
@@ -454,12 +465,6 @@ fn an_entry_reports_what_its_own_rows_imply() {
     let used = "VariableID(11) replaces VariableID(1) because VariableID(11) is also used in the objective";
     let expected = ([11.into()].into(), Some(used.to_string()));
     assert_eq!(promote(shared), expected);
-
-    // Members 1 and 2 need both selectors of the first row.
-    let (_, report) = fix(model, &[(1, 1.), (2, 1.)])
-        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
-        .unwrap();
-    assert!(matches!(report[&100.into()], Infeasible(_)), "{report:?}");
 }
 
 #[test]
@@ -495,7 +500,10 @@ fn an_unused_selector_that_cannot_be_off_is_no_contradiction() {
     let (after, report) = model
         .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
         .unwrap();
-    assert!(!matches!(report[&100.into()], Infeasible(_)), "{report:?}");
+    assert!(
+        !matches!(report[&100.into()], Infeasible { .. }),
+        "{report:?}"
+    );
     assert!(
         after.evaluate(&point, atol).unwrap().feasible(),
         "{report:?}"
@@ -503,22 +511,267 @@ fn an_unused_selector_that_cannot_be_off_is_no_contradiction() {
 }
 
 #[test]
-fn contradicting_rows_give_a_typed_error_unless_a_row_is_reported() {
+fn a_contradicted_request_reports_the_constraint_and_the_reason() {
+    use InfeasibleDetected::*;
+    fn contradiction<Id: std::fmt::Debug>(
+        report: &PromotionReport<Id>,
+        request: u64,
+    ) -> (u64, &InfeasibleDetected) {
+        match &report[&request.into()] {
+            Infeasible {
+                constraint_id,
+                reason,
+            } => (constraint_id.into_inner(), reason),
+            _ => panic!("{report:?}"),
+        }
+    }
     let atol = ATol::default();
-    let promote = |values: &[(u64, f64)]| {
-        let (model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
+    let promote_one_hot = |rows: &[Row], lower, values: &[(u64, f64)], promotion_atol| {
+        let (model, request) = one_hot(rows, lower);
         let state = State::from_iter(values.iter().copied());
         let model = model.into_partial_evaluated(&state, atol).unwrap();
-        model.promote_one_hot_allowing_fixed_variables(&request, atol)
+        let result = model.promote_one_hot_allowing_fixed_variables(&request, promotion_atol);
+        result.unwrap().1
     };
+    let promote_sos1 = |bound, values: &[(u64, f64)]| {
+        let (model, request) = sos1(
+            Kind::Integer,
+            bound,
+            &sos1_rows([0., 1.], 1.),
+            &MEMBER_COSTS,
+        );
+        let state = State::from_iter(values.iter().copied());
+        let model = model.into_partial_evaluated(&state, atol).unwrap();
+        let result = model.promote_sos1_big_m_allowing_fixed_variables(&request, atol);
+        result.unwrap().1
+    };
+    let rows = one_hot_rows([1.; 3]);
 
-    // Row 10 implies that member 1 is 0, and row 11 that it is 1.
-    let error = promote(&[(2, 1.), (4, 0.)]).unwrap_err();
-    assert!(error.is::<InfeasibleDetected>(), "{error}");
+    // Two members are 1, which leaves `x1 + 1 = 0`.
+    let report = promote_one_hot(&rows, 0., &[(2, 1.), (3, 1.)], atol);
+    let (at, reason) = contradiction(&report, 10);
+    assert!(
+        matches!(reason, EqualityConstraintBound { id, bound } if id.into_inner() == 10
+            && *bound == Bound::new(1., 2.).unwrap()),
+        "{reason:?}"
+    );
+    assert_eq!(at, 10);
 
-    // The same with row 12 violated on its own.
-    let (_, report) = promote(&[(2, 1.), (4, 0.), (5, 1.)]).unwrap();
-    assert!(matches!(report[&12.into()], Infeasible(_)), "{report:?}");
+    // Member 3 has the domain {1}, so member 1 of the same row cannot be 1.
+    let report = promote_one_hot(&rows, 1., &[(1, 1.)], atol);
+    let (at, reason) = contradiction(&report, 10);
+    assert!(
+        matches!(reason, VariableDomain { id, value, variable, atol: used }
+            if id.into_inner() == 3 && *value == 0. && variable.bound().lower() == 1. && *used == atol),
+        "{reason:?}"
+    );
+    assert_eq!(at, 10);
+
+    // Partial evaluation accepts the constant `-atol / 2`, but this promotion is stricter.
+    let strict = ATol::new(*atol / 4.).unwrap();
+    let rows = one_hot_rows([1., *atol / 2., 1.]);
+    let report = promote_one_hot(&rows, 0., &[(1, 0.), (4, 0.)], strict);
+    let (at, reason) = contradiction(&report, 11);
+    assert!(
+        matches!(reason, ConstantConstraint { equality: Equality::EqualToZero, value, atol: used }
+            if *value == -*atol / 2. && *used == strict),
+        "{reason:?}"
+    );
+    assert_eq!(at, 11);
+
+    // Members 1 and 2 need both selectors of row 100.
+    let report = promote_sos1([0., 1.], &[(1, 1.), (2, 1.)]);
+    let (at, reason) = contradiction(&report, 100);
+    assert!(
+        matches!(reason, InequalityConstraintBound { id, bound } if id.into_inner() == 100
+            && *bound == Bound::new(1., 1.).unwrap()),
+        "{reason:?}"
+    );
+    assert_eq!(at, 100);
+
+    // Link 101 is `x1 - x11 <= 0`, which `x1 = 2` contradicts.
+    let report = promote_sos1([0., 2.], &[(1, 2.)]);
+    let (at, reason) = contradiction(&report, 100);
+    assert!(
+        matches!(reason, InequalityConstraintBound { id, bound } if id.into_inner() == 101
+            && *bound == Bound::new(1., 2.).unwrap()),
+        "{reason:?}"
+    );
+    assert_eq!(at, 101);
+
+    // Selector 11 is off, so link 101 forces member 1 to 0, which is outside its domain.
+    let (model, request) = sos1(
+        Kind::Integer,
+        [1., 2.],
+        &sos1_rows([1., 2.], 1.),
+        &MEMBER_COSTS,
+    );
+    let model = model
+        .into_partial_evaluated(&State::from_iter([(12, 1.)]), atol)
+        .unwrap();
+    let (_, report) = model
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    let (at, reason) = contradiction(&report, 100);
+    assert!(
+        matches!(reason, VariableDomain { id, value, .. } if id.into_inner() == 1 && *value == 0.),
+        "{reason:?}"
+    );
+    assert_eq!(at, 101);
+}
+
+/// OneHot rows with coefficient `scale`, and their promotion requests.
+fn scaled_one_hots(rows: &[(u64, &[u64], f64)]) -> (Vec<Row>, OneHotRequest) {
+    let row = |&(id, members, scale): &(u64, &[u64], f64)| {
+        (id, members.iter().map(|&v| (v, scale)).collect(), -scale)
+    };
+    let request = |&(id, members, _): &(u64, &[u64], f64)| {
+        (id.into(), members.iter().map(|&v| v.into()).collect())
+    };
+    (
+        rows.iter().map(row).collect(),
+        rows.iter().map(request).collect(),
+    )
+}
+
+fn binary_instance(rows: &[Row]) -> Instance {
+    let vars = (1..=5).map(|id| (id, Dv::binary()));
+    instance(&[], vars, rows, Constraint::equal_to_zero)
+}
+
+fn trace(error: &crate::Error) -> &PropagationTrace {
+    let Some(InfeasibilityDerivation::Propagation { trace }) = error.downcast_ref() else {
+        panic!("{error:#}")
+    };
+    trace
+}
+
+fn request_step(id: u64, premises: &[(u64, f64)], fixed: &[(u64, f64)]) -> PropagationDiagnostic {
+    let values = |values: &[(u64, f64)]| values.iter().map(|&(id, v)| (id.into(), v)).collect();
+    PropagationDiagnostic::PromotionRequest {
+        id: id.into(),
+        premises: values(premises),
+        fixed: values(fixed),
+    }
+}
+
+#[test]
+fn the_trace_starts_at_the_values_that_a_request_implies() {
+    let atol = ATol::default();
+    let (mut rows, request) = scaled_one_hots(&[(10, &[1, 2, 3], 1.), (11, &[2, 4], 1.)]);
+    rows.push((12, vec![(4, 1.)], 0.));
+    let model = binary_instance(&rows)
+        .into_partial_evaluated(&State::from_iter([(1, 1.)]), atol)
+        .unwrap();
+    let error = model
+        .promote_one_hot_allowing_fixed_variables(&request, atol)
+        .unwrap_err();
+    assert!(
+        matches!(error.downcast_ref(), Some(InfeasibleDetected::ConstantConstraint {
+            equality: Equality::EqualToZero, value, ..
+        }) if *value == 1.),
+        "{error:#}"
+    );
+    let trace = trace(&error);
+    let [first, PropagationDiagnostic::OneHotLastRemaining {
+        premises,
+        fixed_to_one,
+        ..
+    }] = trace.history()
+    else {
+        panic!("{trace}")
+    };
+    assert_eq!(first, &request_step(10, &[(1, 1.)], &[(2, 0.), (3, 0.)]));
+    assert_eq!(**premises, [(2.into(), 0.)]);
+    assert_eq!(*fixed_to_one, 4.into());
+    insta::assert_snapshot!(trace, @r"
+    Propagation: 3 additional fixings
+      1. ConstraintID(10)  x1 = 1  =>  x2 = 0, x3 = 0
+      2. OneHotConstraintID(13)  x2 = 0  =>  x4 = 1
+      Conflict in ConstraintID(12)  Constraint(x4 == 0)
+    ");
+}
+
+#[test]
+fn an_sos1_step_has_all_implied_values_but_no_unused_selector() {
+    let atol = ATol::default();
+    // `member >= 1` contradicts what the requests imply.
+    let history = |member: u64, values: &[(u64, f64)]| {
+        let mut rows = sos1_rows([0., 1.], 1.);
+        rows.push((300, vec![(member, -1.)], 1.));
+        let (model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
+        let state = State::from_iter(values.iter().copied());
+        let model = model.into_partial_evaluated(&state, atol).unwrap();
+        let error = model
+            .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+            .unwrap_err();
+        assert!(error.is::<InfeasibleDetected>(), "{error:#}");
+        trace(&error).history().to_vec()
+    };
+    assert_eq!(
+        history(2, &[(1, 1.)]),
+        [
+            request_step(100, &[(1, 1.)], &[(2, 0.), (11, 1.), (12, 0.)]),
+            request_step(200, &[(1, 1.)], &[(3, 0.), (13, 1.)]),
+        ]
+    );
+    // Selector 12 of the fixed member 2 is fixed too, but no constraint implies that.
+    assert_eq!(
+        history(1, &[(2, 0.), (13, 0.)]),
+        [request_step(200, &[(13, 0.)], &[(1, 0.)])]
+    );
+}
+
+#[test]
+fn requests_that_imply_different_values_are_both_in_the_trace() {
+    let atol = ATol::default();
+    let (model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
+    let state = State::from_iter([(2, 1.), (4, 0.)]);
+    let model = model.into_partial_evaluated(&state, atol).unwrap();
+    let error = model
+        .promote_one_hot_allowing_fixed_variables(&request, atol)
+        .unwrap_err();
+    assert!(
+        matches!(error.downcast_ref(), Some(InfeasibleDetected::ConflictingFixings {
+            id, first, second
+        }) if id.into_inner() == 1 && (*first, *second) == (0., 1.)),
+        "{error:#}"
+    );
+    assert_eq!(
+        trace(&error).history(),
+        [
+            request_step(10, &[(2, 1.)], &[(1, 0.), (3, 0.)]),
+            request_step(11, &[(4, 0.)], &[(1, 1.)]),
+        ]
+    );
+}
+
+/// The first row is satisfied within `atol` even if all its members are 0, but the
+/// promoted constraint is not.
+#[test]
+fn infeasibility_holds_for_the_promoted_constraints() {
+    let atol = ATol::default();
+    let (rows, request) = scaled_one_hots(&[
+        (10, &[1, 2, 3], *atol),
+        (11, &[2, 4], 1.),
+        (12, &[3, 5], 1.),
+    ]);
+    let model = binary_instance(&rows);
+    let point = State::from_iter([(1, 0.), (2, 0.), (3, 0.), (4, 1.), (5, 1.)]);
+    assert!(model.evaluate(&point, atol).unwrap().feasible());
+    let state = State::from_iter([(1, 0.), (4, 1.), (5, 1.)]);
+    let error = model
+        .into_partial_evaluated(&state, atol)
+        .unwrap()
+        .promote_one_hot_allowing_fixed_variables(&request, atol)
+        .unwrap_err();
+    assert!(
+        matches!(
+            error.downcast_ref(),
+            Some(InfeasibleDetected::OneHotAllZero { .. })
+        ),
+        "{error:#}"
+    );
 }
 
 /// Which requests were promoted, and to which ID.

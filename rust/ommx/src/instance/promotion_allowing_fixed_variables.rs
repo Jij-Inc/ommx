@@ -5,13 +5,14 @@ use super::{
     DecisionVariableUsageEntry, Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
-    v1::State, ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
-    OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
+    v1::State, ATol, Bound, ConstraintID, Equality, InfeasibilityDerivation, InfeasibleDetected,
+    Kind, Linear, LinearMonomial, OneHotConstraintID, PropagationDiagnostic, PropagationTrace,
+    Result, Sos1ConstraintID, VariableID, VariableIDSet,
 };
 use std::{borrow::Cow, collections::BTreeMap};
 
 type Claims = BTreeMap<VariableID, Claim>;
-type ImpliedFixedValues = BTreeMap<VariableID, f64>;
+type FixedValues = BTreeMap<VariableID, f64>;
 type SelectorUsage = BTreeMap<VariableID, DecisionVariableUsageEntry>;
 
 /// Outcome of the promotion request for one constraint.
@@ -32,9 +33,18 @@ pub enum PromotionOutcome<Id> {
     /// was created. The variables determined this way are now fixed too, unless
     /// another request is [`Self::Infeasible`].
     FixedVariablesResolveConstraint,
-    /// The request contradicts fixed values or variable domains, so the instance
-    /// has no feasible point.
-    Infeasible(InfeasibleDetected),
+    /// The request contradicts the variables fixed so far or variable domains.
+    ///
+    /// This holds for the instance as it is now. If fixed variables or an earlier
+    /// promotion changed it, a point that satisfies the original constraints only
+    /// within `atol` may still exist.
+    #[non_exhaustive]
+    Infeasible {
+        /// The contradicted constraint: the requested one, or a link claimed for it.
+        constraint_id: ConstraintID,
+        /// Bounds in it count selectors that links force to 1 as 1.
+        reason: InfeasibleDetected,
+    },
     /// The constraints could not be verified to have the claimed form, and were
     /// not promoted.
     Rejected(crate::Error),
@@ -70,14 +80,15 @@ impl Instance {
     /// infeasible here. If it is 0.5 or more, requests with fixed variables are
     /// [`PromotionOutcome::Rejected`].
     ///
-    /// As with [`Self::promote_one_hot`], promotion may exclude points that
-    /// satisfy a constraint only within `atol`. Fixing further variables can then
-    /// fail although such a point exists.
-    ///
     /// # Errors
     ///
-    /// An error that downcasts to [`InfeasibleDetected`] means that the instance
-    /// has no feasible point. Any other error leaves open whether it has one.
+    /// Fixing further variables after the promotion can reveal a contradiction. The
+    /// error then downcasts to [`InfeasibleDetected`], and to
+    /// [`InfeasibilityDerivation`] for the steps that led to it. The contradiction
+    /// holds for the promoted constraints and the variables fixed by then. As with
+    /// [`Self::promote_one_hot`], promotion may exclude points that satisfy a
+    /// constraint only within `atol`, so such a point may still exist. Any other
+    /// error leaves feasibility open.
     ///
     /// # Examples
     ///
@@ -105,11 +116,14 @@ impl Instance {
         request: &BTreeMap<ConstraintID, VariableIDSet>,
         atol: ATol,
     ) -> Result<(Self, PromotionReport<OneHotConstraintID>)> {
-        let (report, implied) =
-            self.promote_reduced(request, atol, Self::reduce_one_hot, |instance, rows| {
-                instance.promote_one_hot(&rows.into_keys().collect())
-            });
-        self.fix_implied(report, implied, atol)
+        let (report, fixings) = self.promote_reduced(
+            request,
+            atol,
+            Clone::clone,
+            Self::reduce_one_hot,
+            |instance, rows| instance.promote_one_hot(&rows.into_keys().collect()),
+        );
+        self.apply_fixings(report, fixings, atol)
     }
 
     /// Promote SOS1 Big-M formulations to SOS1 constraints. Variables of the
@@ -134,44 +148,48 @@ impl Instance {
         let selectors = selectors.filter_map(|(_, &claim)| linked_selector(claim));
         let selectors = selectors.map(|(selector, _)| selector).collect();
         let usage = decision_variable_usage_of_vars(&self, &selectors);
-        let (report, implied) = self.promote_reduced(
+        let (report, fixings) = self.promote_reduced(
             request,
             atol,
+            |claims| {
+                claims
+                    .iter()
+                    .flat_map(|(&x, &claim)| [x, selector_id(x, claim)])
+                    .collect()
+            },
             |instance, id, claims, atol, fixes| {
                 instance.reduce_sos1(id, claims, &usage, atol, fixes)
             },
             |instance, rows| instance.promote_sos1_big_m(&rows),
         );
-        self.fix_implied(report, implied, atol)
+        self.apply_fixings(report, fixings, atol)
     }
 
-    // Promote without fixing any variable, and return the values that each requested row implies.
+    // Promote without fixing any variable, and return the fixings that each requested row
+    // leads to. `variables` gives all variables of a request.
     fn promote_reduced<R, T, Id>(
         &mut self,
         request: &BTreeMap<ConstraintID, R>,
         atol: ATol,
-        reduce: impl Fn(
-            &Self,
-            ConstraintID,
-            &R,
-            ATol,
-            &mut ImpliedFixedValues,
-        ) -> Result<Option<Reduced<T>>>,
+        variables: impl Fn(&R) -> VariableIDSet,
+        reduce: impl Fn(&Self, ConstraintID, &R, ATol, &mut Fixings) -> Result<Option<Reduced<T>>>,
         promote: impl FnOnce(&mut Self, BTreeMap<ConstraintID, T>) -> BTreeMap<ConstraintID, Result<Id>>,
-    ) -> (
-        PromotionReport<Id>,
-        BTreeMap<ConstraintID, ImpliedFixedValues>,
-    ) {
+    ) -> (PromotionReport<Id>, BTreeMap<ConstraintID, Fixings>) {
         use PromotionOutcome::*;
         let mut report = BTreeMap::new();
-        let mut implied = BTreeMap::new();
+        let mut fixings = BTreeMap::new();
         let mut pending = BTreeMap::new();
         let mut downgrade_reasons = BTreeMap::new();
         for (&id, original) in request {
-            let mut values = ImpliedFixedValues::new();
-            let outcome = match reduce(self, id, original, atol, &mut values) {
+            let mut fixes = Fixings::default();
+            let outcome = match reduce(self, id, original, atol, &mut fixes) {
                 Ok(reduced) => {
-                    implied.insert(id, values);
+                    if !fixes.implied.is_empty() {
+                        let fixed = |v| Some((v, self.fixed_decision_variable_value(v)?));
+                        fixes.premises =
+                            variables(original).into_iter().filter_map(fixed).collect();
+                    }
+                    fixings.insert(id, fixes);
                     if let Some(reduced) = reduced {
                         pending.insert(id, reduced.request);
                         downgrade_reasons.insert(id, reduced.downgrade_reason);
@@ -179,8 +197,14 @@ impl Instance {
                     }
                     FixedVariablesResolveConstraint
                 }
-                Err(error) => match error.downcast::<InfeasibleDetected>() {
-                    Ok(reason) => Infeasible(reason),
+                Err(error) => match error.downcast::<Contradiction>() {
+                    Ok(Contradiction {
+                        constraint_id,
+                        reason,
+                    }) => Infeasible {
+                        constraint_id,
+                        reason,
+                    },
                     Err(other) => Rejected(other),
                 },
             };
@@ -188,7 +212,7 @@ impl Instance {
         }
         for (row, result) in promote(self, pending) {
             if result.is_err() {
-                implied.remove(&row);
+                fixings.remove(&row);
             }
             let promoted = |id| Promoted {
                 id,
@@ -196,35 +220,50 @@ impl Instance {
             };
             report.insert(row, result.map_or_else(Rejected, promoted));
         }
-        (report, implied)
+        (report, fixings)
     }
 
-    fn fix_implied<Id>(
+    fn apply_fixings<Id>(
         self,
         report: PromotionReport<Id>,
-        implied: BTreeMap<ConstraintID, ImpliedFixedValues>,
+        fixings: BTreeMap<ConstraintID, Fixings>,
         atol: ATol,
     ) -> Result<(Self, PromotionReport<Id>)> {
         // Fixing could fail on an infeasible instance, and the error would replace the report.
-        let infeasible = |outcome: &_| matches!(outcome, PromotionOutcome::Infeasible(_));
+        let infeasible = |outcome: &_| matches!(outcome, PromotionOutcome::Infeasible { .. });
         if report.values().any(infeasible) {
             return Ok((self, report));
         }
-        let mut state = State::default();
-        for (row, values) in implied {
-            for (id, value) in values {
-                let other = state.entries.insert(id.into_inner(), value);
-                if other.is_some_and(|other| other != value) {
-                    crate::bail!(InfeasibleDetected::fixed_values(format!(
-                        "{row:?} and another requested row imply different values for {id:?}"
-                    )));
+        let mut merged: BTreeMap<VariableID, (f64, ConstraintID)> = BTreeMap::new();
+        for (&row, fixes) in &fixings {
+            for (&id, &value) in fixes.implied.iter().chain(&fixes.unused_selectors) {
+                match merged.insert(id, (value, row)) {
+                    Some((first, other)) if first != value => {
+                        let reason = InfeasibleDetected::ConflictingFixings {
+                            id,
+                            first,
+                            second: value,
+                        };
+                        let steps = [other, row].map(|row| fixings[&row].clone().into_step(row));
+                        return Err(conflict_between_rows(row, steps, reason));
+                    }
+                    _ => {}
                 }
             }
         }
-        if state.entries.is_empty() {
+        if merged.is_empty() {
             return Ok((self, report));
         }
-        Ok((self.into_partial_evaluated(&state, atol)?, report))
+        let state = merged
+            .into_iter()
+            .map(|(id, (value, _))| (id.into_inner(), value));
+        let state = State::from_iter(state);
+        let steps = fixings
+            .into_iter()
+            .filter(|(_, fixes)| !fixes.implied.is_empty());
+        let steps: Vec<_> = steps.map(|(row, fixes)| fixes.into_step(row)).collect();
+        let instance = self.into_partial_evaluated_after(&steps, &state, atol)?;
+        Ok((instance, report))
     }
 
     fn linear_row(&self, id: ConstraintID, equality: Equality) -> Result<Cow<'_, Linear>> {
@@ -237,20 +276,26 @@ impl Instance {
             )
     }
 
+    // `implied_by` gives the constraint that implies `var = value`.
     fn fix(
         &self,
-        fixes: &mut ImpliedFixedValues,
+        fixes: &mut Fixings,
         var: VariableID,
         value: f64,
         atol: ATol,
+        implied_by: impl FnOnce() -> ConstraintID,
     ) -> Result<()> {
-        let dv = &self.decision_variables()[&var];
-        if dv.check_value_consistency(var, value, atol).is_err() {
-            crate::bail!(InfeasibleDetected::fixed_values(format!(
-                "{var:?} = {value} is outside its domain"
-            )));
+        let variable = &self.decision_variables()[&var];
+        if variable.check_value_consistency(var, value, atol).is_err() {
+            let reason = InfeasibleDetected::VariableDomain {
+                id: var,
+                value,
+                variable: variable.clone(),
+                atol,
+            };
+            return Err(contradiction(implied_by(), reason));
         }
-        fixes.insert(var, value);
+        fixes.implied.insert(var, value);
         Ok(())
     }
 
@@ -261,7 +306,7 @@ impl Instance {
         id: ConstraintID,
         members: &VariableIDSet,
         atol: ATol,
-        fixes: &mut ImpliedFixedValues,
+        fixes: &mut Fixings,
     ) -> Result<Option<Reduced<()>>> {
         let fixed = self.fixed_decision_variable_values();
         if !members.iter().any(|v| fixed.contains_key(v)) {
@@ -272,7 +317,12 @@ impl Instance {
         let c = row.constant_term();
         let Some((_, scale)) = row.linear_terms().next() else {
             if !atol.approx_is_zero(c) {
-                return Err(contradiction(id));
+                let reason = InfeasibleDetected::ConstantConstraint {
+                    equality: Equality::EqualToZero,
+                    value: c,
+                    atol,
+                };
+                return Err(contradiction(id, reason));
             }
             return Ok(None);
         };
@@ -287,12 +337,15 @@ impl Instance {
         }
         if !atol.approx_is_zero(a) && (exactly_one || c == 0.0) {
             for v in live {
-                self.fix(fixes, v, f64::from(exactly_one), atol)?;
+                self.fix(fixes, v, f64::from(exactly_one), atol, || id)?;
             }
             return Ok(None);
         }
         if a * c > 0.0 && !atol.approx_is_zero(c) {
-            return Err(contradiction(id));
+            let all_on = c + a * live.len() as f64;
+            let bound = Bound::new(c.min(all_on), c.max(all_on))?;
+            let reason = InfeasibleDetected::EqualityConstraintBound { id, bound };
+            return Err(contradiction(id, reason));
         }
         crate::bail!("Unexpected OneHot constant in {id:?}")
     }
@@ -331,7 +384,7 @@ impl Instance {
         claims: &Claims,
         usage: &SelectorUsage,
         atol: ATol,
-        fixes: &mut ImpliedFixedValues,
+        fixes: &mut Fixings,
     ) -> Result<Option<Reduced<Claims>>> {
         let fixed = |v| self.fixed_decision_variable_value(v);
         if !claims
@@ -350,7 +403,7 @@ impl Instance {
         );
         let already_selected = c >= 0.0;
         let mut remaining = Claims::new();
-        let mut forced_on = VariableIDSet::new();
+        let mut forced_on = BTreeMap::new();
         let mut zero_if_selector_off = Vec::new();
         for (&x, &claim) in claims {
             let y = selector_id(x, claim);
@@ -373,28 +426,40 @@ impl Instance {
                     let b = coefficient(&residual, y);
                     // When `y` is already fixed, `b` is 0 and `c` is the whole constant residual.
                     if c + b > *atol {
-                        return Err(contradiction(link));
+                        return Err(positive_row(
+                            link,
+                            c + b,
+                            c,
+                            residual.linear_terms().next().is_some(),
+                            atol,
+                        )?);
                     }
                     if c > *atol {
-                        forced_on.insert(y);
+                        forced_on.insert(y, link);
                     }
                 }
             } else if fixed(y) != Some(1.0) && self.off_implies_zero(x, y, links, atol) {
-                zero_if_selector_off.push((x, y));
+                zero_if_selector_off.push((x, y, links));
             }
         }
-        if c + forced_on.len() as f64 > *atol {
-            return Err(contradiction(id));
+        let min = c + forced_on.len() as f64;
+        if min > *atol {
+            let max = c + live.len() as f64;
+            return Err(positive_row(id, min, max, !live.is_empty(), atol)?);
         }
         let selectors_determined = already_selected || !forced_on.is_empty();
         if selectors_determined {
             for y in live {
-                self.fix(fixes, y, f64::from(forced_on.contains(&y)), atol)?;
+                let link = forced_on.get(&y);
+                let value = f64::from(link.is_some());
+                self.fix(fixes, y, value, atol, || *link.unwrap_or(&id))?;
             }
         }
-        for (x, y) in zero_if_selector_off {
-            if fixed(y) == Some(0.0) || (selectors_determined && !forced_on.contains(&y)) {
-                self.fix(fixes, x, 0.0, atol)?;
+        for (x, y, links) in zero_if_selector_off {
+            if fixed(y) == Some(0.0) || (selectors_determined && !forced_on.contains_key(&y)) {
+                self.fix(fixes, x, 0.0, atol, || {
+                    self.link_excluding(x, links).unwrap_or(id)
+                })?;
             }
         }
         if selectors_determined || remaining.is_empty() {
@@ -414,7 +479,7 @@ impl Instance {
         claims: &Claims,
         usage: &SelectorUsage,
         atol: ATol,
-        fixes: &mut ImpliedFixedValues,
+        fixes: &mut Fixings,
     ) -> Option<Reduced<Claims>> {
         let mut request = Claims::new();
         let mut reasons = Vec::new();
@@ -437,14 +502,14 @@ impl Instance {
                 // This is a choice, so a selector that cannot be 0 is no contradiction.
                 let selector = &self.decision_variables()[&y];
                 if selector.check_value_consistency(y, 0.0, atol).is_ok() {
-                    fixes.insert(y, 0.0);
+                    fixes.unused_selectors.insert(y, 0.0);
                 }
                 request.insert(y, Claim::Reused);
             } else {
                 request.insert(x, claim);
             }
         }
-        if !request.is_empty() && request.keys().all(|v| fixes.contains_key(v)) {
+        if !request.is_empty() && request.keys().all(|v| fixes.contains(v)) {
             return None;
         }
         Some(Reduced {
@@ -490,6 +555,92 @@ impl Instance {
         }
         never_positive && never_negative
     }
+
+    // The link that excludes the domain of `x`, which does not contain 0, when the
+    // selector is off.
+    fn link_excluding(
+        &self,
+        x: VariableID,
+        links: [Option<ConstraintID>; 2],
+    ) -> Option<ConstraintID> {
+        let positive = self.decision_variables()[&x].bound().lower() > 0.0;
+        links.into_iter().flatten().find(|&link| {
+            let row = self.linear_row(link, Equality::LessThanOrEqualToZero);
+            row.is_ok_and(|row| (coefficient(&row, x) > 0.0) == positive)
+        })
+    }
+}
+
+/// The variables that one requested row lets us fix.
+#[derive(Clone, Default)]
+struct Fixings {
+    /// The fixed variables of the request, if `implied` is not empty.
+    premises: Box<[(VariableID, f64)]>,
+    implied: FixedValues,
+    /// Fixed because nothing uses them any more, not because the row implies it.
+    unused_selectors: FixedValues,
+}
+
+impl Fixings {
+    fn contains(&self, v: &VariableID) -> bool {
+        self.implied.contains_key(v) || self.unused_selectors.contains_key(v)
+    }
+
+    fn into_step(self, id: ConstraintID) -> PropagationDiagnostic {
+        PropagationDiagnostic::PromotionRequest {
+            id,
+            premises: self.premises,
+            fixed: self.implied.into_iter().collect(),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{reason}")]
+struct Contradiction {
+    constraint_id: ConstraintID,
+    reason: InfeasibleDetected,
+}
+
+fn contradiction(constraint_id: ConstraintID, reason: InfeasibleDetected) -> crate::Error {
+    Contradiction {
+        constraint_id,
+        reason,
+    }
+    .into()
+}
+
+// The left-hand side of the inequality row `id` lies in `[min, max]`, and `min` is positive.
+fn positive_row(
+    id: ConstraintID,
+    min: f64,
+    max: f64,
+    has_variables: bool,
+    atol: ATol,
+) -> Result<crate::Error> {
+    let reason = if has_variables {
+        InfeasibleDetected::inequality_constraint_bound(id, Bound::new(min, max)?)
+    } else {
+        InfeasibleDetected::ConstantConstraint {
+            equality: Equality::LessThanOrEqualToZero,
+            value: min,
+            atol,
+        }
+    };
+    Ok(contradiction(id, reason))
+}
+
+fn conflict_between_rows(
+    row: ConstraintID,
+    steps: [PropagationDiagnostic; 2],
+    reason: InfeasibleDetected,
+) -> crate::Error {
+    let trace = PropagationTrace::new(steps.into(), format!("{row:?}"), None, &reason);
+    crate::Error::from(reason)
+        .context(InfeasibilityDerivation::Propagation {
+            trace: trace.into(),
+        })
+        .context(format!("Partial evaluation failed at {row:?}"))
 }
 
 struct Reduced<T> {
@@ -549,11 +700,6 @@ fn uses(usage: &DecisionVariableUsageEntry, own_rows: &SolverUseExcept) -> Strin
 fn coefficient(row: &Linear, v: VariableID) -> f64 {
     row.get(&LinearMonomial::Variable(v))
         .map_or(0.0, |a| a.into_inner())
-}
-
-fn contradiction(id: ConstraintID) -> crate::Error {
-    InfeasibleDetected::fixed_values(format!("Fixed values contradict the formulation at {id:?}"))
-        .into()
 }
 
 #[cfg(test)]

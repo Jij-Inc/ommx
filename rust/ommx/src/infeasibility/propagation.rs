@@ -1,6 +1,6 @@
 //! A self-contained explanation of the rule applications preceding a conflict.
 use super::{domain_conflict, InfeasibleDetected, MAX_VALUES};
-use crate::{OneHotConstraintID, Sos1ConstraintID, VariableID};
+use crate::{ConstraintID, OneHotConstraintID, Sos1ConstraintID, VariableID};
 use std::{fmt, sync::Arc};
 
 const MAX_STEPS: usize = 10;
@@ -11,9 +11,18 @@ const MAX_ROW_CHARS: usize = 160;
 /// One application of a propagation rule. Premises are the values already
 /// known when the rule ran, including approximate zeros. Outputs are new
 /// fixings only. Both lists are ordered by variable ID.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum PropagationDiagnostic {
+    /// Regular constraints requested for promotion to a special constraint
+    /// determine further variables.
+    #[non_exhaustive]
+    PromotionRequest {
+        /// The requested constraint. For SOS1, the links claimed for it are used too.
+        id: ConstraintID,
+        premises: Box<[(VariableID, f64)]>,
+        fixed: Box<[(VariableID, f64)]>,
+    },
     /// One member is nonzero at the supplied tolerance.
     #[non_exhaustive]
     Sos1 {
@@ -40,25 +49,26 @@ pub enum PropagationDiagnostic {
 impl PropagationDiagnostic {
     fn premises(&self) -> &[(VariableID, f64)] {
         match self {
-            Self::Sos1 { premises, .. }
+            Self::PromotionRequest { premises, .. }
+            | Self::Sos1 { premises, .. }
             | Self::OneHotSelected { premises, .. }
             | Self::OneHotLastRemaining { premises, .. } => premises,
         }
     }
 
-    fn outputs(&self) -> (&[VariableID], u8) {
+    fn outputs(&self) -> Vec<(VariableID, f64)> {
         match self {
+            Self::PromotionRequest { fixed, .. } => fixed.to_vec(),
             Self::Sos1 { fixed_to_zero, .. } | Self::OneHotSelected { fixed_to_zero, .. } => {
-                (fixed_to_zero, 0)
+                fixed_to_zero.iter().map(|&id| (id, 0.0)).collect()
             }
-            Self::OneHotLastRemaining { fixed_to_one, .. } => {
-                (std::slice::from_ref(fixed_to_one), 1)
-            }
+            Self::OneHotLastRemaining { fixed_to_one, .. } => vec![(*fixed_to_one, 1.0)],
         }
     }
 
     fn write_step(&self, f: &mut fmt::Formatter<'_>, abbreviated: bool) -> fmt::Result {
         match self {
+            Self::PromotionRequest { id, .. } => write!(f, "{id:?}  ")?,
             Self::Sos1 { id, .. } => write!(f, "{id:?}  ")?,
             Self::OneHotSelected { id, .. } | Self::OneHotLastRemaining { id, .. } => {
                 write!(f, "{id:?}  ")?
@@ -85,8 +95,8 @@ impl PropagationDiagnostic {
             }
             f.write_str("  =>  ")?;
         }
-        let (outputs, value) = self.outputs();
-        for (i, id) in outputs.iter().take(limit).enumerate() {
+        let outputs = self.outputs();
+        for (i, (id, value)) in outputs.iter().take(limit).enumerate() {
             if i > 0 {
                 f.write_str(", ")?;
             }
@@ -120,13 +130,13 @@ impl PropagationTrace {
         original: Option<String>,
         reason: &InfeasibleDetected,
     ) -> Self {
-        let fixings = history.iter().map(|step| step.outputs().0.len()).sum();
+        let fixings = history.iter().map(|step| step.outputs().len()).sum();
         let mut abbreviated = history.len() > MAX_STEPS
             || original
                 .as_ref()
                 .is_some_and(|row| row.chars().nth(MAX_ROW_CHARS).is_some())
             || history.iter().any(|step| {
-                step.premises().len() > MAX_VALUES || step.outputs().0.len() > MAX_VALUES
+                step.premises().len() > MAX_VALUES || step.outputs().len() > MAX_VALUES
             });
         let reason = match reason {
             InfeasibleDetected::VariableDomain {

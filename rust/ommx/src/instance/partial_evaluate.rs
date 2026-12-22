@@ -19,7 +19,8 @@ use crate::{
     constraint::InactiveConstraintMetadata, indicator_constraint::IndicatorPartialEvaluateOutcome,
     v1, ATol, AcyclicAssignments, Constraint, ConstraintID, DecisionVariableError, Evaluate,
     InconsistentDependentValue, IndicatorConstraint, IndicatorConstraintID, InfeasibleDetected,
-    Result, UnknownStateEntries, UnverifiableDependentAssertion, VariableID, VariableIDSet,
+    PropagationDiagnostic, Result, UnknownStateEntries, UnverifiableDependentAssertion, VariableID,
+    VariableIDSet,
 };
 use std::collections::BTreeMap;
 
@@ -247,14 +248,25 @@ impl Instance {
     /// zeros even for continuous variables. Success does not prove feasibility.
     /// A [`crate::PropagationTrace`] owns the premises and conclusions of
     /// each applied rule, including members pruned in earlier rounds.
-    pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
+    pub fn into_partial_evaluated(self, state: &v1::State, atol: ATol) -> Result<Self> {
+        self.into_partial_evaluated_after(&[], state, atol)
+    }
+
+    /// `prior` are the steps that derived values in `state` from this instance.
+    /// They come first in the trace of an infeasibility.
+    pub(super) fn into_partial_evaluated_after(
+        mut self,
+        prior: &[PropagationDiagnostic],
+        state: &v1::State,
+        atol: ATol,
+    ) -> Result<Self> {
         if let Some(plan) = PartialEvaluatePlan::prepare_fixed_values_only(&self, state, atol)? {
             plan.commit(&mut self, atol);
             return Ok(self);
         }
 
         let expanded = prepare_state(&self, state, atol)?;
-        let propagation = Propagation::run(&mut self, state, expanded, atol)?;
+        let propagation = Propagation::run(&mut self, prior, state, expanded, atol)?;
 
         // Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
