@@ -57,8 +57,9 @@ use crate::{Bound, ConstraintID};
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum InfeasibleDetected {
-    /// Fixed variable values in the model and values implied by its constraints
-    /// cannot all hold together, so the model has no feasible point.
+    /// Fixed variable values in the model contradict its constraints or variable
+    /// domains (directly or through implied values), so the model has no feasible
+    /// point.
     #[non_exhaustive]
     #[error("{reason}")]
     FixedValues { reason: String },
@@ -71,7 +72,8 @@ pub enum InfeasibleDetected {
 }
 
 impl InfeasibleDetected {
-    /// Report infeasibility proven from the model's fixed values and implied fixings.
+    /// Report infeasibility proven when fixed values contradict the model's
+    /// constraints or variable domains.
     pub fn fixed_values(reason: impl Into<String>) -> Self {
         Self::FixedValues {
             reason: reason.into(),

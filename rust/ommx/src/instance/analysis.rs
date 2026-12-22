@@ -293,7 +293,7 @@ macro_rules! define_solver_use_visitors {
             })*
         }
 
-        impl SolverUseVisitor for DecisionVariableUsageVisitor {
+        impl SolverUseVisitor for DecisionVariableUsageVisitor<'_> {
             fn visit_objective(&mut self, required_ids: VariableIDSet) {
                 self.update_entries(required_ids, |entry| entry.used_in_objective = true);
             }
@@ -321,15 +321,15 @@ macro_rules! define_solver_use_visitors {
             })*
         }
 
-        /// Whether the variable has an active-formulation use not listed in `except`.
-        pub fn used_outside(entry: &DecisionVariableUsageEntry, except: &SolverUseExcept) -> bool {
-            (entry.used_in_objective && !except.objective)
-                $(|| !entry.$usage.is_subset(&except.$except))*
-        }
-
         impl DecisionVariableUsageEntry {
             pub fn is_active(&self) -> bool {
                 self.used_in_objective $(|| !self.$usage.is_empty())*
+            }
+
+            /// Whether an active-formulation root not listed in `except` uses the variable.
+            pub(super) fn is_active_except(&self, except: &SolverUseExcept) -> bool {
+                (self.used_in_objective && !except.objective)
+                    $(|| !self.$usage.is_subset(&except.$except))*
             }
         }
     };
@@ -364,17 +364,22 @@ impl<'a, V> Except<'a, V> {
 }
 
 #[derive(Default)]
-struct DecisionVariableUsageVisitor {
+struct DecisionVariableUsageVisitor<'a> {
+    only: Option<&'a VariableIDSet>,
     by_active_variable: BTreeMap<VariableID, DecisionVariableUsageEntry>,
 }
 
-impl DecisionVariableUsageVisitor {
+impl DecisionVariableUsageVisitor<'_> {
     fn update_entries(
         &mut self,
         required_ids: VariableIDSet,
         mut update: impl FnMut(&mut DecisionVariableUsageEntry),
     ) {
-        for id in required_ids {
+        let ids = match self.only {
+            Some(only) => required_ids.intersection(only).copied().collect(),
+            None => required_ids,
+        };
+        for id in ids {
             update(usage_entry_mut(&mut self.by_active_variable, id));
         }
     }
@@ -392,6 +397,20 @@ fn collect_decision_variable_usage(
     let mut visitor = Except::new(except, DecisionVariableUsageVisitor::default());
     traverse_active_solver_uses(instance, &mut visitor);
     visitor.into_inner().by_active_variable
+}
+
+/// Collect active-formulation uses for `ids`. Variables with no active use
+/// are omitted.
+pub fn decision_variable_usage_of(
+    instance: &Instance,
+    ids: &VariableIDSet,
+) -> BTreeMap<VariableID, DecisionVariableUsageEntry> {
+    let mut visitor = DecisionVariableUsageVisitor {
+        only: Some(ids),
+        ..Default::default()
+    };
+    traverse_active_solver_uses(instance, &mut visitor);
+    visitor.by_active_variable
 }
 
 /// Collect active decision variables, except for complete active roots
@@ -738,9 +757,25 @@ mod tests {
 
         let all_roots = SolverUseExcept {
             objective: true,
-            ..all_constraints
+            ..all_constraints.clone()
         };
         assert!(active_decision_variable_ids_except(&instance, &all_roots).is_empty());
+
+        let queried: VariableIDSet = [0, 2, 3, 5, 6, 100].map(VariableID::from).into();
+        let mut expected = usage.by_active_variable().clone();
+        expected.retain(|id, _| queried.contains(id));
+        let queried_usage = decision_variable_usage_of(&instance, &queried);
+        assert_eq!(queried_usage, expected);
+        for except in [&SolverUseExcept::default(), &all_constraints, &all_roots] {
+            let active = active_decision_variable_ids_except(&instance, except);
+            for (id, entry) in &queried_usage {
+                assert_eq!(
+                    entry.is_active_except(except),
+                    active.contains(id),
+                    "{id:?}"
+                );
+            }
+        }
 
         for skip_feasibility_check in [false, true] {
             let mut retained = instance.clone();

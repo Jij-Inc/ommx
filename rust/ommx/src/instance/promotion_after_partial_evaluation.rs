@@ -5,137 +5,197 @@ use super::{
     Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
-    v1::State, ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
+    ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
     OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
 };
 use std::{borrow::Cow, collections::BTreeMap};
 
 type Claims = BTreeMap<VariableID, Claim>;
+type ImpliedFixedValues = BTreeMap<VariableID, f64>;
 
 /// Outcome for one requested constraint in [`PromotionReport`].
 ///
-/// An entry that is not [`Self::Promoted`] deactivates no rows itself (though
-/// another promoted entry in the same call may consume a row it mentions).
+/// Each entry is judged on its own against the instance passed in, before any
+/// entry is promoted. Promotion never fixes variables or substitutes values;
+/// only [`Self::Promoted`] entries deactivate consumed regular rows.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PromotionOutcome<Id> {
-    /// The formulation was promoted to special constraint `Id`, and its consumed
+    /// The formulation was promoted to special constraint `id`, and its consumed
     /// regular rows moved to inactive constraints.
-    Promoted(Id),
-    /// Given the fixed values, the row needs no special constraint. Claimed links
-    /// of unfixed members are not necessarily checked.
-    NoPromotionNeeded,
-    /// The active rows, variable domains, and fixed values — possibly including
-    /// fixes derived from other entries in the same call — prove that the input
-    /// instance has no point feasible within `atol`.
+    Promoted {
+        /// The new special constraint.
+        id: Id,
+        /// See [`Self::implied_fixed_values`].
+        implied_fixed_values: BTreeMap<VariableID, f64>,
+    },
+    /// Given the fixed values, the entry needs no special constraint and
+    /// deactivates no rows. For SOS1, claimed links of unfixed members are not
+    /// necessarily checked.
+    NoPromotionNeeded {
+        /// See [`Self::implied_fixed_values`].
+        implied_fixed_values: BTreeMap<VariableID, f64>,
+    },
+    /// The entry's active rows, variable domains, and already-fixed values prove
+    /// that the instance has no point feasible within `atol`.
     Infeasible(InfeasibleDetected),
     /// The claimed formulation could not be verified against the active rows and
     /// variable domains; no infeasibility is claimed.
     Rejected(crate::Error),
 }
 
+impl<Id> PromotionOutcome<Id> {
+    /// Values that the entry's active rows, variable domains, and fixed values
+    /// force on unfixed variables.
+    ///
+    /// Returns `Some` for [`Self::Promoted`] and [`Self::NoPromotionNeeded`],
+    /// and `None` for [`Self::Infeasible`] and [`Self::Rejected`].
+    pub fn implied_fixed_values(&self) -> Option<&BTreeMap<VariableID, f64>> {
+        match self {
+            Self::Promoted {
+                implied_fixed_values,
+                ..
+            }
+            | Self::NoPromotionNeeded {
+                implied_fixed_values,
+            } => Some(implied_fixed_values),
+            Self::Infeasible(_) | Self::Rejected(_) => None,
+        }
+    }
+}
+
 /// Per-constraint outcomes returned by post-partial-evaluation promotion.
 pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 
 impl Instance {
-    /// Promote regular equality rows to OneHot constraints after [`crate::Evaluate::partial_evaluate`].
+    /// Promote regular equality rows to OneHot constraints after
+    /// [`crate::Evaluate::partial_evaluate`].
     ///
-    /// Unlike [`Self::promote_one_hot`], `request` gives each row's pre-fixing binary
-    /// members. On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` promotes `OneHot({x2, x3})`;
-    /// fixing `x1 = 1` fixes `x2 = x3 = 0` and reports [`PromotionOutcome::NoPromotionNeeded`].
+    /// Unlike [`Self::promote_one_hot`], `request` maps each row to its
+    /// pre-fixing binary members. On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0`
+    /// promotes `OneHot({x2, x3})`; fixing `x1 = 1` returns
+    /// [`PromotionOutcome::NoPromotionNeeded`] with `implied_fixed_values`
+    /// `{x2: 0.0, x3: 0.0}`. Without fixed variables in an entry, the result
+    /// matches [`Self::promote_one_hot`] with no implied fixes.
     ///
-    /// An entry ordinary promotion would accept before fixing is not rejected if fixed
-    /// binaries are 0 or 1 and coefficients exceed `atol` in magnitude. Pass the `atol`
-    /// used in `partial_evaluate` and evaluation (`Infeasible` means no point is
-    /// feasible within `atol`); touching a fixed variable requires `atol < 0.5` (else
-    /// [`PromotionOutcome::Rejected`]). Without fixed variables this matches
-    /// [`Self::promote_one_hot`]; promoting a row with a coefficient within `atol` of
-    /// zero can drop tolerance-feasible points.
+    /// This method never fixes variables or substitutes values. Each entry is
+    /// judged on its own against the instance passed in (before any entry is
+    /// promoted). Contradictions with already-fixed values are reported per
+    /// entry as [`PromotionOutcome::Infeasible`].
     ///
-    /// Implied variables are fixed until the requested rows imply no more, whatever an
-    /// entry's outcome (fixes follow from active rows, domains, and fixed values).
-    /// Fixes also propagate through pre-existing special constraints; an existing SOS1
-    /// sets other members to exact zero, so fixes and `Infeasible` ignore points
-    /// holding such a member nonzero within `atol`.
+    /// Intended use:
+    /// 1. Run `partial_evaluate` with the known fixed values.
+    /// 2. Call the promotion methods (for example, OneHot then SOS1).
+    /// 3. Collect [`PromotionOutcome::implied_fixed_values`] from all reports and pass
+    ///    them to one more `partial_evaluate`.
     ///
-    /// # Errors
+    /// Step 3 finds chains of consequences, as well as contradictions between
+    /// entries or with other constraints. If two entries give different values
+    /// for one variable, the model has no feasible point (check for conflicts
+    /// while merging, or let step 3 surface the contradiction). Step 3 may be
+    /// skipped: the rows that imply the values stay active, so the model keeps
+    /// the same feasible set without it.
     ///
-    /// An `Err` consumes `self` and says nothing about feasibility; applying implied
-    /// fixes failed (e.g. on a special constraint or dependent variable outside
-    /// `request`).
+    /// Pass the `atol` used in `partial_evaluate` and evaluation (`Infeasible`
+    /// means no point is feasible within `atol`). Touching a fixed variable
+    /// requires `atol < 0.5` (otherwise [`PromotionOutcome::Rejected`]).
+    /// Promoting a row with a coefficient within `atol` of zero can drop points
+    /// feasible only within tolerance, and applying `implied_fixed_values` afterwards
+    /// can then fail although such points exist.
+    ///
+    /// ```rust
+    /// use ommx::{
+    ///     coeff, linear, v1::State, variable_ids, ATol, Constraint, DecisionVariable, Evaluate,
+    ///     Instance, PromotionOutcome, Sense,
+    /// };
+    /// use std::collections::BTreeMap;
+    ///
+    /// let vars = (1..=3).map(|i| (i.into(), DecisionVariable::binary())).collect();
+    /// let row = Constraint::equal_to_zero((((linear!(1) + linear!(2))? + linear!(3))? + coeff!(-1.0))?.into());
+    /// let mut model = Instance::new(Sense::Minimize, linear!(1).into(), vars, [(10.into(), row)].into())?;
+    /// let request = BTreeMap::from([(10.into(), variable_ids!(1, 2, 3))]);
+    /// let atol = ATol::default();
+    ///
+    /// model.partial_evaluate(&State::from_iter([(1, 1.0)]), atol)?; // 1. fix known values
+    /// let report = model.promote_one_hot_after_partial_evaluation(&request, atol); // 2. promote
+    /// let implied: State = report.values().filter_map(PromotionOutcome::implied_fixed_values)
+    ///     .flatten().map(|(id, &v)| (id.into_inner(), v)).collect();
+    /// model.partial_evaluate(&implied, atol)?; // 3. apply implied fixes
+    /// assert_eq!(model.fixed_decision_variable_value(2.into()), Some(0.0));
+    /// # Ok::<(), ommx::Error>(())
+    /// ```
     pub fn promote_one_hot_after_partial_evaluation(
-        self,
+        &mut self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
         atol: ATol,
-    ) -> Result<(Self, PromotionReport<OneHotConstraintID>)> {
+    ) -> PromotionReport<OneHotConstraintID> {
         self.promote_reduced(request, atol, Self::reduce_one_hot, |model, rows| {
             model.promote_one_hot(&rows.into_keys().collect())
         })
     }
 
-    /// Promote SOS1 Big-M formulations to SOS1 constraints after [`crate::Evaluate::partial_evaluate`].
+    /// Promote SOS1 Big-M formulations to SOS1 constraints after
+    /// [`crate::Evaluate::partial_evaluate`].
     ///
     /// Unlike [`Self::promote_sos1_big_m`], `request` may mention members or
-    /// selectors fixed by `partial_evaluate` (matching it when none are fixed).
-    /// Link rows of fixed members or selectors stay active regular constraints.
-    /// When a selector is fixed to zero, only non-dependent integer or binary
-    /// members forced to zero by bounds or links are fixed directly; continuous
-    /// members stay under their regular links.
+    /// selectors fixed by `partial_evaluate` (without fixed variables in an
+    /// entry, the result matches [`Self::promote_sos1_big_m`] with no implied
+    /// fixes). Link rows of fixed members or selectors stay active regular
+    /// constraints. When a selector is fixed or forced to zero, only
+    /// non-dependent integer or binary members forced to zero by bounds or
+    /// links appear in `implied_fixed_values`; unfixed continuous members stay under
+    /// their regular links with no implied fix.
     ///
-    /// Shares the tolerance, variable-fixing, and error contract of
-    /// [`Self::promote_one_hot_after_partial_evaluation`].
+    /// Shares the evaluation model, three-step workflow, and tolerance limits
+    /// of [`Self::promote_one_hot_after_partial_evaluation`].
     pub fn promote_sos1_big_m_after_partial_evaluation(
-        self,
+        &mut self,
         request: &Sos1BigMPromotionRequest,
         atol: ATol,
-    ) -> Result<(Self, PromotionReport<Sos1ConstraintID>)> {
+    ) -> PromotionReport<Sos1ConstraintID> {
         self.promote_reduced(request, atol, Self::reduce_sos1, |model, rows| {
             model.promote_sos1_big_m(&rows)
         })
     }
 
     fn promote_reduced<R, T, Id>(
-        mut self,
+        &mut self,
         request: &BTreeMap<ConstraintID, R>,
         atol: ATol,
-        reduce: impl Fn(&Self, ConstraintID, &R, ATol, &mut State) -> Result<Option<T>>,
+        reduce: impl Fn(&Self, ConstraintID, &R, ATol, &mut ImpliedFixedValues) -> Result<Option<T>>,
         promote: impl FnOnce(&mut Self, BTreeMap<ConstraintID, T>) -> BTreeMap<ConstraintID, Result<Id>>,
-    ) -> Result<(Self, PromotionReport<Id>)> {
+    ) -> PromotionReport<Id> {
         use PromotionOutcome::*;
         let mut report = BTreeMap::new();
-        // Fixes from one row can shorten another or contradict it, so repeat until there are none.
-        let pending = loop {
-            let mut pending = BTreeMap::new();
-            let mut fixes = State::default();
-            for (&id, original) in request {
-                if matches!(report.get(&id), Some(Infeasible(_) | Rejected(_))) {
+        let mut pending = BTreeMap::new();
+        let mut pending_values = BTreeMap::new();
+        for (&id, original) in request {
+            let mut implied_fixed_values = ImpliedFixedValues::new();
+            let outcome = match reduce(self, id, original, atol, &mut implied_fixed_values) {
+                Ok(Some(reduced)) => {
+                    pending.insert(id, reduced);
+                    pending_values.insert(id, implied_fixed_values);
                     continue;
                 }
-                match reduce(&self, id, original, atol, &mut fixes) {
-                    Ok(Some(reduced)) => {
-                        pending.insert(id, reduced);
-                    }
-                    Ok(None) => {
-                        report.insert(id, NoPromotionNeeded);
-                    }
-                    Err(error) => {
-                        let outcome = match error.downcast::<InfeasibleDetected>() {
-                            Ok(reason) => Infeasible(reason),
-                            Err(other) => Rejected(other),
-                        };
-                        report.insert(id, outcome);
-                    }
-                }
-            }
-            if fixes.entries.is_empty() {
-                break pending;
-            }
-            self = self.into_partial_evaluated(&fixes, atol)?;
-        };
-        for (id, result) in promote(&mut self, pending) {
-            report.insert(id, result.map_or_else(Rejected, Promoted));
+                Ok(None) => NoPromotionNeeded {
+                    implied_fixed_values,
+                },
+                Err(error) => match error.downcast::<InfeasibleDetected>() {
+                    Ok(reason) => Infeasible(reason),
+                    Err(other) => Rejected(other),
+                },
+            };
+            report.insert(id, outcome);
         }
-        Ok((self, report))
+        for (row, result) in promote(self, pending) {
+            let implied_fixed_values = pending_values.remove(&row).unwrap_or_default();
+            let promoted = |id| Promoted {
+                id,
+                implied_fixed_values,
+            };
+            report.insert(row, result.map_or_else(Rejected, promoted));
+        }
+        report
     }
 
     fn linear_row(&self, id: ConstraintID, equality: Equality) -> Result<Cow<'_, Linear>> {
@@ -148,14 +208,20 @@ impl Instance {
             )
     }
 
-    fn fix(&self, fixes: &mut State, var: VariableID, value: f64, atol: ATol) -> Result<()> {
+    fn fix(
+        &self,
+        fixes: &mut ImpliedFixedValues,
+        var: VariableID,
+        value: f64,
+        atol: ATol,
+    ) -> Result<()> {
         let dv = &self.decision_variables()[&var];
         if dv.check_value_consistency(var, value, atol).is_err() {
             crate::bail!(InfeasibleDetected::fixed_values(format!(
                 "{var:?} = {value} is outside its domain"
             )));
         }
-        fixes.entries.insert(var.into_inner(), value);
+        fixes.insert(var, value);
         Ok(())
     }
 
@@ -166,7 +232,7 @@ impl Instance {
         id: ConstraintID,
         members: &VariableIDSet,
         atol: ATol,
-        fixes: &mut State,
+        fixes: &mut ImpliedFixedValues,
     ) -> Result<Option<()>> {
         let fixed = self.fixed_decision_variable_values();
         if !members.iter().any(|v| fixed.contains_key(v)) {
@@ -228,14 +294,15 @@ impl Instance {
     }
 
     // If a selector is on, all others are off; a fixed member's link can force its
-    // selector on, and an off selector forces an integer member to zero via its
-    // links. Returns `Ok(Some(reduced))` to promote or `Ok(None)` otherwise; appends to `fixes`.
+    // selector on, and an off selector forces a non-dependent integer or binary member
+    // to zero via its links. Returns `Ok(Some(reduced))` to promote or `Ok(None)`
+    // otherwise; appends to `fixes`.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
         claims: &Claims,
         atol: ATol,
-        fixes: &mut State,
+        fixes: &mut ImpliedFixedValues,
     ) -> Result<Option<Claims>> {
         let fixed = |v| self.fixed_decision_variable_value(v);
         if !claims

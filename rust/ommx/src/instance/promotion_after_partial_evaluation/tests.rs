@@ -1,5 +1,7 @@
 use super::*;
-use crate::{Bound, Coefficient, Constraint, DecisionVariable as Dv, Evaluate, Function, Sense};
+use crate::{
+    v1::State, Bound, Coefficient, Constraint, DecisionVariable as Dv, Evaluate, Function, Sense,
+};
 use PromotionOutcome::*;
 
 type Point = BTreeMap<u64, f64>;
@@ -75,16 +77,23 @@ enum Expect {
     Complete,
     /// The request may be wrong: the solutions stay the same.
     SameSolutions,
-    /// Coefficients are close to the tolerance: no feasible model is reported as infeasible.
+    /// Tolerance-sensitive cases: no feasible model is reported as infeasible.
     NoFalseInfeasibility,
 }
 use Expect::*;
+
+fn implied_fixed_values<Id>(report: &PromotionReport<Id>) -> impl Iterator<Item = (u64, f64)> + '_ {
+    let fixes = report
+        .values()
+        .filter_map(PromotionOutcome::implied_fixed_values);
+    fixes.flatten().map(|(id, &value)| (id.into_inner(), value))
+}
 
 /// Run a request under every way of fixing the variables.
 fn check<Id: std::fmt::Debug>(
     model: &Instance,
     expect: Expect,
-    run: impl Fn(Instance, ATol) -> Result<(Instance, PromotionReport<Id>)>,
+    run: impl Fn(&mut Instance, ATol) -> PromotionReport<Id>,
 ) {
     let atol = ATol::default();
     let domains = || {
@@ -102,26 +111,45 @@ fn check<Id: std::fmt::Debug>(
         let state = State::from_iter(fixing.clone());
         let before = model.clone().into_partial_evaluated(&state, atol).unwrap();
         let expected = solutions(&before, &points, atol);
-        let (after, report) = run(before, atol).unwrap();
+        let mut promoted = before;
+        let report = run(&mut promoted, atol);
         let context = format!("{fixing:?} {report:?}");
-        let infeasible = report.values().any(|entry| matches!(entry, Infeasible(_)));
+        let mut infeasible = report.values().any(|entry| matches!(entry, Infeasible(_)));
         assert!(!infeasible || expected.is_empty(), "{context}");
         if expect == NoFalseInfeasibility {
             continue;
         }
+        assert_eq!(expected, solutions(&promoted, &points, atol), "{context}");
+        // Applying implied fixes keeps the solutions, or fails only when there are none.
+        let fixes = State::from_iter(implied_fixed_values(&report));
+        let Ok(after) = promoted.into_partial_evaluated(&fixes, atol) else {
+            assert!(expected.is_empty(), "{context}");
+            continue;
+        };
         assert_eq!(expected, solutions(&after, &points, atol), "{context}");
+        infeasible |= after.active_constraints().values().any(|row| {
+            let constant = row.function().required_ids().is_empty();
+            constant
+                && !row
+                    .evaluate(&State::default(), atol)
+                    .unwrap()
+                    .is_feasible(atol)
+        });
         if expect == Complete {
             assert_eq!(infeasible, expected.is_empty(), "{context}");
             let rejected = |entry| matches!(entry, &Rejected(_));
             assert!(!report.values().any(rejected), "{context}");
             for (id, entry) in &report {
-                if matches!(entry, NoPromotionNeeded) {
+                if matches!(entry, NoPromotionNeeded { .. }) {
                     let row = &after.active_constraints()[id];
                     assert!(row.function().required_ids().is_empty(), "{context}");
                 }
             }
             // A promoted constraint can imply more together with the domains.
-            if report.values().any(|entry| matches!(entry, Promoted(_))) {
+            if report
+                .values()
+                .any(|entry| matches!(entry, Promoted { .. }))
+            {
                 continue;
             }
             for member in model.decision_variables().keys().map(|id| id.into_inner()) {
@@ -325,10 +353,48 @@ fn a_model_feasible_within_tolerance_is_not_reported_as_infeasible() {
     }
 }
 
+#[test]
+fn fixes_implied_by_both_promotions_can_be_applied_together() {
+    let rows = sos1_rows([0., 1.], 1.);
+    let (mut model, sos1_request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
+    let selectors = Constraint::equal_to_zero(linear(&[(11, 1.), (13, 1.)], -1.));
+    let one_hot_row = model.add_constraint(selectors, Default::default()).unwrap();
+    let one_hot_request = [(one_hot_row, [11.into(), 13.into()].into())].into();
+    check(&model, SameSolutions, |model, atol| {
+        let one_hot = model.promote_one_hot_after_partial_evaluation(&one_hot_request, atol);
+        let sos1 = model.promote_sos1_big_m_after_partial_evaluation(&sos1_request, atol);
+        without_ids(one_hot).chain(without_ids(sos1)).collect()
+    });
+}
+
+fn without_ids<Id>(
+    report: PromotionReport<Id>,
+) -> impl Iterator<Item = (ConstraintID, PromotionOutcome<()>)> {
+    report.into_iter().map(|(row, entry)| {
+        let entry = match entry {
+            Promoted {
+                implied_fixed_values,
+                ..
+            } => Promoted {
+                id: (),
+                implied_fixed_values,
+            },
+            NoPromotionNeeded {
+                implied_fixed_values,
+            } => NoPromotionNeeded {
+                implied_fixed_values,
+            },
+            Infeasible(reason) => Infeasible(reason),
+            Rejected(error) => Rejected(error),
+        };
+        (row, entry)
+    })
+}
+
 /// Which requests were promoted, and to which ID.
 fn promoted<Id: Copy>(report: &PromotionReport<Id>) -> BTreeMap<ConstraintID, Option<Id>> {
     let id = |entry: &_| {
-        if let Promoted(id) = entry {
+        if let Promoted { id, .. } = entry {
             Some(*id)
         } else {
             None
@@ -344,10 +410,9 @@ fn promoted<Id: Copy>(report: &PromotionReport<Id>) -> BTreeMap<ConstraintID, Op
 fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let atol = ATol::default();
     let (mut model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
-    let (actual, report) = model
-        .clone()
-        .promote_one_hot_after_partial_evaluation(&request, atol)
-        .unwrap();
+    let mut actual = model.clone();
+    let report = actual.promote_one_hot_after_partial_evaluation(&request, atol);
+    assert_eq!(implied_fixed_values(&report).count(), 0);
     let expected = model.promote_one_hot(&request.keys().copied().collect());
     assert_eq!(actual, model);
     assert_eq!(
@@ -357,10 +422,9 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
 
     let rows = sos1_rows([0., 1.], 1.);
     let (mut model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
-    let (actual, report) = model
-        .clone()
-        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
-        .unwrap();
+    let mut actual = model.clone();
+    let report = actual.promote_sos1_big_m_after_partial_evaluation(&request, atol);
+    assert_eq!(implied_fixed_values(&report).count(), 0);
     let expected = model.promote_sos1_big_m(&request);
     assert_eq!(actual, model);
     assert_eq!(
