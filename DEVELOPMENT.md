@@ -109,12 +109,15 @@ first release:
 
 - **`ommx-core` (before the first `ommx` release that depends on it):** because
   `ommx` depends on `ommx-core` with an exact `=` requirement, publish the
-  first `ommx-core` version manually with a regular crates.io token and
-  configure `.github/workflows/release_rust.yml` as its trusted publisher
-  before pushing the `rust-x.y.z` tag. The workflow checks the crates.io sparse
-  index and skips `cargo publish -p ommx-core` when that exact version is
-  already published, then proceeds to publish `ommx`; subsequent releases bump
-  and publish `ommx-core` automatically via trusted publishing.
+  first `ommx-core` version (`0.1.0`) manually with a regular crates.io token
+  **from the exact commit that gets the `rust-x.y.z` tag**, and configure
+  `.github/workflows/release_rust.yml` as its trusted publisher before pushing
+  that tag. The workflow checks the crates.io sparse index and skips
+  `cargo publish -p ommx-core` when that exact version is already published,
+  then proceeds to publish `ommx`; if `ommx-core` source changed after the
+  manual `0.1.0` publish without bumping `ommx-core`, skipping would release
+  `ommx` against the older published `0.1.0` crate without an error. Subsequent
+  releases bump and publish `ommx-core` automatically via trusted publishing.
 - **`ommx-pyo3-bridge`:** after the first Rust tag workflow publishes the
   same-version `ommx` crate, publish `ommx-pyo3-bridge` manually from that tag
   with a regular crates.io token. Then configure
