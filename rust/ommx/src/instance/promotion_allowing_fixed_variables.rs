@@ -27,9 +27,10 @@ pub enum PromotionOutcome<Id> {
         /// to read; `None` if it was promoted as requested.
         downgrade_reason: Option<String>,
     },
-    /// The fixed variables resolve the constraint: given their values, a special
-    /// constraint would add nothing to the remaining constraints, so none was
-    /// created. Other variables of the request may have been fixed as a result.
+    /// The fixed variables already determine all variables of the constraint whose
+    /// promotion was requested, and that constraint holds, so no special constraint
+    /// was created. The variables determined this way are now fixed too, unless
+    /// another request is [`Self::Infeasible`].
     FixedVariablesResolveConstraint,
     /// The request contradicts fixed values or variable domains, so the instance
     /// has no feasible point.
