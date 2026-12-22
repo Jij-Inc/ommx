@@ -17,7 +17,8 @@ pub enum Kind {
     SemiContinuous,
     /// Semi-integer variable in `{0} ∪ ([lower, upper] ∩ ℤ)`.
     SemiInteger,
-    /// Explicitly enumerated finite domain (unsupported by interval Big-M and promotion).
+    /// Explicitly enumerated finite domain (represented in `ommx-core` by its
+    /// convex-hull bound; unsupported by interval indicator Big-M lowering).
     FiniteDomain,
 }
 
@@ -58,16 +59,17 @@ impl Kind {
 
     /// Exact mathematical bound normalization for `self` without tolerance expansion.
     ///
-    /// - For [`Kind::Continuous`] and [`Kind::SemiContinuous`], preserves `interval`.
+    /// - For [`Kind::Continuous`], [`Kind::SemiContinuous`], and
+    ///   [`Kind::FiniteDomain`], preserves `interval` (hosts owning an explicit
+    ///   finite value set filter it via `PromotionView::clip_variable_bound`).
     /// - For [`Kind::Integer`], rounds `lower` up (`⌈lower⌉ = -⌊-lower⌋`) and
     ///   `upper` down (`⌊upper⌋`), returning `None` if empty.
     /// - For [`Kind::Binary`], intersects with `[0, 1]` and rounds to integers.
     /// - For [`Kind::SemiInteger`], rounds the interval or falls back to `[0, 0]`.
-    /// - For [`Kind::FiniteDomain`], returns `None`.
     #[allow(clippy::question_mark)]
     pub fn consistent_bound_exact<N: Scalar>(self, interval: Bound<N>) -> Option<Bound<N>> {
         match self {
-            Kind::Continuous | Kind::SemiContinuous => Some(interval),
+            Kind::Continuous | Kind::SemiContinuous | Kind::FiniteDomain => Some(interval),
             Kind::Integer => integer_bound_exact(&interval),
             Kind::Binary => {
                 let intersected = match interval.intersection(&Bound::of_binary()) {
@@ -80,7 +82,6 @@ impl Kind {
                 Some(b) => Some(b),
                 None => Some(Bound::zero()),
             },
-            Kind::FiniteDomain => None,
         }
     }
 }

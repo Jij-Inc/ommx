@@ -77,7 +77,7 @@ def DomainHolds (dv : OmmxCore.decision_variable.DecisionVariable ℚ) (v : ℚ)
   | .SemiContinuous => v = 0 ∨ BoundHolds dv.bound v
   | .SemiInteger => v = 0 ∨ (v.den = 1 ∧ BoundHolds dv.bound v)
 
-/-- Decision-variable kinds supported by indicator Big-M lowering and SOS1 members. -/
+/-- Decision-variable kinds supported by indicator Big-M lowering. -/
 def SupportedKind : OmmxCore.decision_variable.Kind → Prop
   | .Continuous | .Integer | .Binary => True
   | .SemiContinuous | .SemiInteger | .FiniteDomain => False
@@ -221,7 +221,20 @@ def ViewConsistent {V : Type} (pvInst : OmmxCore.promotion.PromotionView V ℚ)
       p.2.indicator_variable ≠ s ∧ ∀ q ∈ p.2.function.terms.entries, q.1 ≠ s) ∧
     (∀ p ∈ inst.one_hot_constraints.entries, s ∉ p.2.variables.entries) ∧
     (∀ p ∈ inst.sos1_constraints.entries, s ∉ p.2.variables.entries)) ∧
-  pvInst.next_constraint_id view = ok inst.next_constraint_id
+  pvInst.next_constraint_id view = ok inst.next_constraint_id ∧
+  (∀ v interval,
+    match OmmxCore.Spec.BTreeModel.mapLookup v inst.decision_variables.entries with
+    | none => pvInst.clip_variable_bound view v interval = ok none
+    | some dv =>
+      match dv.kind with
+      | .FiniteDomain =>
+        ∃ oc, pvInst.clip_variable_bound view v interval = ok oc ∧
+          ∀ b, oc = some b →
+            ValidBound b ∧
+            ∀ val, BoundHolds b val → BoundHolds dv.bound val ∧ BoundHolds interval val
+      | _ =>
+        pvInst.clip_variable_bound view v interval =
+          OmmxCore.decision_variable.DecisionVariable.clip_bound_exact ratScalar dv interval)
 
 /-- Structural invariant of an extracted `Linear ℚ`: every stored coefficient is non-zero. -/
 def WellFormedLinear (f : OmmxCore.linear.Linear ℚ) : Prop :=

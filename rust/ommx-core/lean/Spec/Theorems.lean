@@ -210,12 +210,18 @@ theorem reify_promote_one_hot_infeasible_honest
 /-! ## Extracted SOS1 Big-M reification and promotion -/
 
 /-- View-generic SOS1 Big-M planner soundness for any `ViewConsistent` `PromotionView`
-and any host feasible predicate `HostFeasible` refined by `inst` (`hrelax`). -/
+and any host feasible predicate `HostFeasible` refined by `inst` (`hrelax`) whose
+`clip_variable_bound` retains all host-feasible values inside the clipped interval (`hclip`). -/
 theorem plan_reify_sos1_view_sound {V : Type}
     (pvInst : OmmxCore.promotion.PromotionView V ℚ) (view : V)
     (inst : OmmxCore.instance.Instance ℚ)
     (HostFeasible : Assignment → Prop)
     (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
     (request : collections.OrderedMap OmmxCore.id.ConstraintID
       (collections.OrderedMap OmmxCore.id.VariableID
@@ -245,7 +251,7 @@ theorem plan_reify_sos1_view_sound {V : Type}
           ∀ cid ∈ pl.relaxed_constraint_ids.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
             ConstraintHolds c y)) :=
   OmmxCore.Proofs.plan_reify_sos1_view_host_sound
-    pvInst view inst HostFeasible hrelax hvc hwf request hplan
+    pvInst view inst HostFeasible hrelax hclip hvc hwf request hplan
 
 /-- Theorem (a) for SOS1: observable feasibility, objective preservation,
 agreement outside newly-dependent fresh selectors, and `Determined`

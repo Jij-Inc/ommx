@@ -158,7 +158,7 @@ pub enum Sos1PromotionError<N> {
     InvalidClippedBound(VariableID),
     /// A member still has non-finite bounds after link tightening.
     MemberNonFiniteBound(VariableID),
-    /// A member has an unsupported variable kind (`SemiContinuous`, `SemiInteger`, or `FiniteDomain`).
+    /// A member has an unsupported variable kind (`SemiContinuous` or `SemiInteger`).
     MemberUnsupportedKind(VariableID, Kind),
     /// A member is already fixed.
     MemberIsFixed(VariableID),
@@ -650,7 +650,7 @@ fn clip_link_bounds<N: Scalar, V: PromotionView<N>>(
             Some(dv) => dv,
             None => return Err(Sos1PromotionError::MemberNotRegistered(var_id)),
         };
-        let clipped = match original.clip_bound_exact(interval) {
+        let clipped = match view.clip_variable_bound(var_id, interval) {
             Some(b) => b,
             None => return Err(Sos1PromotionError::InvalidClippedBound(var_id)),
         };
@@ -1043,10 +1043,7 @@ fn validate_sos1_members<N: Scalar, V: PromotionView<N>>(
             return Err(Sos1PromotionError::MemberNonFiniteBound(member));
         }
         let kind = variable.kind();
-        if matches!(
-            kind,
-            Kind::SemiContinuous | Kind::SemiInteger | Kind::FiniteDomain
-        ) {
+        if matches!(kind, Kind::SemiContinuous | Kind::SemiInteger) {
             return Err(Sos1PromotionError::MemberUnsupportedKind(member, kind));
         }
         if view.fixed_value(member).is_some() {
@@ -1281,6 +1278,22 @@ fn reject_sos1_for_id_exhaustion<N: Clone>(
     out
 }
 
+fn check_tightened_bounds_compatible<N: Scalar>(
+    acc: &OrderedMap<VariableID, Bound<N>>,
+    cand_bounds: &OrderedMap<VariableID, Bound<N>>,
+) -> Result<(), VariableID> {
+    let mut it = cand_bounds.iter();
+    while let Some((var_id, interval)) = it.next() {
+        if let Some(prev) = acc.get(var_id) {
+            match prev.intersection(interval) {
+                Some(_) => {}
+                None => return Err(var_id),
+            }
+        }
+    }
+    Ok(())
+}
+
 fn merge_tightened_bounds_one<N: Scalar>(
     mut acc: OrderedMap<VariableID, Bound<N>>,
     cand_bounds: &OrderedMap<VariableID, Bound<N>>,
@@ -1310,25 +1323,32 @@ fn allocate_sos1_ids_and_bounds<N: Scalar>(
     let mut it = candidates.iter();
     while let Some((cardinality, res)) = it.next() {
         let entry = match res {
-            Ok(cand) => match next_id {
-                Some(raw) => {
-                    next_id = raw.checked_add(1);
-                    tightened_bounds =
-                        merge_tightened_bounds_one(tightened_bounds, &cand.tightened_bounds);
-                    Ok(PlannedSos1BigM {
-                        source_constraint_id: cardinality,
-                        sos1_constraint_id: Sos1ConstraintID::new(raw),
-                        sos1_constraint: cand.sos1_constraint.clone(),
-                        relaxed_constraint_ids: cand.relaxed_constraint_ids.clone(),
-                        fresh_selectors: cand.fresh_selectors.clone(),
-                        tightened_bounds: cand.tightened_bounds.clone(),
-                    })
+            Ok(cand) => {
+                match check_tightened_bounds_compatible(&tightened_bounds, &cand.tightened_bounds) {
+                    Err(member) => Err(Sos1PromotionError::InfeasibleLinkBounds(member)),
+                    Ok(()) => match next_id {
+                        Some(raw) => {
+                            next_id = raw.checked_add(1);
+                            tightened_bounds = merge_tightened_bounds_one(
+                                tightened_bounds,
+                                &cand.tightened_bounds,
+                            );
+                            Ok(PlannedSos1BigM {
+                                source_constraint_id: cardinality,
+                                sos1_constraint_id: Sos1ConstraintID::new(raw),
+                                sos1_constraint: cand.sos1_constraint.clone(),
+                                relaxed_constraint_ids: cand.relaxed_constraint_ids.clone(),
+                                fresh_selectors: cand.fresh_selectors.clone(),
+                                tightened_bounds: cand.tightened_bounds.clone(),
+                            })
+                        }
+                        None => Err(Sos1PromotionError::ConstraintIDExhausted {
+                            cardinality,
+                            survivor_count,
+                        }),
+                    },
                 }
-                None => Err(Sos1PromotionError::ConstraintIDExhausted {
-                    cardinality,
-                    survivor_count,
-                }),
-            },
+            }
             Err(e) => Err(e.clone()),
         };
         entries.insert(cardinality, entry);

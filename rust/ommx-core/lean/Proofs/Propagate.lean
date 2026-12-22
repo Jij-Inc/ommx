@@ -194,6 +194,11 @@ theorem plan_reify_sos1_view_host_sound {V : Type}
     (inst : instance.Instance ℚ)
     (HostFeasible : Assignment → Prop)
     (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
     (request : collections.OrderedMap id.ConstraintID
       (collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
@@ -220,17 +225,7 @@ theorem plan_reify_sos1_view_host_sound {V : Type}
           (∀ q ∈ pl.fresh_selectors.entries, y q.2 = if y q.1 = 0 then 0 else 1) →
           Sos1Holds pl.sos1_constraint y →
           ∀ cid ∈ pl.relaxed_constraint_ids.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
-            ConstraintHolds c y)) := by
-  have hvs := plan_reify_sos1_view_sound pvInst view inst hvc hwf request hplan
-  cases res with
-  | Err _ => exact fun x hx => hvs x (hrelax x hx)
-  | Ok plan =>
-    rcases hvs with ⟨hinf, hfix, htb, hprom⟩
-    refine ⟨fun p hp cid heq x hx => hinf p hp cid heq x (hrelax x hx),
-      fun p hp x hx => hfix p hp x (hrelax x hx),
-      fun p hp x hx => htb p hp x (hrelax x hx),
-      fun pl hpl => ?_⟩
-    rcases hprom pl hpl with ⟨hnd, hfwd, hbwd⟩
-    exact ⟨hnd, fun x hx => hfwd x (hrelax x hx), hbwd⟩
+            ConstraintHolds c y)) :=
+  plan_reify_sos1_view_sound pvInst view inst HostFeasible hrelax hclip hvc hwf request hplan
 
 end OmmxCore.Proofs

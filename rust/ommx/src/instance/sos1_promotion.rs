@@ -1604,6 +1604,13 @@ mod tests {
             ) -> Option<ommx_core::DecisionVariable<f64>> {
                 OmmxPromotionView::new(&self.0).decision_variable(var_id)
             }
+            fn clip_variable_bound(
+                &self,
+                var_id: ommx_core::VariableID,
+                interval: &ommx_core::Bound<f64>,
+            ) -> Option<ommx_core::Bound<f64>> {
+                OmmxPromotionView::new(&self.0).clip_variable_bound(var_id, interval)
+            }
             fn fixed_value(&self, var_id: ommx_core::VariableID) -> Option<f64> {
                 OmmxPromotionView::new(&self.0).fixed_value(var_id)
             }
@@ -3348,6 +3355,318 @@ mod tests {
                     expected
                 );
             }
+        }
+    }
+
+    #[test]
+    fn finite_domain_member_promoted_across_all_four_entry_points() {
+        let make_instance = |values: Vec<f64>, upper_m: f64, lower_m: Option<f64>| {
+            let x1 = VariableID::from(1);
+            let x2 = VariableID::from(2);
+            let y1 = VariableID::from(11);
+            let y2 = VariableID::from(12);
+            let mut rows = BTreeMap::from([
+                (
+                    ConstraintID::from(100),
+                    canonical_sos1_big_m_cardinality([y1, y2]).unwrap(),
+                ),
+                (
+                    ConstraintID::from(101),
+                    two_term_link_for(x1, y1, 1.0, -upper_m),
+                ),
+                (
+                    ConstraintID::from(102),
+                    two_term_link_for(x2, y2, 1.0, -3.0),
+                ),
+            ]);
+            let lower_link = lower_m.map(|m| {
+                let id = ConstraintID::from(103);
+                rows.insert(id, two_term_link_for(x1, y1, -1.0, -m));
+                id
+            });
+            let instance = Instance::new(
+                Sense::Minimize,
+                Function::Zero,
+                BTreeMap::from([
+                    (x1, DecisionVariable::new_finite_domain(values).unwrap()),
+                    (x2, integer(0.0, 3.0)),
+                    (y1, DecisionVariable::binary()),
+                    (y2, DecisionVariable::binary()),
+                ]),
+                rows,
+            )
+            .unwrap();
+            let request = BTreeMap::from([(
+                ConstraintID::from(100),
+                BTreeMap::from([
+                    (
+                        x1,
+                        Sos1BigMSelectorClaim::Fresh {
+                            selector: y1,
+                            upper_link: Some(ConstraintID::from(101)),
+                            lower_link,
+                        },
+                    ),
+                    (
+                        x2,
+                        Sos1BigMSelectorClaim::Fresh {
+                            selector: y2,
+                            upper_link: Some(ConstraintID::from(102)),
+                            lower_link: None,
+                        },
+                    ),
+                ]),
+            )]);
+            (instance, request)
+        };
+
+        // 1. Links do not clip: values stay unchanged across all four entry points.
+        {
+            let (base, request) = make_instance(vec![0.0, 2.0, 5.0], 5.0, None);
+            let expected_values = &[0.0, 2.0, 5.0];
+
+            let mut inst = base.clone();
+            let report = inst.promote_sos1_big_m(&request);
+            assert!(report[&ConstraintID::from(100)].is_ok());
+            assert_eq!(
+                inst.decision_variables()[&VariableID::from(1)]
+                    .finite_domain()
+                    .unwrap()
+                    .values(),
+                expected_values
+            );
+
+            let mut inst = base.clone();
+            let report = inst.promote_sos1_big_m_if_fully_valid(&request).unwrap();
+            assert!(report[&ConstraintID::from(100)].is_ok());
+            assert_eq!(
+                inst.decision_variables()[&VariableID::from(1)]
+                    .finite_domain()
+                    .unwrap()
+                    .values(),
+                expected_values
+            );
+
+            let mut inst = base.clone();
+            let hints = inst
+                .plan_promote_sos1_big_m(&request)
+                .apply_bound_tightening_and_convert_to_v1_hints();
+            assert!(hints[&ConstraintID::from(100)].is_ok());
+            assert_eq!(
+                inst.decision_variables()[&VariableID::from(1)]
+                    .finite_domain()
+                    .unwrap()
+                    .values(),
+                expected_values
+            );
+
+            let mut inst = base.clone();
+            let hints = inst
+                .plan_promote_sos1_big_m(&request)
+                .apply_bound_tightening_and_convert_to_v1_hints_if_fully_valid()
+                .unwrap();
+            assert_eq!(hints.sos1_constraints.len(), 1);
+            assert_eq!(
+                inst.decision_variables()[&VariableID::from(1)]
+                    .finite_domain()
+                    .unwrap()
+                    .values(),
+                expected_values
+            );
+
+            let (inst, report) = base
+                .clone()
+                .reify_and_promote_sos1_big_m(&request, ATol::default())
+                .unwrap();
+            assert!(matches!(
+                report[&ConstraintID::from(100)],
+                crate::ReifiedPromotion::Promoted(_)
+            ));
+            assert_eq!(
+                inst.decision_variables()[&VariableID::from(1)]
+                    .finite_domain()
+                    .unwrap()
+                    .values(),
+                expected_values
+            );
+        }
+
+        // 2. Links clip the finite domain by filtering out {-5, 5} -> {-2, 0, 2} (hull [-2, 2]).
+        {
+            let (base, request) = make_instance(vec![-5.0, -2.0, 0.0, 2.0, 5.0], 3.0, Some(3.0));
+            let expected_values = &[-2.0, 0.0, 2.0];
+            let expected_bound = Bound::new(-2.0, 2.0).unwrap();
+
+            let mut inst = base.clone();
+            let report = inst.promote_sos1_big_m(&request);
+            assert!(report[&ConstraintID::from(100)].is_ok());
+            let dv = &inst.decision_variables()[&VariableID::from(1)];
+            assert_eq!(dv.finite_domain().unwrap().values(), expected_values);
+            assert_eq!(dv.bound(), expected_bound);
+
+            let mut inst = base.clone();
+            let report = inst.promote_sos1_big_m_if_fully_valid(&request).unwrap();
+            assert!(report[&ConstraintID::from(100)].is_ok());
+            let dv = &inst.decision_variables()[&VariableID::from(1)];
+            assert_eq!(dv.finite_domain().unwrap().values(), expected_values);
+            assert_eq!(dv.bound(), expected_bound);
+
+            let mut inst = base.clone();
+            let hints = inst
+                .plan_promote_sos1_big_m(&request)
+                .apply_bound_tightening_and_convert_to_v1_hints();
+            assert!(hints[&ConstraintID::from(100)].is_ok());
+            let dv = &inst.decision_variables()[&VariableID::from(1)];
+            assert_eq!(dv.finite_domain().unwrap().values(), expected_values);
+            assert_eq!(dv.bound(), expected_bound);
+
+            let mut inst = base.clone();
+            let hints = inst
+                .plan_promote_sos1_big_m(&request)
+                .apply_bound_tightening_and_convert_to_v1_hints_if_fully_valid()
+                .unwrap();
+            assert_eq!(hints.sos1_constraints.len(), 1);
+            let dv = &inst.decision_variables()[&VariableID::from(1)];
+            assert_eq!(dv.finite_domain().unwrap().values(), expected_values);
+            assert_eq!(dv.bound(), expected_bound);
+
+            let (inst, report) = base
+                .clone()
+                .reify_and_promote_sos1_big_m(&request, ATol::default())
+                .unwrap();
+            assert!(matches!(
+                report[&ConstraintID::from(100)],
+                crate::ReifiedPromotion::Promoted(_)
+            ));
+            let dv = &inst.decision_variables()[&VariableID::from(1)];
+            assert_eq!(dv.finite_domain().unwrap().values(), expected_values);
+            assert_eq!(dv.bound(), expected_bound);
+        }
+
+        // 3. Links empty the finite domain ({3, 5} clipped to [-inf, 2]): rejected without mutation.
+        {
+            let (base, request) = make_instance(vec![3.0, 5.0], 2.0, None);
+            let mut inst = base.clone();
+            let report = inst.promote_sos1_big_m(&request);
+            assert!(report[&ConstraintID::from(100)].is_err());
+            assert_eq!(inst, base);
+
+            let mut inst = base.clone();
+            assert!(inst.promote_sos1_big_m_if_fully_valid(&request).is_err());
+            assert_eq!(inst, base);
+
+            let mut inst = base.clone();
+            assert!(inst
+                .plan_promote_sos1_big_m(&request)
+                .apply_bound_tightening_and_convert_to_v1_hints_if_fully_valid()
+                .is_err());
+            assert_eq!(inst, base);
+
+            let (inst, report) = base
+                .clone()
+                .reify_and_promote_sos1_big_m(&request, ATol::default())
+                .unwrap();
+            assert!(matches!(
+                report[&ConstraintID::from(100)],
+                crate::ReifiedPromotion::Rejected(_)
+            ));
+            assert_eq!(inst, base);
+        }
+
+        // 4. Shared FiniteDomain {-2, 2} across two SOS1 candidates with disjoint link clips
+        //    ([-3, 1] -> {-2} vs [-1, 3] -> {2}): first is promoted, second is rejected so
+        //    its conflicting link stays active (no panic and no soundness loss).
+        {
+            let x1 = VariableID::from(1);
+            let y1 = VariableID::from(11);
+            let y2 = VariableID::from(12);
+            let z1 = VariableID::from(21);
+            let z2 = VariableID::from(22);
+            let base = Instance::new(
+                Sense::Minimize,
+                Function::Zero,
+                BTreeMap::from([
+                    (
+                        x1,
+                        DecisionVariable::new_finite_domain(vec![-2.0, 2.0]).unwrap(),
+                    ),
+                    (y1, DecisionVariable::binary()),
+                    (y2, DecisionVariable::binary()),
+                    (z1, DecisionVariable::binary()),
+                    (z2, DecisionVariable::binary()),
+                ]),
+                BTreeMap::from([
+                    (
+                        ConstraintID::from(100),
+                        canonical_sos1_big_m_cardinality([y1, z1]).unwrap(),
+                    ),
+                    (
+                        ConstraintID::from(101),
+                        two_term_link_for(x1, y1, 1.0, -1.0),
+                    ),
+                    (
+                        ConstraintID::from(102),
+                        two_term_link_for(x1, y1, -1.0, -3.0),
+                    ),
+                    (
+                        ConstraintID::from(200),
+                        canonical_sos1_big_m_cardinality([y2, z2]).unwrap(),
+                    ),
+                    (
+                        ConstraintID::from(201),
+                        two_term_link_for(x1, y2, 1.0, -3.0),
+                    ),
+                    (
+                        ConstraintID::from(202),
+                        two_term_link_for(x1, y2, -1.0, -1.0),
+                    ),
+                ]),
+            )
+            .unwrap();
+            let request = BTreeMap::from([
+                (
+                    ConstraintID::from(100),
+                    BTreeMap::from([
+                        (
+                            x1,
+                            Sos1BigMSelectorClaim::Fresh {
+                                selector: y1,
+                                upper_link: Some(ConstraintID::from(101)),
+                                lower_link: Some(ConstraintID::from(102)),
+                            },
+                        ),
+                        (z1, Sos1BigMSelectorClaim::Reused),
+                    ]),
+                ),
+                (
+                    ConstraintID::from(200),
+                    BTreeMap::from([
+                        (
+                            x1,
+                            Sos1BigMSelectorClaim::Fresh {
+                                selector: y2,
+                                upper_link: Some(ConstraintID::from(201)),
+                                lower_link: Some(ConstraintID::from(202)),
+                            },
+                        ),
+                        (z2, Sos1BigMSelectorClaim::Reused),
+                    ]),
+                ),
+            ]);
+            let mut inst = base.clone();
+            let report = inst.promote_sos1_big_m(&request);
+            assert!(report[&ConstraintID::from(100)].is_ok());
+            assert!(report[&ConstraintID::from(200)].is_err());
+            assert_eq!(
+                inst.decision_variables()[&x1]
+                    .finite_domain()
+                    .unwrap()
+                    .values(),
+                &[-2.0]
+            );
+            assert!(inst
+                .active_constraints()
+                .contains_key(&ConstraintID::from(202)));
         }
     }
 

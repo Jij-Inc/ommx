@@ -1338,6 +1338,13 @@ impl<N: Scalar> PromotionView<N> for Instance<N> {
         }
     }
 
+    fn clip_variable_bound(&self, var_id: VariableID, interval: &Bound<N>) -> Option<Bound<N>> {
+        match self.decision_variables.get(var_id) {
+            Some(dv) => dv.clip_bound_exact(interval),
+            None => None,
+        }
+    }
+
     #[allow(clippy::manual_map)]
     fn fixed_value(&self, var_id: VariableID) -> Option<N> {
         match self.fixed_values.get(var_id) {

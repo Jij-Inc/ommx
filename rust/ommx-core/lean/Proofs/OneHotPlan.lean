@@ -165,9 +165,27 @@ private theorem selector_in_sos1s_false
       · exact hmem
       · exact ih h p hp'
 
+private theorem bound_intersection_rat_total (b1 b2 : bound.Bound ℚ) :
+    ∃ ob, bound.Bound.intersection ratScalar b1 b2 = ok ob ∧
+      ∀ b, ob = some b → ValidBound b ∧ ∀ v, BoundHolds b v ↔ BoundHolds b1 v ∧ BoundHolds b2 v := by
+  rcases b1 with ⟨l1, u1⟩; rcases b2 with ⟨l2, u2⟩
+  unfold bound.Bound.intersection
+  cases l1 <;> cases l2 <;> cases u1 <;> cases u2 <;>
+    simp only [ratScalar_clone, ratScalar_le_ref, bind_ok]
+  all_goals ((try split_ifs) <;> (try simp only [bind_ok]))
+  all_goals (try split_ifs)
+  all_goals
+    refine ⟨_, rfl, fun b hb => ?_⟩
+    cases hb <;> (
+      simp only [ValidBound, BoundHolds, decide_eq_true_eq, not_le] at *;
+      refine ⟨by trivial, fun v =>
+        ⟨fun hv => ⟨⟨by first | trivial | linarith, by first | trivial | linarith⟩,
+                    ⟨by first | trivial | linarith, by first | trivial | linarith⟩⟩,
+         fun hv => ⟨by first | trivial | linarith, by first | trivial | linarith⟩⟩⟩)
+
 theorem instance_view_consistent (inst : instance.Instance ℚ) :
     ViewConsistent (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar) inst inst := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, rfl⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, rfl, ?_⟩
   · intro v
     unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
       instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
@@ -249,6 +267,30 @@ theorem instance_view_consistent (inst : instance.Instance ℚ) :
             have := (mapLookup_eq_some_iff inst.objective.terms.sorted s p.2).mpr
               (by rw [← hps]; exact hp)
             rw [hlu] at this; cases this
+  · intro v interval
+    unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+      instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+      collections.OrderedMap.get
+    simp only [variableID_raw_id, bind_ok]
+    cases hlu : mapLookup v inst.decision_variables.entries with
+    | none => rfl
+    | some dv =>
+      dsimp only
+      cases hkd : dv.kind with
+      | FiniteDomain =>
+        unfold decision_variable.DecisionVariable.clip_bound_exact
+        rcases bound_intersection_rat_total dv.bound interval with ⟨ob, hob, hspec⟩
+        rw [hob, bind_ok]
+        cases ob with
+        | none => exact ⟨none, rfl, fun _ h => by cases h⟩
+        | some b0 =>
+          unfold decision_variable.Kind.consistent_bound_exact
+          rw [hkd]
+          refine ⟨some b0, rfl, fun b hb => ?_⟩
+          have heq := Option.some.inj hb; subst heq
+          rcases hspec b0 rfl with ⟨hval, hiff⟩
+          exact ⟨hval, fun val hv => (hiff val).mp hv⟩
+      | Continuous | Integer | Binary | SemiContinuous | SemiInteger => rfl
 
 theorem domain_holds_of_feasible {inst : instance.Instance ℚ} {x : Assignment}
     (hf : FullFeasible inst x) {v : id.VariableID} {dv : decision_variable.DecisionVariable ℚ}
@@ -2021,7 +2063,7 @@ theorem plan_reify_one_hot_view_internal {V : Type}
     simp only [bind_ok] at hchk
     have hchk_spec := check_one_hot_candidates_loop_spec pvInst view inst hvc hwf pend.entries
       ⟨[], List.Pairwise.nil⟩ 0#usize (fun p hp => by cases hp) hchk
-    rw [hvc.2.2.2.2.2, bind_ok] at hnative
+    rw [hvc.2.2.2.2.2.1, bind_ok] at hnative
     rcases bind_eq_ok hnative with ⟨b_cap, _, hnative⟩
     cases b_cap with
     | true =>

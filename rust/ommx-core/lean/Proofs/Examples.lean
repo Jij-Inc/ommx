@@ -634,6 +634,10 @@ private theorem ex_sos1_plan_eval {V : Type}
     (hdv1 : pvInst.decision_variable view 1#u64 = ok (some dvB))
     (hdv2 : pvInst.decision_variable view 2#u64 = ok (some (dvC 0 10)))
     (hdv3 : pvInst.decision_variable view 3#u64 = ok (some dvB))
+    (hcb0 : pvInst.clip_variable_bound view 0#u64 ⟨some 0, some 10⟩ = ok (some ⟨some 0, some 10⟩))
+    (hcb1 : pvInst.clip_variable_bound view 1#u64 ⟨some 0, some 1⟩ = ok (some ⟨some 0, some 1⟩))
+    (hcb2 : pvInst.clip_variable_bound view 2#u64 ⟨some 0, some 10⟩ = ok (some ⟨some 0, some 10⟩))
+    (hcb3 : pvInst.clip_variable_bound view 3#u64 ⟨some 0, some 1⟩ = ok (some ⟨some 0, some 1⟩))
     (hfv0 : pvInst.fixed_value view 0#u64 = ok none)
     (hfv1 : pvInst.fixed_value view 1#u64 = ok none)
     (hfv2 : pvInst.fixed_value view 2#u64 = ok none)
@@ -862,50 +866,29 @@ private theorem ex_sos1_plan_eval {V : Type}
       unfold sos1_promotion.collect_sos1_link_bounds_loop collections.MapIter.next
       simp only [bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch]
       -- Now `clip_link_bounds` sees every interval equals the existing variable bound, so returns `[]`!
-      have hclip_eq : ∀ (dv : decision_variable.DecisionVariable ℚ)
-          (hk : dv.kind = .Continuous ∨ dv.kind = .Binary)
-          (hl hu : ℚ) (hbl : dv.bound = ⟨some hl, some hu⟩)
-          (hval : hl ≤ hu)
-          (hbin : dv.kind = .Binary → hl = 0 ∧ hu = 1),
-          decision_variable.DecisionVariable.clip_bound_exact ratScalar dv ⟨some hl, some hu⟩ =
-            ok (some ⟨some hl, some hu⟩) ∧
-          bound.Bound.eq_ref ratScalar ⟨some hl, some hu⟩ dv.bound = ok true := by
-        intro dv hk hl hu hbl hval hbin
-        constructor
-        · unfold decision_variable.DecisionVariable.clip_bound_exact bound.Bound.intersection
-            decision_variable.Kind.consistent_bound_exact
-          rw [hbl]
-          rcases hk with hkc | hkb
-          · rw [hkc]
-            simp only [ratScalar, ratClone, le_refl, hval, decide_true, bind_ok, ↓reduceIte]
-          · rcases hbin hkb with ⟨rfl, rfl⟩
-            rw [hkb]
-            simp only [ratScalar, ratClone, le_refl, hval, decide_true, bind_ok, ↓reduceIte]
-            unfold bound.Bound.of_binary bound.Bound.intersection
-              decision_variable.integer_bound_exact
-            simp [bound.Bound.impl.lower, bound.Bound.impl.upper, bound.Bound.new, bind_ok]
-        · unfold bound.Bound.eq_ref; rw [hbl]; simp [ratScalar]
-      have hc0 := hclip_eq (dvC 0 10) (Or.inl rfl) 0 10 rfl (by norm_num) (by intro h; cases h)
-      have hc1 := hclip_eq dvB (Or.inr rfl) 0 1 rfl (by norm_num) (fun _ => ⟨rfl, rfl⟩)
-      dsimp only [ratScalar, ratClone] at hc0 hc1
+      have heq0 : bound.Bound.eq_ref ratScalar ⟨some 0, some 10⟩ (dvC 0 10).bound = ok true := by
+        unfold bound.Bound.eq_ref; simp [dvC, ratScalar]
+      have heq1 : bound.Bound.eq_ref ratScalar ⟨some 0, some 1⟩ dvB.bound = ok true := by
+        unfold bound.Bound.eq_ref; simp [dvB, ratScalar]
+      dsimp only [ratScalar, ratClone] at heq0 heq1
       unfold sos1_promotion.clip_link_bounds collections.OrderedMap.new collections.OrderedMap.iter
       simp only [bind_ok]
       unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next
       simp only [variableID_from_raw, bind_ok, uncurry_apply_pair]
-      rw [hdv0, bind_ok]; dsimp only; rw [hc0.1, bind_ok]; dsimp only
-      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, hc0.2, bind_ok, if_pos rfl]
+      rw [hdv0, bind_ok]; dsimp only; rw [hcb0, bind_ok]; dsimp only
+      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, heq0, bind_ok, if_pos rfl]
       unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next
       simp only [variableID_from_raw, bind_ok, uncurry_apply_pair]
-      rw [hdv1, bind_ok]; dsimp only; rw [hc1.1, bind_ok]; dsimp only
-      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, hc1.2, bind_ok, if_pos rfl]
+      rw [hdv1, bind_ok]; dsimp only; rw [hcb1, bind_ok]; dsimp only
+      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, heq1, bind_ok, if_pos rfl]
       unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next
       simp only [variableID_from_raw, bind_ok, uncurry_apply_pair]
-      rw [hdv2, bind_ok]; dsimp only; rw [hc0.1, bind_ok]; dsimp only
-      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, hc0.2, bind_ok, if_pos rfl]
+      rw [hdv2, bind_ok]; dsimp only; rw [hcb2, bind_ok]; dsimp only
+      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, heq0, bind_ok, if_pos rfl]
       unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next
       simp only [variableID_from_raw, bind_ok, uncurry_apply_pair]
-      rw [hdv3, bind_ok]; dsimp only; rw [hc1.1, bind_ok]; dsimp only
-      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, hc1.2, bind_ok, if_pos rfl]
+      rw [hdv3, bind_ok]; dsimp only; rw [hcb3, bind_ok]; dsimp only
+      unfold decision_variable.DecisionVariable.impl.bound; rw [bind_ok, heq1, bind_ok, if_pos rfl]
       unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next
       simp only [bind_ok, uncurry_apply_pair]
     rw [hprep, bind_ok]
@@ -1174,6 +1157,8 @@ private theorem ex_sos1_plan_eval {V : Type}
       collections.OrderedMap.iter
     simp only [bind_ok]
     unfold sos1_promotion.allocate_sos1_ids_and_bounds_loop collections.MapIter.next
+      sos1_promotion.check_tightened_bounds_compatible
+      sos1_promotion.check_tightened_bounds_compatible_loop
       sos1_promotion.merge_tightened_bounds_one collections.OrderedMap.iter
       sos1_promotion.merge_tightened_bounds_one_loop
       id.Sos1ConstraintID.new sos1.Sos1Constraint.Insts.CoreCloneClone.clone
@@ -1251,6 +1236,32 @@ theorem ex2_reify_promoted_and_sound :
         collections.OrderedMap.get decision_variable.DecisionVariable.Insts.CoreCloneClone.clone
         decision_variable.Kind.Insts.CoreCloneClone.clone bound.Bound.Insts.CoreCloneClone.clone
       simp [ex2Inst, variableID_raw_id, mapLookup, dvB, ratScalar, ratClone, bind_ok]
+    · unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+      simp [ex2Inst, variableID_raw_id, mapLookup, dvC, ratScalar, ratClone, bind_ok]
+    · unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+        bound.Bound.of_binary decision_variable.integer_bound_exact
+        bound.Bound.impl.lower bound.Bound.impl.upper bound.Bound.new
+      simp [ex2Inst, variableID_raw_id, mapLookup, dvB, ratScalar, ratClone, bind_ok,
+        bound.Bound.intersection]
+    · unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+      simp [ex2Inst, variableID_raw_id, mapLookup, dvC, ratScalar, ratClone, bind_ok]
+    · unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+        bound.Bound.of_binary decision_variable.integer_bound_exact
+        bound.Bound.impl.lower bound.Bound.impl.upper bound.Bound.new
+      simp [ex2Inst, variableID_raw_id, mapLookup, dvB, ratScalar, ratClone, bind_ok,
+        bound.Bound.intersection]
     · simp [instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
         collections.OrderedMap.get, variableID_raw_id, ex2Inst, mapLookup]
     · simp [instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
@@ -1502,6 +1513,7 @@ def ex3Inst : instance.Instance ℚ :=
 variable `8#u64` as dependent. -/
 def hostViewEx3Inst : promotion.PromotionView (instance.Instance ℚ) ℚ :=
   { decision_variable := (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).decision_variable
+    clip_variable_bound := (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).clip_variable_bound
     fixed_value := (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).fixed_value
     is_dependent := fun _ v => ok (v == 8#u64)
     regular_row := (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).regular_row
@@ -1511,7 +1523,7 @@ def hostViewEx3Inst : promotion.PromotionView (instance.Instance ℚ) ℚ :=
 theorem ex3_viewConsistent : ViewConsistent hostViewEx3Inst ex3Inst ex3Inst := by
   have hbase := instance_view_consistent ex3Inst
   refine ⟨hbase.1, hbase.2.1, ⟨fun v => ⟨v == 8#u64, rfl⟩, fun v hv => by simp [ex3Inst, ex2Inst, mapLookup] at hv⟩,
-    hbase.2.2.2.1, hbase.2.2.2.2.1, hbase.2.2.2.2.2⟩
+    hbase.2.2.2.1, hbase.2.2.2.2.1, hbase.2.2.2.2.2.1, hbase.2.2.2.2.2.2⟩
 
 theorem ex3_host_reports_nonbinary_dependent :
     (8#u64, dvI 0 10) ∈ ex3Inst.decision_variables.entries ∧
@@ -1598,6 +1610,32 @@ theorem ex3_plan_and_view_sound :
         collections.OrderedMap.get decision_variable.DecisionVariable.Insts.CoreCloneClone.clone
         decision_variable.Kind.Insts.CoreCloneClone.clone bound.Bound.Insts.CoreCloneClone.clone
       simp [ex3Inst, variableID_raw_id, mapLookup, dvB, ratScalar, ratClone, bind_ok]
+    · unfold hostViewEx3Inst instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+      simp [ex3Inst, ex2Inst, variableID_raw_id, mapLookup, dvC, ratScalar, ratClone, bind_ok]
+    · unfold hostViewEx3Inst instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+        bound.Bound.of_binary decision_variable.integer_bound_exact
+        bound.Bound.impl.lower bound.Bound.impl.upper bound.Bound.new
+      simp [ex3Inst, ex2Inst, variableID_raw_id, mapLookup, dvB, ratScalar, ratClone, bind_ok,
+        bound.Bound.intersection]
+    · unfold hostViewEx3Inst instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+      simp [ex3Inst, ex2Inst, variableID_raw_id, mapLookup, dvC, ratScalar, ratClone, bind_ok]
+    · unfold hostViewEx3Inst instance.Instance.Insts.Ommx_corePromotionPromotionView
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+        collections.OrderedMap.get decision_variable.DecisionVariable.clip_bound_exact
+        bound.Bound.intersection decision_variable.Kind.consistent_bound_exact
+        bound.Bound.of_binary decision_variable.integer_bound_exact
+        bound.Bound.impl.lower bound.Bound.impl.upper bound.Bound.new
+      simp [ex3Inst, ex2Inst, variableID_raw_id, mapLookup, dvB, ratScalar, ratClone, bind_ok,
+        bound.Bound.intersection]
     · simp [hostViewEx3Inst,
         instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
         collections.OrderedMap.get, variableID_raw_id, ex3Inst, ex2Inst, mapLookup]
@@ -1690,7 +1728,8 @@ theorem ex3_plan_and_view_sound :
       simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte]
     · rfl
   have hsound := Spec.plan_reify_sos1_view_sound hostViewEx3Inst ex3Inst ex3Inst
-    (FullFeasible ex3Inst) (fun _ h => h) ex3_viewConsistent ex3_wellFormed ex2Req hex3_plan
+    (FullFeasible ex3Inst) (fun _ h => h) (instance_clip_variable_bound_sound ex3Inst)
+    ex3_viewConsistent ex3_wellFormed ex2Req hex3_plan
   exact ⟨hex3_plan, fun pl hpl => ⟨(hsound.2.2.2 pl hpl).1, (hsound.2.2.2 pl hpl).2.1⟩⟩
 
 /-! ## Example 4: Concrete `OMMXProof.Instance.Transform` Bridge Instantiation (M5) -/

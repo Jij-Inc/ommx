@@ -193,6 +193,20 @@ impl<'a> PromotionView<f64> for OmmxPromotionView<'a> {
     }
 
     #[inline]
+    fn clip_variable_bound(
+        &self,
+        var_id: ommx_core::VariableID,
+        interval: &ommx_core::Bound<f64>,
+    ) -> Option<ommx_core::Bound<f64>> {
+        let vid = VariableID::from(var_id.into_inner());
+        let mut updated = self.instance.decision_variables.get(&vid)?.clone();
+        updated
+            .clip_bound_exact(vid, from_core_bound(interval))
+            .ok()?;
+        Some(to_core_bound(updated.bound()))
+    }
+
+    #[inline]
     fn fixed_value(&self, var_id: ommx_core::VariableID) -> Option<f64> {
         self.instance
             .fixed_decision_variable_value(VariableID::from(var_id.into_inner()))

@@ -255,7 +255,7 @@ private theorem insert_fresh_selector_deps_loop_spec'
 private theorem commit_sos1_promotions_loop_spec
     (inst : instance.Instance ℚ)
     (promotions : Slice (sos1_promotion.PlannedSos1BigM ℚ))
-    (hpromos_val : ∀ pl ∈ promotions.val, ValidPlannedSos1 inst pl)
+    (hpromos_val : ∀ pl ∈ promotions.val, ValidPlannedSos1 inst (FullFeasible inst) pl)
     (hpromos_disj : ∀ pl1 ∈ promotions.val, ∀ pl2 ∈ promotions.val,
       pl1.source_constraint_id ≠ pl2.source_constraint_id →
       ∀ r ∈ pl1.relaxed_constraint_ids.entries, r ∉ pl2.relaxed_constraint_ids.entries)
@@ -423,7 +423,7 @@ private def canonAssign (mid : instance.Instance ℚ) (x : Assignment) : Assignm
 private theorem commit_sos1_promotions_spec
     {inst : instance.Instance ℚ} (hwf : WellFormed inst)
     {plan : sos1_promotion.Sos1ReificationPlan ℚ}
-    (hplan : Sos1PlanInternalSpec inst (.Ok plan))
+    (hplan : Sos1PlanInternalSpec inst (FullFeasible inst) (.Ok plan))
     {next_vars : collections.OrderedMap id.VariableID (decision_variable.DecisionVariable ℚ)}
     {next_cons : collections.OrderedMap id.ConstraintID (constraint.Constraint ℚ)}
     {next_sos1s : collections.OrderedMap id.Sos1ConstraintID sos1.Sos1Constraint}
@@ -594,10 +594,11 @@ private theorem commit_sos1_promotions_spec
         rcases htb_inv (v, bt) hbt_mem with ⟨_, dv0, hdv0, hsp0, hsub, _⟩
         have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv
         subst dv0
-        cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_y hsp0 ⊢
-        · exact hsub (by simp [SupportedKind, hk]) (y v) hdom_y
-        · exact ⟨hdom_y.1, hsub (by simp [SupportedKind, hk]) (y v) hdom_y.2⟩
-        · exact ⟨hdom_y.1, hsub (by simp [SupportedKind, hk]) (y v) hdom_y.2⟩
+        cases hk : dv.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hdom_y hsp0 ⊢
+        · exact hsub (by simp [Sos1MemberKind, hk]) (y v) hdom_y
+        · exact ⟨hdom_y.1, hsub (by simp [Sos1MemberKind, hk]) (y v) hdom_y.2⟩
+        · exact ⟨hdom_y.1, hsub (by simp [Sos1MemberKind, hk]) (y v) hdom_y.2⟩
+        · exact hsub (by simp [Sos1MemberKind, hk]) (y v) hdom_y
     refine ⟨hdom_inst, hfy.2.1, fun p hp => hfy.2.2.1 p ((hnd_iff p).mpr (Or.inl hp)),
       ?_, hfy.2.2.2.2.1, hfy.2.2.2.2.2.1,
       fun p hp => hfy.2.2.2.2.2.2 p ((hns_iff p).mpr (Or.inl hp))⟩
@@ -617,10 +618,11 @@ private theorem commit_sos1_promotions_spec
         simp only [Option.map_some, Option.getD_some] at hlu_nv
         have hdom_y := hfy.1 _ ((mapLookup_eq_some_iff nv.sorted q.1 _).mp hlu_nv)
         apply hsub'
-        cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_y hsp
+        cases hk : dv.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hdom_y hsp
         · exact hdom_y
         · exact hdom_y.2
         · exact hdom_y.2
+        · exact hdom_y
       have hpl_fr : ∀ q ∈ pl.fresh_selectors.entries, y q.2 = if y q.1 = 0 then 0 else 1 := by
         intro q hq
         exact hfy.2.2.1 (q.2, .NonzeroIndicator q.1) (hfr_in_nd pl hpl q hq)
@@ -670,10 +672,11 @@ private theorem commit_sos1_promotions_spec
               cases hlu_m : mapLookup m pl.tightened_bounds.entries with
               | none =>
                 have hdm := hf.1 (m, dv_m) hdv_m
-                cases hk : dv_m.kind <;> simp [DomainHolds, SupportedKind, hk] at hdm hsp_m
+                cases hk : dv_m.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hdm hsp_m
                 · exact hdm
                 · exact hdm.2
                 · exact hdm.2
+                · exact hdm
               | some bm =>
                 have hbm_mem := (mapLookup_eq_some_iff pl.tightened_bounds.sorted m bm).mp hlu_m
                 rcases htb_sub pl hpl (m, bm) hbm_mem with ⟨b', hb', hsub'⟩
@@ -701,10 +704,11 @@ private theorem commit_sos1_promotions_spec
               have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv_mem
               subst dv0
               have hbh : BoundHolds bt (x v) := hfwd x hf
-              cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_x hsp0 ⊢
+              cases hk : dv.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hdom_x hsp0 ⊢
               · exact hbh
               · exact ⟨hdom_x.1, hbh⟩
               · exact ⟨hdom_x.1, hbh⟩
+              · exact hbh
       · -- fixed_values
         intro p hp
         have hyp : y p.1 = x p.1 := by
@@ -1049,6 +1053,7 @@ private theorem reify_and_promote_sos1_internal
   rcases bind_eq_ok hok with ⟨rplan, hrplan, hok⟩
   have hplan := plan_reify_sos1_view_internal
     (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar) inst inst
+    (FullFeasible inst) (fun _ h => h) (instance_clip_variable_bound_sound inst)
     (instance_view_consistent inst) hwf request hrplan
   cases rplan with
   | Err inf =>

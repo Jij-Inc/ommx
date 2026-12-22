@@ -445,6 +445,156 @@ fn sos1_fresh_if_isolated_falls_back_to_reused_and_conflict_rejects_both() {
     ));
 }
 
+#[test]
+fn sos1_promotion_supports_finite_domain_and_host_clip_variable_bound() {
+    struct FiniteDomainView {
+        inner: Instance<BigRational>,
+        x1_values: Vec<BigRational>,
+    }
+
+    impl ommx_core::PromotionView<BigRational> for FiniteDomainView {
+        fn decision_variable(&self, var_id: VariableID) -> Option<DecisionVariable<BigRational>> {
+            self.inner.decision_variable(var_id)
+        }
+        fn clip_variable_bound(
+            &self,
+            var_id: VariableID,
+            interval: &Bound<BigRational>,
+        ) -> Option<Bound<BigRational>> {
+            if var_id == VariableID::new(1) {
+                let kept: Vec<BigRational> = self
+                    .x1_values
+                    .iter()
+                    .filter(|v| interval.contains(v, &Tolerance::exact()))
+                    .cloned()
+                    .collect();
+                let lo = kept.first()?.clone();
+                let hi = kept.last()?.clone();
+                return Bound::new(Some(lo), Some(hi)).ok();
+            }
+            self.inner.clip_variable_bound(var_id, interval)
+        }
+        fn fixed_value(&self, var_id: VariableID) -> Option<BigRational> {
+            self.inner.fixed_value(var_id)
+        }
+        fn is_dependent(&self, var_id: VariableID) -> bool {
+            self.inner.is_dependent(var_id)
+        }
+        fn regular_row(&self, row_id: ConstraintID) -> ommx_core::RegularRowLookup<BigRational> {
+            self.inner.regular_row(row_id)
+        }
+        fn selector_used_outside(
+            &self,
+            selector: VariableID,
+            cardinality: ConstraintID,
+            upper_link: Option<ConstraintID>,
+            lower_link: Option<ConstraintID>,
+        ) -> bool {
+            self.inner
+                .selector_used_outside(selector, cardinality, upper_link, lower_link)
+        }
+        fn next_constraint_id(&self) -> Option<u64> {
+            self.inner.next_constraint_id()
+        }
+    }
+
+    let mut dvars = OrderedMap::new();
+    dvars.insert(
+        VariableID::new(1),
+        DecisionVariable::finite_domain(Bound::new(Some(rat(-5, 1)), Some(rat(5, 1))).unwrap()),
+    );
+    dvars.insert(VariableID::new(2), DecisionVariable::binary());
+    dvars.insert(VariableID::new(3), DecisionVariable::binary());
+
+    let mut constraints = OrderedMap::new();
+    // Cardinality: y1 + x3 - 1 <= 0
+    constraints.insert(
+        ConstraintID::new(10),
+        Constraint::less_than_or_equal_to_zero(make_linear(
+            &[(2, rat(1, 1)), (3, rat(1, 1))],
+            rat(-1, 1),
+        )),
+    );
+    // Upper link: x1 - 3*y1 <= 0, Lower link: -x1 - 3*y1 <= 0
+    constraints.insert(
+        ConstraintID::new(11),
+        Constraint::less_than_or_equal_to_zero(make_linear(
+            &[(1, rat(1, 1)), (2, rat(-3, 1))],
+            rat(0, 1),
+        )),
+    );
+    constraints.insert(
+        ConstraintID::new(12),
+        Constraint::less_than_or_equal_to_zero(make_linear(
+            &[(1, rat(-1, 1)), (2, rat(-3, 1))],
+            rat(0, 1),
+        )),
+    );
+
+    let inst = Instance::new(
+        Sense::Minimize,
+        Linear::zero(),
+        dvars,
+        constraints,
+        OrderedMap::new(),
+    )
+    .unwrap();
+
+    let mut claims = OrderedMap::new();
+    claims.insert(
+        VariableID::new(1),
+        Sos1BigMSelectorClaim::Fresh {
+            selector: VariableID::new(2),
+            upper_link: Some(ConstraintID::new(11)),
+            lower_link: Some(ConstraintID::new(12)),
+        },
+    );
+    claims.insert(VariableID::new(3), Sos1BigMSelectorClaim::Reused);
+    let mut req = OrderedMap::new();
+    req.insert(ConstraintID::new(10), claims);
+
+    // Custom view filters {-5, -2, 0, 2, 5} against [-3, 3] -> hull [-2, 2].
+    let view = FiniteDomainView {
+        inner: inst.clone(),
+        x1_values: vec![rat(-5, 1), rat(-2, 1), rat(0, 1), rat(2, 1), rat(5, 1)],
+    };
+    let plan = ommx_core::plan_promote_sos1_big_m(&view, &req);
+    assert!(plan.entries.get(ConstraintID::new(10)).unwrap().is_ok());
+    assert_eq!(
+        plan.tightened_bounds.get(VariableID::new(1)),
+        Some(&Bound::new(Some(rat(-2, 1)), Some(rat(2, 1))).unwrap())
+    );
+
+    // Custom view with {-5, 5} clipped against [-3, 3] empties the finite domain -> rejected.
+    let empty_view = FiniteDomainView {
+        inner: inst.clone(),
+        x1_values: vec![rat(-5, 1), rat(5, 1)],
+    };
+    let empty_plan = ommx_core::plan_promote_sos1_big_m(&empty_view, &req);
+    assert!(matches!(
+        empty_plan.entries.get(ConstraintID::new(10)),
+        Some(Err(ommx_core::Sos1PromotionError::InvalidClippedBound(v)))
+            if *v == VariableID::new(1)
+    ));
+
+    // Direct ommx_core::Instance promotes FiniteDomain using its hull bound [-3, 3].
+    let (after, report) = inst
+        .reify_and_promote_sos1_big_m(&req, &Tolerance::exact())
+        .unwrap();
+    assert!(matches!(
+        report.get(ConstraintID::new(10)),
+        Some(ReifiedPromotion::Promoted(_))
+    ));
+    assert_eq!(
+        after
+            .decision_variables()
+            .get(VariableID::new(1))
+            .unwrap()
+            .bound(),
+        &Bound::new(Some(rat(-3, 1)), Some(rat(3, 1))).unwrap()
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(120))]
 

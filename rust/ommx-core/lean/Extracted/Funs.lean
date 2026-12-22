@@ -1063,7 +1063,7 @@ impl_def decision_variable.Kind.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::Kind}::consistent_bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 34:4-57:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 35:4-58:5
     Visibility: public -/
 def decision_variable.Kind.consistent_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1096,7 +1096,7 @@ def decision_variable.Kind.consistent_bound
   | decision_variable.Kind.FiniteDomain => ok none
 
 /-- [ommx_core::decision_variable::integer_bound_exact]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 89:0-125:1 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 90:0-126:1 -/
 def decision_variable.integer_bound_exact
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
   Result (Option (bound.Bound N))
@@ -1157,7 +1157,7 @@ def decision_variable.integer_bound_exact
           | core.result.Result.Err _ => ok none
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::Kind}::consistent_bound_exact]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 68:4-85:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 70:4-86:5
     Visibility: public -/
 def decision_variable.Kind.consistent_bound_exact
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1181,10 +1181,10 @@ def decision_variable.Kind.consistent_bound_exact
     | none => let b ← bound.Bound.zero scalarScalarInst
               ok (some b)
     | some _ => ok o
-  | decision_variable.Kind.FiniteDomain => ok none
+  | decision_variable.Kind.FiniteDomain => ok (some interval)
 
 /-- [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariableError}::clone]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 128:9-128:14
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 129:9-129:14
     Visibility: public -/
 def decision_variable.DecisionVariableError.Insts.CoreCloneClone.clone
   (self : decision_variable.DecisionVariableError) :
@@ -1193,7 +1193,7 @@ def decision_variable.DecisionVariableError.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariableError}]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 128:9-128:14 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 129:9-129:14 -/
 @[reducible]
 def decision_variable.DecisionVariableError.Insts.CoreCloneClone :
   core.clone.Clone decision_variable.DecisionVariableError := {
@@ -1201,7 +1201,7 @@ def decision_variable.DecisionVariableError.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [ommx_core::decision_variable::{impl core::marker::Copy for ommx_core::decision_variable::DecisionVariableError}]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 128:16-128:20 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 129:16-129:20 -/
 @[reducible]
 def decision_variable.DecisionVariableError.Insts.CoreMarkerCopy :
   core.marker.Copy decision_variable.DecisionVariableError := {
@@ -1209,7 +1209,7 @@ def decision_variable.DecisionVariableError.Insts.CoreMarkerCopy :
 }
 
 /-- [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariable<N>}::clone]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 161:9-161:14
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 162:9-162:14
     Visibility: public -/
 def decision_variable.DecisionVariable.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -1222,7 +1222,7 @@ def decision_variable.DecisionVariable.Insts.CoreCloneClone.clone
   ok { kind := k, bound := b }
 
 /-- Trait implementation: [ommx_core::decision_variable::{impl core::clone::Clone for ommx_core::decision_variable::DecisionVariable<N>}]
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 161:9-161:14 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 162:9-162:14 -/
 @[reducible]
 def decision_variable.DecisionVariable.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -1232,7 +1232,7 @@ def decision_variable.DecisionVariable.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::new]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 170:4-183:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 171:4-184:5
     Visibility: public -/
 def decision_variable.DecisionVariable.new
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1250,7 +1250,7 @@ def decision_variable.DecisionVariable.new
   | some b => ok (core.result.Result.Ok { kind, bound := b })
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::binary]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 187:4-192:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 188:4-193:5
     Visibility: public -/
 def decision_variable.DecisionVariable.binary
   {N : Type} (scalarScalarInst : scalar.Scalar N) :
@@ -1260,7 +1260,7 @@ def decision_variable.DecisionVariable.binary
   ok { kind := decision_variable.Kind.Binary, bound := b }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::continuous]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 196:4-201:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 197:4-202:5
     Visibility: public -/
 def decision_variable.DecisionVariable.continuous
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1269,7 +1269,7 @@ def decision_variable.DecisionVariable.continuous
   ok { kind := decision_variable.Kind.Continuous, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::integer]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 205:4-210:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 206:4-211:5
     Visibility: public -/
 def decision_variable.DecisionVariable.integer
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1278,7 +1278,7 @@ def decision_variable.DecisionVariable.integer
   ok { kind := decision_variable.Kind.Integer, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::semi_continuous]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 213:4-218:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 214:4-219:5
     Visibility: public -/
 def decision_variable.DecisionVariable.semi_continuous
   {N : Type} (scalarScalarInst : scalar.Scalar N) (bound : bound.Bound N) :
@@ -1287,7 +1287,7 @@ def decision_variable.DecisionVariable.semi_continuous
   ok { kind := decision_variable.Kind.SemiContinuous, bound }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::semi_integer]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 221:4-226:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 222:4-227:5
     Visibility: public -/
 def decision_variable.DecisionVariable.semi_integer
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
@@ -1296,7 +1296,7 @@ def decision_variable.DecisionVariable.semi_integer
   ok { kind := decision_variable.Kind.SemiInteger, bound := interval }
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::finite_domain]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 229:4-234:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 230:4-235:5
     Visibility: public -/
 def decision_variable.DecisionVariable.finite_domain
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N) :
@@ -1316,7 +1316,7 @@ def tolerance.Tolerance.approx_is_zero
   tolerance.Tolerance.approx_eq scalarScalarInst self value zero
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::check_value_consistency]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 247:4-266:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 248:4-267:5
     Visibility: public -/
 def decision_variable.DecisionVariable.check_value_consistency
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1358,7 +1358,7 @@ def decision_variable.DecisionVariable.check_value_consistency
   else ok false
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::kind]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 269:4-271:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 270:4-272:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.kind
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1368,7 +1368,7 @@ def decision_variable.DecisionVariable.impl.kind
   ok self.kind
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 274:4-276:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 275:4-277:5
     Visibility: public -/
 def decision_variable.DecisionVariable.impl.bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1378,7 +1378,7 @@ def decision_variable.DecisionVariable.impl.bound
   ok self.bound
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::clip_bound_exact]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 281:4-287:5
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 282:4-288:5
     Visibility: public -/
 def decision_variable.DecisionVariable.clip_bound_exact
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -1392,7 +1392,7 @@ def decision_variable.DecisionVariable.clip_bound_exact
     decision_variable.Kind.consistent_bound_exact scalarScalarInst self.kind b
 
 /-- [ommx_core::decision_variable::{ommx_core::decision_variable::DecisionVariable<N>}::with_bound]:
-    Source: 'rust/ommx-core/src/decision_variable.rs', lines 290:4-295:5 -/
+    Source: 'rust/ommx-core/src/decision_variable.rs', lines 291:4-296:5 -/
 def decision_variable.DecisionVariable.with_bound
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (self : decision_variable.DecisionVariable N) (interval : bound.Bound N) :
@@ -5612,7 +5612,7 @@ def instance.partial_evaluate_constraints
   instance.partial_evaluate_constraints_loop scalarScalarInst it fixed updated
 
 /-- [ommx_core::promotion::is_one_hot_determined]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 936:4-942:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 945:4-951:1
     Visibility: public -/
 @[rust_loop]
 def promotion.is_one_hot_determined_loop
@@ -5633,7 +5633,7 @@ def promotion.is_one_hot_determined_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::is_one_hot_determined]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 931:0-942:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 940:0-951:1
     Visibility: public -/
 def promotion.is_one_hot_determined
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -5646,7 +5646,7 @@ def promotion.is_one_hot_determined
   promotion.is_one_hot_determined_loop PromotionViewInst it view
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotPromotionError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 63:9-63:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 72:9-72:14
     Visibility: public -/
 def promotion.OneHotPromotionError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -5688,7 +5688,7 @@ def promotion.OneHotPromotionError.Insts.CoreCloneClone.clone
     ok (promotion.OneHotPromotionError.ConstraintIDExhausted ci i)
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReifyError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 173:9-173:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 182:9-182:14
     Visibility: public -/
 def promotion.OneHotReifyError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -5725,7 +5725,7 @@ def promotion.OneHotReifyError.Insts.CoreCloneClone.clone
     ok (promotion.OneHotReifyError.UnexpectedConstant ci)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReifyError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 173:9-173:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 182:9-182:14 -/
 @[reducible]
 def promotion.OneHotReifyError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -5735,7 +5735,7 @@ def promotion.OneHotReifyError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifiedPromotion<Id, E>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 157:9-157:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 166:9-166:14
     Visibility: public -/
 def promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
   {Id : Type} {E : Type} (corecloneCloneInst : core.clone.Clone Id)
@@ -5759,7 +5759,7 @@ def promotion.ReifiedPromotion.Insts.CoreCloneClone.clone
     ok (promotion.ReifiedPromotion.Rejected t)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1388:4-1390:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1395:4-1397:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -5966,7 +5966,7 @@ def instance.selector_in_other_constraints
     cardinality upper_link lower_link
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::selector_used_outside]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1360:4-1386:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1367:4-1393:5
     Visibility: public -/
 def
   instance.Instance.Insts.Ommx_corePromotionPromotionView.selector_used_outside
@@ -6001,7 +6001,7 @@ def
         else instance.selector_in_sos1s self.sos1_constraints selector
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::regular_row]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1353:4-1358:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1360:4-1365:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6020,7 +6020,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.regular_row
     ok (promotion.RegularRowLookup.Linear c1)
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::is_dependent]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1349:4-1351:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1356:4-1358:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6031,7 +6031,7 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.is_dependent
     self.dependencies var_id
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::fixed_value]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1342:4-1347:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1349:4-1354:5
     Visibility: public -/
 def instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6045,6 +6045,23 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
   | none => ok none
   | some v => let t ← scalarScalarInst.corecloneCloneInst.clone v
               ok (some t)
+
+/-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::clip_variable_bound]:
+    Source: 'rust/ommx-core/src/instance.rs', lines 1341:4-1346:5
+    Visibility: public -/
+def instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+  {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
+  (var_id : id.VariableID) (interval : bound.Bound N) :
+  Result (Option (bound.Bound N))
+  := do
+  let o ←
+    collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey
+      self.decision_variables var_id
+  match o with
+  | none => ok none
+  | some dv =>
+    decision_variable.DecisionVariable.clip_bound_exact scalarScalarInst dv
+      interval
 
 /-- [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}::decision_variable]:
     Source: 'rust/ommx-core/src/instance.rs', lines 1334:4-1339:5
@@ -6066,13 +6083,16 @@ def instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
     ok (some dv1)
 
 /-- Trait implementation: [ommx_core::instance::{impl ommx_core::promotion::PromotionView<N> for ommx_core::instance::Instance<N>}]
-    Source: 'rust/ommx-core/src/instance.rs', lines 1332:0-1391:1 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1332:0-1398:1 -/
 @[reducible]
 def instance.Instance.Insts.Ommx_corePromotionPromotionView {N : Type}
   (scalarScalarInst : scalar.Scalar N) : promotion.PromotionView
   (instance.Instance N) N := {
   decision_variable :=
     instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable
+    scalarScalarInst
+  clip_variable_bound :=
+    instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
     scalarScalarInst
   fixed_value :=
     instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value
@@ -6224,7 +6244,7 @@ def sos1_promotion.Sos1BigMSelectorClaim.selector_id
               ok selector
 
 /-- [ommx_core::sos1_promotion::is_sos1_determined]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1963:4-1973:1
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1982:4-1992:1
     Visibility: public -/
 @[rust_loop]
 def sos1_promotion.is_sos1_determined_loop
@@ -6256,7 +6276,7 @@ def sos1_promotion.is_sos1_determined_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::is_sos1_determined]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1961:0-1973:1
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1980:0-1992:1
     Visibility: public -/
 def sos1_promotion.is_sos1_determined
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -6610,7 +6630,7 @@ def instance.upgrade_determined_sos1_outcomes
     request final_report
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_full_parts]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1467:4-1559:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1474:4-1566:5
     Visibility: public -/
 def instance.Instance.from_full_parts
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6842,7 +6862,7 @@ def instance.Instance.from_full_parts
       residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::from_parts]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1439:4-1461:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1446:4-1468:5
     Visibility: public -/
 def instance.Instance.from_parts
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6869,7 +6889,7 @@ def instance.Instance.from_parts
     one_hot_constraints om1 reserved_max_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::with_reserved_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1416:4-1434:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1423:4-1441:5
     Visibility: public -/
 def instance.Instance.with_reserved_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6890,7 +6910,7 @@ def instance.Instance.with_reserved_constraint_id
     decision_variables om constraints indicator_constraints om1 reserved_max_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::new]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1396:4-1411:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1403:4-1418:5
     Visibility: public -/
 def instance.Instance.new
   {N : Type} (scalarScalarInst : scalar.Scalar N) (sense : constraint.Sense)
@@ -6907,7 +6927,7 @@ def instance.Instance.new
     objective decision_variables constraints indicator_constraints none
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sense]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1562:4-1564:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1569:4-1571:5
     Visibility: public -/
 def instance.Instance.impl.sense
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6917,7 +6937,7 @@ def instance.Instance.impl.sense
   ok self.sense
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::objective]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1567:4-1569:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1574:4-1576:5
     Visibility: public -/
 def instance.Instance.impl.objective
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6927,7 +6947,7 @@ def instance.Instance.impl.objective
   ok self.objective
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::decision_variables]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1572:4-1574:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1579:4-1581:5
     Visibility: public -/
 def instance.Instance.impl.decision_variables
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6938,7 +6958,7 @@ def instance.Instance.impl.decision_variables
   ok self.decision_variables
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::fixed_values]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1577:4-1579:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1584:4-1586:5
     Visibility: public -/
 def instance.Instance.impl.fixed_values
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6948,7 +6968,7 @@ def instance.Instance.impl.fixed_values
   ok self.fixed_values
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::dependencies]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1582:4-1584:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1589:4-1591:5
     Visibility: public -/
 def instance.Instance.impl.dependencies
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6958,7 +6978,7 @@ def instance.Instance.impl.dependencies
   ok self.dependencies
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1587:4-1589:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1594:4-1596:5
     Visibility: public -/
 def instance.Instance.impl.constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6968,7 +6988,7 @@ def instance.Instance.impl.constraints
   ok self.constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::indicator_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1592:4-1596:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1599:4-1603:5
     Visibility: public -/
 def instance.Instance.impl.indicator_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6979,7 +6999,7 @@ def instance.Instance.impl.indicator_constraints
   ok self.indicator_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::one_hot_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1599:4-1601:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1606:4-1608:5
     Visibility: public -/
 def instance.Instance.impl.one_hot_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -6990,7 +7010,7 @@ def instance.Instance.impl.one_hot_constraints
   ok self.one_hot_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::sos1_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1604:4-1606:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1611:4-1613:5
     Visibility: public -/
 def instance.Instance.impl.sos1_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -7000,7 +7020,7 @@ def instance.Instance.impl.sos1_constraints
   ok self.sos1_constraints
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::next_constraint_id]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1610:4-1612:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1617:4-1619:5
     Visibility: public -/
 def instance.Instance.impl.next_constraint_id
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -7010,7 +7030,7 @@ def instance.Instance.impl.next_constraint_id
   ok self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_derived_fixes]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1617:4-1706:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1624:4-1713:5
     Visibility: public -/
 def instance.Instance.apply_derived_fixes
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -7114,7 +7134,7 @@ def instance.Instance.apply_derived_fixes
     ok (core.result.Result.Err (promotion.ReifyBatchError.Infeasible inf))
 
 /-- [ommx_core::promotion::is_outcome_rejected]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 882:0-887:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 891:0-896:1 -/
 def promotion.is_outcome_rejected
   {Id : Type} {E : Type}
   (outcomes : collections.OrderedMap id.ConstraintID
@@ -7135,7 +7155,7 @@ def promotion.is_outcome_rejected
     | promotion.ReifiedPromotion.Rejected _ => ok true
 
 /-- [ommx_core::promotion::check_derived_fix_conflict]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 844:0-859:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 853:0-868:1 -/
 def promotion.check_derived_fix_conflict
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (fixes : collections.OrderedMap id.VariableID N) (var_id : id.VariableID)
@@ -7158,7 +7178,7 @@ def promotion.check_derived_fix_conflict
         (promotion.BatchInfeasibility.ConflictingDerivedFixes var_id t t1))
 
 /-- [ommx_core::promotion::merge_one_local_map]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 868:4-880:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 877:4-889:1 -/
 @[rust_loop]
 def promotion.merge_one_local_map_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -7205,7 +7225,7 @@ def promotion.merge_one_local_map_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::merge_one_local_map]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 861:0-880:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 870:0-889:1 -/
 def promotion.merge_one_local_map
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -7221,7 +7241,7 @@ def promotion.merge_one_local_map
     tol fixes
 
 /-- [ommx_core::promotion::merge_derived_fixes]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 897:4-905:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 906:4-914:1 -/
 @[rust_loop]
 def promotion.merge_derived_fixes_loop
   {N : Type} {V : Type} {Id : Type} {E : Type} (scalarScalarInst :
@@ -7266,7 +7286,7 @@ def promotion.merge_derived_fixes_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::merge_derived_fixes]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 889:0-905:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 898:0-914:1 -/
 def promotion.merge_derived_fixes
   {N : Type} {V : Type} {Id : Type} {E : Type} (scalarScalarInst :
   scalar.Scalar N) (PromotionViewInst : promotion.PromotionView V N) 
@@ -7284,7 +7304,7 @@ def promotion.merge_derived_fixes
     outcomes derived tol fixes 0#usize
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::PlannedOneHot}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 145:9-145:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 154:9-154:14
     Visibility: public -/
 def promotion.PlannedOneHot.Insts.CoreCloneClone.clone
   (self : promotion.PlannedOneHot) : Result promotion.PlannedOneHot := do
@@ -7302,7 +7322,7 @@ def promotion.PlannedOneHot.Insts.CoreCloneClone.clone
     }
 
 /-- [ommx_core::promotion::fold_native_one_hot_plan]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 824:4-840:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 833:4-849:5 -/
 @[rust_loop]
 def promotion.fold_native_one_hot_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -7344,7 +7364,7 @@ def promotion.fold_native_one_hot_plan_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::fold_native_one_hot_plan]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 818:0-842:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 827:0-851:1 -/
 def promotion.fold_native_one_hot_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (native : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -7362,7 +7382,7 @@ def promotion.fold_native_one_hot_plan
     (alloc.vec.Vec.new promotion.PlannedOneHot)
 
 /-- [ommx_core::promotion::stage_zeros_for_live]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 690:4-701:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 699:4-710:1 -/
 @[rust_loop]
 def promotion.stage_zeros_for_live_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -7395,7 +7415,7 @@ def promotion.stage_zeros_for_live_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::stage_zeros_for_live]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 682:0-701:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 691:0-710:1 -/
 def promotion.stage_zeros_for_live
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -7411,7 +7431,7 @@ def promotion.stage_zeros_for_live
     view tol zero «local»
 
 /-- [ommx_core::promotion::max_scalar]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 623:0-635:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 632:0-644:1 -/
 def promotion.max_scalar
   {N : Type} (scalarScalarInst : scalar.Scalar N) (lhs : N) (rhs : N) :
   Result N
@@ -7430,7 +7450,7 @@ def promotion.max_scalar
   else scalarScalarInst.corecloneCloneInst.clone lhs
 
 /-- [ommx_core::promotion::min_scalar]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 608:0-620:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 617:0-629:1 -/
 def promotion.min_scalar
   {N : Type} (scalarScalarInst : scalar.Scalar N) (lhs : N) (rhs : N) :
   Result N
@@ -7449,7 +7469,7 @@ def promotion.min_scalar
   else scalarScalarInst.corecloneCloneInst.clone lhs
 
 /-- [ommx_core::promotion::may_satisfy_binary_sum_loop]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 648:4-661:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 657:4-670:1 -/
 @[rust_loop]
 def promotion.may_satisfy_binary_sum_loop_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (coeff_a : N) (const_c : N)
@@ -7484,7 +7504,7 @@ def promotion.may_satisfy_binary_sum_loop_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::may_satisfy_binary_sum_loop]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 637:0-661:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 646:0-670:1 -/
 def promotion.may_satisfy_binary_sum_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (coeff_a : N) (const_c : N)
   (count : Std.Usize) (tol : tolerance.Tolerance N) :
@@ -7498,7 +7518,7 @@ def promotion.may_satisfy_binary_sum_loop
     count tol neg_eps sum lo lo 0#usize
 
 /-- [ommx_core::promotion::may_satisfy_binary_sum]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 670:0-680:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 679:0-689:1
     Visibility: public -/
 def promotion.may_satisfy_binary_sum
   {N : Type} (scalarScalarInst : scalar.Scalar N) (coeff_a : N) (const_c : N)
@@ -7513,7 +7533,7 @@ def promotion.may_satisfy_binary_sum
       count tol
 
 /-- [ommx_core::promotion::scan_cardinality_members]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 563:4-587:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 572:4-596:1 -/
 @[rust_loop]
 def promotion.scan_cardinality_members_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -7570,7 +7590,7 @@ def promotion.scan_cardinality_members_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::scan_cardinality_members]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 554:0-587:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 563:0-596:1 -/
 def promotion.scan_cardinality_members
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V) (row_id : id.ConstraintID)
@@ -7586,7 +7606,7 @@ def promotion.scan_cardinality_members
     view row_id one live 0#usize
 
 /-- [ommx_core::promotion::terms_keys_eq_set]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 541:4-552:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 550:4-561:1 -/
 @[rust_loop]
 def promotion.terms_keys_eq_set_loop
   {N : Type}
@@ -7616,7 +7636,7 @@ def promotion.terms_keys_eq_set_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::terms_keys_eq_set]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 535:0-552:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 544:0-561:1 -/
 def promotion.terms_keys_eq_set
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -7630,7 +7650,7 @@ def promotion.terms_keys_eq_set
   promotion.terms_keys_eq_set_loop t_it s_it
 
 /-- [ommx_core::promotion::check_cardinality]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 589:0-605:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 598:0-614:1 -/
 def promotion.check_cardinality
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V) (row_id : id.ConstraintID)
@@ -7666,7 +7686,7 @@ def promotion.check_cardinality
   else ok (core.result.Result.Err promotion.OneHotReifyError.ToleranceTooLarge)
 
 /-- [ommx_core::promotion::any_member_fixed]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 527:4-533:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 536:4-542:1 -/
 @[rust_loop]
 def promotion.any_member_fixed_loop
   {N : Type} {V : Type} (PromotionViewInst : promotion.PromotionView V N)
@@ -7686,7 +7706,7 @@ def promotion.any_member_fixed_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::any_member_fixed]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 522:0-533:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 531:0-542:1 -/
 def promotion.any_member_fixed
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -7698,7 +7718,7 @@ def promotion.any_member_fixed
   promotion.any_member_fixed_loop PromotionViewInst it view
 
 /-- [ommx_core::promotion::check_common_coeff]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 380:4-386:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 389:4-395:1 -/
 @[rust_loop]
 def promotion.check_common_coeff_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -7720,7 +7740,7 @@ def promotion.check_common_coeff_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::check_common_coeff]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 375:0-386:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 384:0-395:1 -/
 def promotion.check_common_coeff
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -7741,7 +7761,7 @@ def linear.Linear.constant_term
   ok self.constant
 
 /-- [ommx_core::promotion::reify_one_hot_row]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 711:0-780:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 720:0-789:1 -/
 def promotion.reify_one_hot_row
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V) (row_id : id.ConstraintID)
@@ -7903,7 +7923,7 @@ def promotion.reify_one_hot_row
   else ok promotion.OneHotRowReify.PendingNative
 
 /-- [ommx_core::promotion::reify_one_hot_requests]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 796:4-814:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 805:4-823:5 -/
 @[rust_loop]
 def promotion.reify_one_hot_requests_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -7967,7 +7987,7 @@ def promotion.reify_one_hot_requests_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::reify_one_hot_requests]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 787:0-816:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 796:0-825:1 -/
 def promotion.reify_one_hot_requests
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -7991,7 +8011,7 @@ def promotion.reify_one_hot_requests
     (collections.OrderedMap id.VariableID N)))
 
 /-- [ommx_core::promotion::allocate_one_hot_ids]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 482:4-501:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 491:4-510:5 -/
 @[rust_loop]
 def promotion.allocate_one_hot_ids_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -8045,7 +8065,7 @@ def promotion.allocate_one_hot_ids_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::allocate_one_hot_ids]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 474:0-503:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 483:0-512:1 -/
 def promotion.allocate_one_hot_ids
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (checked : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -8064,7 +8084,7 @@ def promotion.allocate_one_hot_ids
     promotion_count out
 
 /-- [ommx_core::promotion::reject_for_id_exhaustion]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 461:4-470:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 470:4-479:5 -/
 @[rust_loop]
 def promotion.reject_for_id_exhaustion_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -8098,7 +8118,7 @@ def promotion.reject_for_id_exhaustion_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::reject_for_id_exhaustion]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 454:0-472:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 463:0-481:1 -/
 def promotion.reject_for_id_exhaustion
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (checked : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -8117,7 +8137,7 @@ def promotion.reject_for_id_exhaustion
     out
 
 /-- [ommx_core::promotion::collect_binary_support]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 361:4-373:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 370:4-382:1 -/
 @[rust_loop]
 def promotion.collect_binary_support_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -8158,7 +8178,7 @@ def promotion.collect_binary_support_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::collect_binary_support]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 355:0-373:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 364:0-382:1 -/
 def promotion.collect_binary_support
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -8189,7 +8209,7 @@ def one_hot.OneHotConstraint.new
   else ok (core.result.Result.Ok { «variables» })
 
 /-- [ommx_core::promotion::build_one_hot_promotion_candidate]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 389:0-431:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 398:0-440:1
     Visibility: public -/
 def promotion.build_one_hot_promotion_candidate
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -8274,7 +8294,7 @@ def promotion.build_one_hot_promotion_candidate
             (promotion.OneHotPromotionError N)) residual
 
 /-- [ommx_core::promotion::check_one_hot_candidates]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 444:4-450:5 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 453:4-459:5 -/
 @[rust_loop]
 def promotion.check_one_hot_candidates_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -8307,7 +8327,7 @@ def promotion.check_one_hot_candidates_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::check_one_hot_candidates]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 433:0-452:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 442:0-461:1 -/
 def promotion.check_one_hot_candidates
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
   : promotion.PromotionView V N) (view : V)
@@ -8325,7 +8345,7 @@ def promotion.check_one_hot_candidates
     view checked 0#usize
 
 /-- [ommx_core::promotion::advance_next_id_check]: loop 0:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 343:4-353:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 352:4-362:1 -/
 @[rust_loop]
 def promotion.advance_next_id_check_loop
   (next : Option Std.U64) (count : Std.Usize) (i : Std.Usize) :
@@ -8343,14 +8363,14 @@ def promotion.advance_next_id_check_loop
 partial_fixpoint
 
 /-- [ommx_core::promotion::advance_next_id_check]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 341:0-353:1 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 350:0-362:1 -/
 @[reducible]
 def promotion.advance_next_id_check
   (next : Option Std.U64) (count : Std.Usize) : Result Bool := do
   promotion.advance_next_id_check_loop next count 0#usize
 
 /-- [ommx_core::promotion::plan_promote_one_hot]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 511:0-520:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 520:0-529:1
     Visibility: public -/
 def promotion.plan_promote_one_hot
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -8371,7 +8391,7 @@ def promotion.plan_promote_one_hot
     promotion.reject_for_id_exhaustion scalarScalarInst checked promotion_count
 
 /-- [ommx_core::promotion::plan_reify_and_promote_one_hot]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 914:0-928:1
+    Source: 'rust/ommx-core/src/promotion.rs', lines 923:0-937:1
     Visibility: public -/
 def promotion.plan_reify_and_promote_one_hot
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N) (PromotionViewInst
@@ -8402,7 +8422,7 @@ def promotion.plan_reify_and_promote_one_hot
       (promotion.BatchInfeasibility N)) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::reify_and_promote_one_hot]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1715:4-1743:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1722:4-1750:5
     Visibility: public -/
 def instance.Instance.reify_and_promote_one_hot
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -8509,7 +8529,7 @@ def sos1_promotion.PlannedSos1BigM.Insts.CoreCloneClone.clone
     }
 
 /-- [ommx_core::sos1_promotion::fold_native_sos1_plan]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1921:4-1937:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1940:4-1956:5 -/
 @[rust_loop]
 def sos1_promotion.fold_native_sos1_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -8554,7 +8574,7 @@ def sos1_promotion.fold_native_sos1_plan_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::fold_native_sos1_plan]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1915:0-1939:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1934:0-1958:1 -/
 def sos1_promotion.fold_native_sos1_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (native : sos1_promotion.Sos1BatchPlan N)
@@ -8572,7 +8592,7 @@ def sos1_promotion.fold_native_sos1_plan
     (alloc.vec.Vec.new (sos1_promotion.PlannedSos1BigM N))
 
 /-- [ommx_core::sos1_promotion::selector_lower_is_one]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1726:0-1734:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1745:0-1753:1 -/
 def sos1_promotion.selector_lower_is_one
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -8591,7 +8611,7 @@ def sos1_promotion.selector_lower_is_one
     | some lo_y => scalarScalarInst.eq_ref lo_y one
 
 /-- [ommx_core::sos1_promotion::is_fixed_equal_to]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1622:0-1631:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1641:0-1650:1 -/
 def sos1_promotion.is_fixed_equal_to
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -8604,7 +8624,7 @@ def sos1_promotion.is_fixed_equal_to
   | some v => scalarScalarInst.eq_ref v target
 
 /-- [ommx_core::sos1_promotion::coeff_or_zero]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1508:0-1513:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1527:0-1532:1 -/
 def sos1_promotion.coeff_or_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) (row : linear.Linear N)
   (var_id : id.VariableID) :
@@ -8620,7 +8640,7 @@ def sos1_promotion.coeff_or_zero
     scalarScalarInst.corecloneCloneInst.clone t
 
 /-- [ommx_core::sos1_promotion::all_terms_neg_on_var]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1486:4-1492:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1505:4-1511:1 -/
 @[rust_loop]
 def sos1_promotion.all_terms_neg_on_var_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -8650,7 +8670,7 @@ def sos1_promotion.all_terms_neg_on_var_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::all_terms_neg_on_var]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1480:0-1492:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1499:0-1511:1 -/
 def sos1_promotion.all_terms_neg_on_var
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -8663,7 +8683,7 @@ def sos1_promotion.all_terms_neg_on_var
   sos1_promotion.all_terms_neg_on_var_loop scalarScalarInst it target zero
 
 /-- [ommx_core::sos1_promotion::check_substituted_link]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1592:0-1620:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1611:0-1639:1 -/
 def sos1_promotion.check_substituted_link
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -8713,7 +8733,7 @@ def sos1_promotion.check_substituted_link
             (sos1_promotion.Sos1ReifyError.UnexpectedSubstitutedLink cid))
 
 /-- [ommx_core::sos1_promotion::bound_lower_ge_zero]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1556:0-1561:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1575:0-1580:1 -/
 def sos1_promotion.bound_lower_ge_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
   (zero : N) :
@@ -8725,7 +8745,7 @@ def sos1_promotion.bound_lower_ge_zero
   | some l => scalarScalarInst.le_ref zero l
 
 /-- [ommx_core::sos1_promotion::bound_upper_le_zero]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1549:0-1554:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1568:0-1573:1 -/
 def sos1_promotion.bound_upper_le_zero
   {N : Type} (scalarScalarInst : scalar.Scalar N) (interval : bound.Bound N)
   (zero : N) :
@@ -8737,7 +8757,7 @@ def sos1_promotion.bound_upper_le_zero
   | some u => scalarScalarInst.le_ref u zero
 
 /-- [ommx_core::sos1_promotion::all_terms_in_pair]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1500:4-1506:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1519:4-1525:1 -/
 @[rust_loop]
 def sos1_promotion.all_terms_in_pair_loop
   {N : Type}
@@ -8766,7 +8786,7 @@ def sos1_promotion.all_terms_in_pair_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::all_terms_in_pair]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1494:0-1506:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1513:0-1525:1 -/
 def sos1_promotion.all_terms_in_pair
   {N : Type}
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -8778,7 +8798,7 @@ def sos1_promotion.all_terms_in_pair
   sos1_promotion.all_terms_in_pair_loop it a b
 
 /-- [ommx_core::sos1_promotion::check_off_link]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1515:0-1547:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1534:0-1566:1 -/
 def sos1_promotion.check_off_link
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -8827,7 +8847,7 @@ def sos1_promotion.check_off_link
         else ok (positive, negative)
 
 /-- [ommx_core::sos1_promotion::off_implies_zero]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1563:0-1584:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1582:0-1603:1 -/
 def sos1_promotion.off_implies_zero
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -8875,7 +8895,7 @@ def sos1_promotion.off_implies_zero
       else ok false
 
 /-- [ommx_core::sos1_promotion::scan_sos1_reify_claims]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1749:4-1805:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1768:4-1824:1 -/
 @[rust_loop]
 def sos1_promotion.scan_sos1_reify_claims_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9123,7 +9143,7 @@ def sos1_promotion.scan_sos1_reify_claims_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::scan_sos1_reify_claims]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1736:0-1805:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1755:0-1824:1 -/
 def sos1_promotion.scan_sos1_reify_claims
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9147,7 +9167,7 @@ def sos1_promotion.scan_sos1_reify_claims
     (alloc.vec.Vec.new (id.VariableID × id.VariableID))
 
 /-- [ommx_core::sos1_promotion::conflicts_with_local]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1633:0-1642:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1652:0-1661:1 -/
 def sos1_promotion.conflicts_with_local
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (fixes : collections.OrderedMap id.VariableID N) (var_id : id.VariableID)
@@ -9163,7 +9183,7 @@ def sos1_promotion.conflicts_with_local
                 ok (¬ b)
 
 /-- [ommx_core::sos1_promotion::stage_local_fix]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1644:0-1663:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1663:0-1682:1 -/
 def sos1_promotion.stage_local_fix
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9192,7 +9212,7 @@ def sos1_promotion.stage_local_fix
   else ok (false, fixes)
 
 /-- [ommx_core::sos1_promotion::stage_off_member_fixes]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1696:4-1707:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1715:4-1726:1 -/
 @[rust_loop]
 def sos1_promotion.stage_off_member_fixes_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9257,7 +9277,7 @@ def sos1_promotion.stage_off_member_fixes_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::stage_off_member_fixes]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1686:0-1707:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1705:0-1726:1 -/
 def sos1_promotion.stage_off_member_fixes
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9272,7 +9292,7 @@ def sos1_promotion.stage_off_member_fixes
     0#usize
 
 /-- [ommx_core::sos1_promotion::stage_live_selector_fixes]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1673:4-1684:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1692:4-1703:1 -/
 @[rust_loop]
 def sos1_promotion.stage_live_selector_fixes_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9304,7 +9324,7 @@ def sos1_promotion.stage_live_selector_fixes_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::stage_live_selector_fixes]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1665:0-1684:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1684:0-1703:1 -/
 def sos1_promotion.stage_live_selector_fixes
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9319,7 +9339,7 @@ def sos1_promotion.stage_live_selector_fixes
     promotionPromotionViewInst it view forced tol fixes
 
 /-- [ommx_core::sos1_promotion::all_terms_eq_one]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1472:4-1478:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1491:4-1497:1 -/
 @[rust_loop]
 def sos1_promotion.all_terms_eq_one_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9341,7 +9361,7 @@ def sos1_promotion.all_terms_eq_one_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::all_terms_eq_one]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1469:0-1478:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1488:0-1497:1 -/
 def sos1_promotion.all_terms_eq_one
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N)) :
@@ -9353,7 +9373,7 @@ def sos1_promotion.all_terms_eq_one
   sos1_promotion.all_terms_eq_one_loop scalarScalarInst it one
 
 /-- [ommx_core::sos1_promotion::scan_sos1_cardinality_selectors]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1425:4-1449:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1444:4-1468:1 -/
 @[rust_loop]
 def sos1_promotion.scan_sos1_cardinality_selectors_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9413,7 +9433,7 @@ def sos1_promotion.scan_sos1_cardinality_selectors_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::scan_sos1_cardinality_selectors]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1416:0-1449:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1435:0-1468:1 -/
 def sos1_promotion.scan_sos1_cardinality_selectors
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9430,7 +9450,7 @@ def sos1_promotion.scan_sos1_cardinality_selectors
     promotionPromotionViewInst it view row_id one live 0#usize
 
 /-- [ommx_core::sos1_promotion::terms_keys_eq_set_sos1]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1403:4-1414:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1422:4-1433:1 -/
 @[rust_loop]
 def sos1_promotion.terms_keys_eq_set_sos1_loop
   {N : Type}
@@ -9460,7 +9480,7 @@ def sos1_promotion.terms_keys_eq_set_sos1_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::terms_keys_eq_set_sos1]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1397:0-1414:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1416:0-1433:1 -/
 def sos1_promotion.terms_keys_eq_set_sos1
   {N : Type}
   (terms : collections.OrderedMap id.VariableID (coefficient.Coefficient N))
@@ -9474,7 +9494,7 @@ def sos1_promotion.terms_keys_eq_set_sos1
   sos1_promotion.terms_keys_eq_set_sos1_loop t_it s_it
 
 /-- [ommx_core::sos1_promotion::check_sos1_cardinality]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1451:0-1467:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1470:0-1486:1 -/
 def sos1_promotion.check_sos1_cardinality
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9512,7 +9532,7 @@ def sos1_promotion.check_sos1_cardinality
     ok (core.result.Result.Err sos1_promotion.Sos1ReifyError.ToleranceTooLarge)
 
 /-- [ommx_core::sos1_promotion::collect_distinct_selectors]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1389:4-1395:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1408:4-1414:1 -/
 @[rust_loop]
 def sos1_promotion.collect_distinct_selectors_loop
   (N : Type)
@@ -9540,7 +9560,7 @@ def sos1_promotion.collect_distinct_selectors_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::collect_distinct_selectors]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1383:0-1395:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1402:0-1414:1 -/
 def sos1_promotion.collect_distinct_selectors
   (N : Type) (row_id : id.ConstraintID)
   (claims : collections.OrderedMap id.VariableID
@@ -9555,7 +9575,7 @@ def sos1_promotion.collect_distinct_selectors
   sos1_promotion.collect_distinct_selectors_loop N it row_id selectors
 
 /-- [ommx_core::sos1_promotion::any_sos1_member_or_selector_fixed]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1371:4-1381:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1390:4-1400:1 -/
 @[rust_loop]
 def sos1_promotion.any_sos1_member_or_selector_fixed_loop
   {N : Type} {V : Type} (promotionPromotionViewInst : promotion.PromotionView V
@@ -9586,7 +9606,7 @@ def sos1_promotion.any_sos1_member_or_selector_fixed_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::any_sos1_member_or_selector_fixed]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1366:0-1381:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1385:0-1400:1 -/
 def sos1_promotion.any_sos1_member_or_selector_fixed
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9643,7 +9663,7 @@ def sos1_promotion.Sos1BigMSelectorClaim.Insts.CoreCloneClone :
 }
 
 /-- [ommx_core::sos1_promotion::reify_sos1_row]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1807:0-1875:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1826:0-1894:1 -/
 def sos1_promotion.reify_sos1_row
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9805,7 +9825,7 @@ def sos1_promotion.reify_sos1_row
     ok (sos1_promotion.Sos1RowReify.PendingNative om om1)
 
 /-- [ommx_core::sos1_promotion::reify_sos1_requests]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1890:4-1911:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1909:4-1930:5 -/
 @[rust_loop]
 def sos1_promotion.reify_sos1_requests_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9881,7 +9901,7 @@ def sos1_promotion.reify_sos1_requests_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::reify_sos1_requests]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1877:0-1913:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1896:0-1932:1 -/
 def sos1_promotion.reify_sos1_requests
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -9908,7 +9928,7 @@ def sos1_promotion.reify_sos1_requests
     (id.ConstraintID × (collections.OrderedMap id.VariableID N)))
 
 /-- [ommx_core::sos1_promotion::merge_tightened_bounds_one]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1289:4-1298:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1302:4-1311:5 -/
 @[rust_loop]
 def sos1_promotion.merge_tightened_bounds_one_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9950,7 +9970,7 @@ def sos1_promotion.merge_tightened_bounds_one_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::merge_tightened_bounds_one]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1284:0-1300:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1297:0-1313:1 -/
 def sos1_promotion.merge_tightened_bounds_one
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (acc : collections.OrderedMap id.VariableID (bound.Bound N))
@@ -9962,8 +9982,52 @@ def sos1_promotion.merge_tightened_bounds_one
       cand_bounds
   sos1_promotion.merge_tightened_bounds_one_loop scalarScalarInst it acc
 
+/-- [ommx_core::sos1_promotion::check_tightened_bounds_compatible]: loop 0:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1286:4-1295:1 -/
+@[rust_loop]
+def sos1_promotion.check_tightened_bounds_compatible_loop
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (it : collections.MapIter id.VariableID (bound.Bound N))
+  (acc : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let (o, it1) ←
+    collections.MapIter.next id.VariableID.Insts.Ommx_coreIdIdKey it
+  match o with
+  | none => ok (core.result.Result.Ok ())
+  | some p =>
+    let (var_id, interval) := p
+    let o1 ←
+      collections.OrderedMap.get id.VariableID.Insts.Ommx_coreIdIdKey acc
+        var_id
+    match o1 with
+    | none =>
+      sos1_promotion.check_tightened_bounds_compatible_loop scalarScalarInst
+        it1 acc
+    | some prev =>
+      let o2 ← bound.Bound.intersection scalarScalarInst prev interval
+      match o2 with
+      | none => ok (core.result.Result.Err var_id)
+      | some _ =>
+        sos1_promotion.check_tightened_bounds_compatible_loop scalarScalarInst
+          it1 acc
+partial_fixpoint
+
+/-- [ommx_core::sos1_promotion::check_tightened_bounds_compatible]:
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1281:0-1295:1 -/
+def sos1_promotion.check_tightened_bounds_compatible
+  {N : Type} (scalarScalarInst : scalar.Scalar N)
+  (acc : collections.OrderedMap id.VariableID (bound.Bound N))
+  (cand_bounds : collections.OrderedMap id.VariableID (bound.Bound N)) :
+  Result (core.result.Result Unit id.VariableID)
+  := do
+  let it ←
+    collections.OrderedMap.iter id.VariableID.Insts.Ommx_coreIdIdKey
+      cand_bounds
+  sos1_promotion.check_tightened_bounds_compatible_loop scalarScalarInst it acc
+
 /-- [ommx_core::sos1_promotion::allocate_sos1_ids_and_bounds]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1311:4-1335:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1324:4-1354:5 -/
 @[rust_loop]
 def sos1_promotion.allocate_sos1_ids_and_bounds_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -9987,45 +10051,53 @@ def sos1_promotion.allocate_sos1_ids_and_bounds_loop
       match res with
       | core.result.Result.Ok cand =>
         do
-        let (o1, om, r) ←
-          match next_id with
-          | none =>
-            ok (none, tightened_bounds, core.result.Result.Err
-              (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted
-              cardinality survivor_count))
-          | some raw =>
-            do
-            let next_id2 ← lift (U64.checked_add raw 1#u64)
-            let tightened_bounds2 ←
-              sos1_promotion.merge_tightened_bounds_one scalarScalarInst
-                tightened_bounds cand.tightened_bounds
-            let sci ← id.Sos1ConstraintID.new raw
-            let sc ←
-              sos1.Sos1Constraint.Insts.CoreCloneClone.clone
-                cand.sos1_constraint
-            let os ←
-              collections.OrderedSet.Insts.CoreCloneClone.clone
-                id.ConstraintID.Insts.CoreCloneClone
-                cand.relaxed_constraint_ids
-            let om1 ←
-              collections.OrderedMap.Insts.CoreCloneClone.clone
-                id.VariableID.Insts.CoreCloneClone
-                id.VariableID.Insts.CoreCloneClone cand.fresh_selectors
-            let om2 ←
-              collections.OrderedMap.Insts.CoreCloneClone.clone
-                id.VariableID.Insts.CoreCloneClone
-                (bound.Bound.Insts.CoreCloneClone
-                scalarScalarInst.corecloneCloneInst) cand.tightened_bounds
-            ok (next_id2, tightened_bounds2, core.result.Result.Ok
-              ({
-                 source_constraint_id := cardinality,
-                 sos1_constraint_id := sci,
-                 sos1_constraint := sc,
-                 relaxed_constraint_ids := os,
-                 fresh_selectors := om1,
-                 tightened_bounds := om2
-               } : sos1_promotion.PlannedSos1BigM N))
-        ok (o1, om, it1, r)
+        let r ←
+          sos1_promotion.check_tightened_bounds_compatible scalarScalarInst
+            tightened_bounds cand.tightened_bounds
+        match r with
+        | core.result.Result.Ok _ =>
+          let (o1, om, r1) ←
+            match next_id with
+            | none =>
+              ok (none, tightened_bounds, core.result.Result.Err
+                (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted
+                cardinality survivor_count))
+            | some raw =>
+              do
+              let next_id2 ← lift (U64.checked_add raw 1#u64)
+              let tightened_bounds2 ←
+                sos1_promotion.merge_tightened_bounds_one scalarScalarInst
+                  tightened_bounds cand.tightened_bounds
+              let sci ← id.Sos1ConstraintID.new raw
+              let sc ←
+                sos1.Sos1Constraint.Insts.CoreCloneClone.clone
+                  cand.sos1_constraint
+              let os ←
+                collections.OrderedSet.Insts.CoreCloneClone.clone
+                  id.ConstraintID.Insts.CoreCloneClone
+                  cand.relaxed_constraint_ids
+              let om1 ←
+                collections.OrderedMap.Insts.CoreCloneClone.clone
+                  id.VariableID.Insts.CoreCloneClone
+                  id.VariableID.Insts.CoreCloneClone cand.fresh_selectors
+              let om2 ←
+                collections.OrderedMap.Insts.CoreCloneClone.clone
+                  id.VariableID.Insts.CoreCloneClone
+                  (bound.Bound.Insts.CoreCloneClone
+                  scalarScalarInst.corecloneCloneInst) cand.tightened_bounds
+              ok (next_id2, tightened_bounds2, core.result.Result.Ok
+                ({
+                   source_constraint_id := cardinality,
+                   sos1_constraint_id := sci,
+                   sos1_constraint := sc,
+                   relaxed_constraint_ids := os,
+                   fresh_selectors := om1,
+                   tightened_bounds := om2
+                 } : sos1_promotion.PlannedSos1BigM N))
+          ok (o1, om, it1, r1)
+        | core.result.Result.Err member =>
+          ok (next_id, tightened_bounds, it1, core.result.Result.Err
+            (sos1_promotion.Sos1PromotionError.InfeasibleLinkBounds member))
       | core.result.Result.Err e =>
         do
         let spe ←
@@ -10040,7 +10112,7 @@ def sos1_promotion.allocate_sos1_ids_and_bounds_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::allocate_sos1_ids_and_bounds]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1302:0-1340:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1315:0-1359:1 -/
 def sos1_promotion.allocate_sos1_ids_and_bounds
   {N : Type} (scalarScalarInst : scalar.Scalar N)
   (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -10064,7 +10136,7 @@ def sos1_promotion.allocate_sos1_ids_and_bounds
   ok { entries := entries1, tightened_bounds := tightened_bounds1 }
 
 /-- [ommx_core::sos1_promotion::reject_sos1_for_id_exhaustion]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1271:4-1280:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1268:4-1277:5 -/
 @[rust_loop]
 def sos1_promotion.reject_sos1_for_id_exhaustion_loop
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -10098,7 +10170,7 @@ def sos1_promotion.reject_sos1_for_id_exhaustion_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::reject_sos1_for_id_exhaustion]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1264:0-1282:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1261:0-1279:1 -/
 def sos1_promotion.reject_sos1_for_id_exhaustion
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
   (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -10118,7 +10190,7 @@ def sos1_promotion.reject_sos1_for_id_exhaustion
     survivor_count out
 
 /-- [ommx_core::sos1_promotion::lookup_conflict_rows]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1227:0-1235:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1224:0-1232:1 -/
 def sos1_promotion.lookup_conflict_rows
   (conflicts : collections.OrderedMap id.ConstraintID (collections.OrderedSet
   id.ConstraintID)) (cardinality : id.ConstraintID) :
@@ -10165,7 +10237,7 @@ def sos1_promotion.Sos1Candidate.Insts.CoreCloneClone.clone
     }
 
 /-- [ommx_core::sos1_promotion::apply_sos1_conflicts]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1245:4-1260:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1242:4-1257:5 -/
 @[rust_loop]
 def sos1_promotion.apply_sos1_conflicts_loop
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -10218,7 +10290,7 @@ def sos1_promotion.apply_sos1_conflicts_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::apply_sos1_conflicts]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1237:0-1262:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1234:0-1259:1 -/
 def sos1_promotion.apply_sos1_conflicts
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
   (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -10240,7 +10312,7 @@ def sos1_promotion.apply_sos1_conflicts
     reconciled 0#usize
 
 /-- [ommx_core::sos1_promotion::insert_conflict_rows]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1196:4-1206:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1193:4-1203:5 -/
 @[rust_loop]
 def sos1_promotion.insert_conflict_rows_loop
   (claimant_list : Slice id.ConstraintID) (row_id : id.ConstraintID)
@@ -10273,7 +10345,7 @@ def sos1_promotion.insert_conflict_rows_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::insert_conflict_rows]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1190:0-1208:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1187:0-1205:1 -/
 @[reducible]
 def sos1_promotion.insert_conflict_rows
   (claimant_list : Slice id.ConstraintID) (row_id : id.ConstraintID)
@@ -10286,7 +10358,7 @@ def sos1_promotion.insert_conflict_rows
     0#usize
 
 /-- [ommx_core::sos1_promotion::record_row_claimants_for_set]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1164:4-1172:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1161:4-1169:5 -/
 @[rust_loop]
 def sos1_promotion.record_row_claimants_for_set_loop
   (it : collections.SetIter id.ConstraintID) (cardinality : id.ConstraintID)
@@ -10315,7 +10387,7 @@ def sos1_promotion.record_row_claimants_for_set_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::record_row_claimants_for_set]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1158:0-1174:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1155:0-1171:1 -/
 def sos1_promotion.record_row_claimants_for_set
   (rows : collections.OrderedSet id.ConstraintID)
   (cardinality : id.ConstraintID)
@@ -10329,7 +10401,7 @@ def sos1_promotion.record_row_claimants_for_set
   sos1_promotion.record_row_claimants_for_set_loop it cardinality claimants
 
 /-- [ommx_core::sos1_promotion::collect_row_claimants]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1181:4-1186:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1178:4-1183:5 -/
 @[rust_loop]
 def sos1_promotion.collect_row_claimants_loop
   {N : Type}
@@ -10357,7 +10429,7 @@ def sos1_promotion.collect_row_claimants_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::collect_row_claimants]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1176:0-1188:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1173:0-1185:1 -/
 def sos1_promotion.collect_row_claimants
   {N : Type}
   (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -10374,7 +10446,7 @@ def sos1_promotion.collect_row_claimants
   sos1_promotion.collect_row_claimants_loop it claimants
 
 /-- [ommx_core::sos1_promotion::find_sos1_row_conflicts]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1216:4-1220:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1213:4-1217:5 -/
 @[rust_loop]
 def sos1_promotion.find_sos1_row_conflicts_loop
   (it : collections.MapIter id.ConstraintID (alloc.vec.Vec id.ConstraintID))
@@ -10399,7 +10471,7 @@ def sos1_promotion.find_sos1_row_conflicts_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::find_sos1_row_conflicts]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1210:0-1222:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1207:0-1219:1 -/
 def sos1_promotion.find_sos1_row_conflicts
   {N : Type}
   (candidates : collections.OrderedMap id.ConstraintID (core.result.Result
@@ -10792,7 +10864,7 @@ def sos1_promotion.validate_optional_sos1_link
         member selector side), relaxed1)
 
 /-- [ommx_core::sos1_promotion::validate_sos1_members]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1036:4-1110:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1036:4-1107:1 -/
 @[rust_loop]
 def sos1_promotion.validate_sos1_members_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -10840,7 +10912,7 @@ def sos1_promotion.validate_sos1_members_loop
           | decision_variable.Kind.Binary => ok false
           | decision_variable.Kind.SemiContinuous => ok true
           | decision_variable.Kind.SemiInteger => ok true
-          | decision_variable.Kind.FiniteDomain => ok true
+          | decision_variable.Kind.FiniteDomain => ok false
         if b2
         then
           ok (core.result.Result.Err
@@ -10974,7 +11046,7 @@ def sos1_promotion.validate_sos1_members_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::validate_sos1_members]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1024:0-1110:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1024:0-1107:1 -/
 def sos1_promotion.validate_sos1_members
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -11645,8 +11717,7 @@ def sos1_promotion.clip_link_bounds_loop
         (sos1_promotion.Sos1PromotionError.MemberNotRegistered var_id))
     | some dv =>
       let o2 ←
-        decision_variable.DecisionVariable.clip_bound_exact scalarScalarInst dv
-          interval
+        promotionPromotionViewInst.clip_variable_bound view var_id interval
       match o2 with
       | none =>
         ok (core.result.Result.Err
@@ -11723,7 +11794,7 @@ def sos1.Sos1Constraint.new
   else ok (core.result.Result.Ok { «variables» })
 
 /-- [ommx_core::sos1_promotion::build_sos1_candidate]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1112:0-1142:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1109:0-1139:1 -/
 def sos1_promotion.build_sos1_candidate
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -11816,7 +11887,7 @@ def sos1_promotion.build_sos1_candidate
       (sos1_promotion.Sos1PromotionError N)) residual
 
 /-- [ommx_core::sos1_promotion::check_sos1_candidates]: loop 0:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1151:4-1154:5 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1148:4-1151:5 -/
 @[rust_loop]
 def sos1_promotion.check_sos1_candidates_loop
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -11845,7 +11916,7 @@ def sos1_promotion.check_sos1_candidates_loop
 partial_fixpoint
 
 /-- [ommx_core::sos1_promotion::check_sos1_candidates]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1144:0-1156:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1141:0-1153:1 -/
 def sos1_promotion.check_sos1_candidates
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
   (promotionPromotionViewInst : promotion.PromotionView V N) (view : V)
@@ -11864,7 +11935,7 @@ def sos1_promotion.check_sos1_candidates
     promotionPromotionViewInst it view out
 
 /-- [ommx_core::sos1_promotion::plan_promote_sos1_big_m]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1344:0-1360:1
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1363:0-1379:1
     Visibility: public -/
 def sos1_promotion.plan_promote_sos1_big_m
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -11896,7 +11967,7 @@ def sos1_promotion.plan_promote_sos1_big_m
     ok { entries := om, tightened_bounds := om1 }
 
 /-- [ommx_core::sos1_promotion::plan_reify_and_promote_sos1_big_m]:
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1943:0-1958:1
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1962:0-1977:1
     Visibility: public -/
 def sos1_promotion.plan_reify_and_promote_sos1_big_m
   {N : Type} {V : Type} (scalarScalarInst : scalar.Scalar N)
@@ -11935,7 +12006,7 @@ def sos1_promotion.plan_reify_and_promote_sos1_big_m
       (promotion.BatchInfeasibility N)) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::reify_and_promote_sos1_big_m]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1753:4-1786:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1760:4-1793:5
     Visibility: public -/
 def instance.Instance.reify_and_promote_sos1_big_m
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12282,7 +12353,7 @@ def linear.Linear.impl.constant
   else ok (core.result.Result.Err linear.LinearError.NonFinite)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_indicator_conversion]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1793:4-1914:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1800:4-1921:5
     Visibility: public -/
 def instance.Instance.plan_indicator_conversion
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12686,7 +12757,7 @@ def instance.Instance.plan_indicator_conversion
         instance.IndicatorConversionError) residual
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1924:8-1940:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1931:8-1947:5 -/
 @[rust_loop]
 def instance.Instance.apply_indicator_plan_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12752,7 +12823,7 @@ def instance.Instance.apply_indicator_plan_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_indicator_plan]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1917:4-1940:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1924:4-1947:5 -/
 def instance.Instance.apply_indicator_plan
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (indicator_id : id.IndicatorConstraintID)
@@ -12781,7 +12852,7 @@ def instance.Instance.apply_indicator_plan
     })
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_indicator_to_constraint]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1951:4-1958:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 1958:4-1965:5
     Visibility: public -/
 def instance.Instance.convert_indicator_to_constraint
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12818,7 +12889,7 @@ def instance.Instance.convert_indicator_to_constraint
     ok (r1, self)
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1965:8-1971:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1972:8-1978:5 -/
 @[rust_loop]
 def instance.Instance.plan_all_indicators_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N)
@@ -12885,7 +12956,7 @@ def instance.Instance.plan_all_indicators_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::plan_all_indicators]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1960:4-1971:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1967:4-1978:5 -/
 def instance.Instance.plan_all_indicators
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   :
@@ -12908,7 +12979,7 @@ def instance.Instance.plan_all_indicators
     self.sos1_constraints self.next_constraint_id plans self.next_constraint_id
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]: loop 0:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1980:8-1988:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1987:8-1995:5 -/
 @[rust_loop]
 def instance.Instance.apply_all_indicator_plans_loop
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -12955,7 +13026,7 @@ def instance.Instance.apply_all_indicator_plans_loop
 partial_fixpoint
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::apply_all_indicator_plans]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1973:4-1988:5 -/
+    Source: 'rust/ommx-core/src/instance.rs', lines 1980:4-1995:5 -/
 def instance.Instance.apply_all_indicator_plans
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
   (plans : alloc.vec.Vec (id.IndicatorConstraintID × (alloc.vec.Vec
@@ -12972,7 +13043,7 @@ def instance.Instance.apply_all_indicator_plans
     results 0#usize
 
 /-- [ommx_core::instance::{ommx_core::instance::Instance<N>}::convert_all_indicators_to_constraints]:
-    Source: 'rust/ommx-core/src/instance.rs', lines 1995:4-2001:5
+    Source: 'rust/ommx-core/src/instance.rs', lines 2002:4-2008:5
     Visibility: public -/
 def instance.Instance.convert_all_indicators_to_constraints
   {N : Type} (scalarScalarInst : scalar.Scalar N) (self : instance.Instance N)
@@ -13404,7 +13475,7 @@ def one_hot.OneHotConstraint.into_variables
   ok self.variables
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::RegularRowLookup<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 16:9-16:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 17:9-17:14
     Visibility: public -/
 def promotion.RegularRowLookup.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -13423,7 +13494,7 @@ def promotion.RegularRowLookup.Insts.CoreCloneClone.clone
     ok (promotion.RegularRowLookup.Linear c)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::RegularRowLookup<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 16:9-16:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 17:9-17:14 -/
 @[reducible]
 def promotion.RegularRowLookup.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -13433,7 +13504,7 @@ def promotion.RegularRowLookup.Insts.CoreCloneClone {N : Type}
 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotPromotionError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 63:9-63:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 72:9-72:14 -/
 @[reducible]
 def promotion.OneHotPromotionError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -13443,7 +13514,7 @@ def promotion.OneHotPromotionError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::PlannedOneHot}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 145:9-145:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 154:9-154:14 -/
 @[reducible]
 def promotion.PlannedOneHot.Insts.CoreCloneClone : core.clone.Clone
   promotion.PlannedOneHot := {
@@ -13451,7 +13522,7 @@ def promotion.PlannedOneHot.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifiedPromotion<Id, E>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 157:9-157:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 166:9-166:14 -/
 @[reducible]
 def promotion.ReifiedPromotion.Insts.CoreCloneClone {Id : Type} {E : Type}
   (corecloneCloneInst : core.clone.Clone Id) (corecloneCloneInst1 :
@@ -13482,7 +13553,7 @@ def sos1.Sos1PropagateError.Insts.CoreCloneClone.clone
     ok (sos1.Sos1PropagateError.FixedDeviationExceedsTolerance t)
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchInfeasibility<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 228:9-228:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 237:9-237:14
     Visibility: public -/
 def promotion.BatchInfeasibility.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -13518,7 +13589,7 @@ def promotion.BatchInfeasibility.Insts.CoreCloneClone.clone
     ok (promotion.BatchInfeasibility.ConflictingFixedValue vi t t1)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchInfeasibility<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 228:9-228:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 237:9-237:14 -/
 @[reducible]
 def promotion.BatchInfeasibility.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -13528,7 +13599,7 @@ def promotion.BatchInfeasibility.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchOperationalError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 291:9-291:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 300:9-300:14
     Visibility: public -/
 def promotion.BatchOperationalError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -13568,7 +13639,7 @@ def promotion.BatchOperationalError.Insts.CoreCloneClone.clone
     ok promotion.BatchOperationalError.FuelExhausted
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::BatchOperationalError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 291:9-291:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 300:9-300:14 -/
 @[reducible]
 def promotion.BatchOperationalError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -13578,7 +13649,7 @@ def promotion.BatchOperationalError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifyBatchError<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 319:9-319:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 328:9-328:14
     Visibility: public -/
 def promotion.ReifyBatchError.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -13598,7 +13669,7 @@ def promotion.ReifyBatchError.Insts.CoreCloneClone.clone
     ok (promotion.ReifyBatchError.Operational boe)
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::ReifyBatchError<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 319:9-319:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 328:9-328:14 -/
 @[reducible]
 def promotion.ReifyBatchError.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone
@@ -13608,7 +13679,7 @@ def promotion.ReifyBatchError.Insts.CoreCloneClone {N : Type}
 }
 
 /-- [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReificationPlan<N>}::clone]:
-    Source: 'rust/ommx-core/src/promotion.rs', lines 329:9-329:14
+    Source: 'rust/ommx-core/src/promotion.rs', lines 338:9-338:14
     Visibility: public -/
 def promotion.OneHotReificationPlan.Insts.CoreCloneClone.clone
   {N : Type} (corecloneCloneInst : core.clone.Clone N)
@@ -13631,7 +13702,7 @@ def promotion.OneHotReificationPlan.Insts.CoreCloneClone.clone
   ok { outcomes := om, promotions := v, derived_fixes := om1 }
 
 /-- Trait implementation: [ommx_core::promotion::{impl core::clone::Clone for ommx_core::promotion::OneHotReificationPlan<N>}]
-    Source: 'rust/ommx-core/src/promotion.rs', lines 329:9-329:14 -/
+    Source: 'rust/ommx-core/src/promotion.rs', lines 338:9-338:14 -/
 @[reducible]
 def promotion.OneHotReificationPlan.Insts.CoreCloneClone {N : Type}
   (corecloneCloneInst : core.clone.Clone N) : core.clone.Clone

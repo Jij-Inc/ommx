@@ -9,8 +9,6 @@ impl Propagate for Sos1Constraint<Created> {
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
-        let core_tol = ommx_core::Tolerance::new_positive(*atol)
-            .map_err(|_| crate::error!("SOS1 propagation requires a finite positive tolerance"))?;
         // Project `state` onto `self.variables` in O(|self.variables|).
         let mut core_state = ommx_core::OrderedMap::new();
         for &var_id in &self.variables {
@@ -18,10 +16,39 @@ impl Propagate for Sos1Constraint<Created> {
                 core_state.insert(ommx_core::VariableID::new(var_id.into_inner()), value);
             }
         }
-        // Zero-allocation fast path when no member of this SOS1 is in `state`.
+        // Zero-allocation fast path when no member of this SOS1 is in `state`
+        // (must run before finite-tolerance conversion so untouched SOS1 rows
+        // succeed under `ATol = +inf`).
         if core_state.is_empty() {
             return Ok((PropagateOutcome::Active(self), crate::v1::State::default()));
         }
+        // Under `ATol = +inf`, every finite member value is approximately zero,
+        // so fixed finite members shrink (or consume) the SOS1 without conflict.
+        let Ok(core_tol) = ommx_core::Tolerance::new_positive(*atol) else {
+            let mut unfixed = BTreeSet::new();
+            for &var_id in &self.variables {
+                if let Some(&value) = state.entries.get(&var_id.into_inner()) {
+                    if !value.is_finite() {
+                        crate::bail!(
+                            "Variable {:?} in SOS1 constraint must be finite (value={})",
+                            var_id,
+                            value
+                        );
+                    }
+                } else {
+                    unfixed.insert(var_id);
+                }
+            }
+            return if unfixed.is_empty() {
+                Ok((
+                    PropagateOutcome::Consumed(self),
+                    crate::v1::State::default(),
+                ))
+            } else {
+                self.variables = unfixed;
+                Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
+            };
+        };
         let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
             self.variables.iter().map(|v| v.into_inner()).collect(),
         );
@@ -442,5 +469,96 @@ mod tests {
             _ => panic!("Expected Active"),
         }
         assert!(additional.entries.is_empty());
+    }
+
+    #[test]
+    fn test_propagate_and_partial_evaluate_infinite_atol() {
+        let inf_atol = ATol::new(f64::INFINITY).unwrap();
+
+        // Untouched SOS1 under ATol = +inf stays active without error.
+        let c = make_sos1(1, &[1, 2]);
+        let (outcome, additional) = c
+            .clone()
+            .propagate(&crate::v1::State::from(HashMap::from([(9, 1.0)])), inf_atol)
+            .unwrap();
+        assert!(matches!(outcome, PropagateOutcome::Active(rem) if rem.variables.len() == 2));
+        assert!(additional.entries.is_empty());
+
+        // Touched SOS1 with finite values under ATol = +inf treats finite values as ~0.
+        let (outcome, additional) = c
+            .clone()
+            .propagate(&crate::v1::State::from(HashMap::from([(1, 3.0)])), inf_atol)
+            .unwrap();
+        match outcome {
+            PropagateOutcome::Active(rem) => {
+                assert_eq!(rem.variables, BTreeSet::from([VariableID::from(2)]));
+            }
+            _ => panic!("Expected Active"),
+        }
+        assert!(additional.entries.is_empty());
+
+        let (outcome, additional) = c
+            .clone()
+            .propagate(
+                &crate::v1::State::from(HashMap::from([(1, 3.0), (2, 4.0)])),
+                inf_atol,
+            )
+            .unwrap();
+        assert!(matches!(outcome, PropagateOutcome::Consumed(_)));
+        assert!(additional.entries.is_empty());
+
+        // Touched SOS1 with non-finite value still errors.
+        let err = c
+            .propagate(
+                &crate::v1::State::from(HashMap::from([(1, f64::NAN)])),
+                inf_atol,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("must be finite"));
+
+        // Instance::partial_evaluate with ATol = +inf succeeds with an active untouched SOS1.
+        let vars = BTreeMap::from([
+            (
+                VariableID::from(1),
+                crate::DecisionVariable::new(
+                    crate::Kind::Integer,
+                    crate::Bound::new(0.0, 3.0).unwrap(),
+                    ATol::default(),
+                )
+                .unwrap(),
+            ),
+            (
+                VariableID::from(2),
+                crate::DecisionVariable::new(
+                    crate::Kind::Integer,
+                    crate::Bound::new(0.0, 3.0).unwrap(),
+                    ATol::default(),
+                )
+                .unwrap(),
+            ),
+            (
+                VariableID::from(9),
+                crate::DecisionVariable::new(
+                    crate::Kind::Continuous,
+                    crate::Bound::new(0.0, 5.0).unwrap(),
+                    ATol::default(),
+                )
+                .unwrap(),
+            ),
+        ]);
+        let mut inst = crate::Instance::builder()
+            .sense(crate::Sense::Minimize)
+            .objective(crate::Function::Zero)
+            .decision_variables(vars)
+            .active_constraints(BTreeMap::new())
+            .active_sos1_constraints(BTreeMap::from([(
+                crate::Sos1ConstraintID::from(50),
+                make_sos1(50, &[1, 2]),
+            )]))
+            .build()
+            .unwrap();
+        inst.partial_evaluate(&crate::v1::State::from(HashMap::from([(9, 1.0)])), inf_atol)
+            .unwrap();
+        assert_eq!(inst.active_sos1_constraints().len(), 1);
     }
 }

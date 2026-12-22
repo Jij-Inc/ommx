@@ -7,9 +7,10 @@
 //! while Lean proofs apply to every consistent view implementation.
 
 use crate::{
-    Coefficient, Constraint, ConstraintID, DecisionVariable, Equality, IndicatorPropagateError,
-    Kind, Linear, LinearError, OneHotConstraint, OneHotConstraintID, OneHotPropagateError,
-    OrderedMap, OrderedSet, Scalar, Sos1PropagateError, Tolerance, VariableID,
+    Bound, Coefficient, Constraint, ConstraintID, DecisionVariable, Equality,
+    IndicatorPropagateError, Kind, Linear, LinearError, OneHotConstraint, OneHotConstraintID,
+    OneHotPropagateError, OrderedMap, OrderedSet, Scalar, Sos1PropagateError, Tolerance,
+    VariableID,
 };
 
 /// Result of looking up a regular constraint row in a [`PromotionView`].
@@ -33,6 +34,14 @@ pub enum RegularRowLookup<N> {
 pub trait PromotionView<N> {
     /// Look up a decision variable's domain definition.
     fn decision_variable(&self, var_id: VariableID) -> Option<DecisionVariable<N>>;
+
+    /// Clip a decision variable's domain to `interval` and return the resulting
+    /// convex-hull bound, or `None` if `var_id` is absent or the clipped domain
+    /// is empty.
+    ///
+    /// Hosts with richer domain representations (such as `Kind::FiniteDomain`)
+    /// filter their exact value set here and return the tightened hull bound.
+    fn clip_variable_bound(&self, var_id: VariableID, interval: &Bound<N>) -> Option<Bound<N>>;
 
     /// Look up a decision variable's current fixed value, if any.
     fn fixed_value(&self, var_id: VariableID) -> Option<N>;

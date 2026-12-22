@@ -5747,91 +5747,115 @@ private theorem allocate_sos1_ids_and_bounds_loop_seq (lo : Std.U64)
           have hpne : p.1 ≠ k := fun h => by have := hgt p hp; rw [h] at this; exact Nat.lt_irrefl _ this
           exact ⟨p, (mapInsertList_mem_iff acc.sorted k (.Err e') p).mpr (Or.inr ⟨hp, hpne⟩), pl, hpl, hmem⟩)
         hok
-    | Ok cand =>
-      cases hst : stepN (some lo) (okCount acc.entries) with
-      | none =>
-        rw [hst] at hq; simp only [bind_ok] at hq
-        have heq := ok_eq_ok_iff.mp hq
-        rcases Prod.mk.inj heq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-        rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-        unfold collections.OrderedMap.insert at hok; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
-        set ent0 := core.result.Result.Err (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted k scnt)
-        set acc1 : collections.OrderedMap id.ConstraintID _ := ⟨(mapInsertList k ent0 acc.entries).2, _⟩
-        have hcnt : okCount acc1.entries = okCount acc.entries := by
-          change okCount (mapInsertList k ent0 acc.entries).2 = _
-          rw [mapInsertList_gt_all k ent0 acc.entries hgt, okCount_append_err]
-        have hst1 : none = stepN (some lo) (okCount acc1.entries) := by rw [hcnt, hst]
-        rw [hst1] at hok
-        have hm := fun q => (mapInsertList_mem_iff acc.sorted k ent0 q).mp
-        exact ih htl acc1 tb
-          (fun p hp q hq => by rcases hm p hp with rfl | ⟨h, _⟩; exact hhd q hq; exact hsep p h q (List.mem_cons_of_mem _ hq))
-          htl_tb
-          (fun p hp pl hpl => by rw [hcnt]; rcases hm p hp with rfl | ⟨h, _⟩; cases hpl; exact hacc_bound p h pl hpl)
-          (fun q hq => by
-            rcases htb q hq with ⟨p, hp, pl, hpl, hmem⟩
-            have hpne : p.1 ≠ k := fun h => by have := hgt p hp; rw [h] at this; exact Nat.lt_irrefl _ this
-            exact ⟨p, (mapInsertList_mem_iff acc.sorted k ent0 p).mpr (Or.inr ⟨hp, hpne⟩), pl, hpl, hmem⟩)
-          hok
-      | some v =>
-        rw [hst] at hq
-        have hv_val := stepN_some_val lo (okCount acc.entries) v hst
-        simp only [lift, bind_ok] at hq
-        rcases bind_eq_ok hq with ⟨t3, ht3, hq⟩
-        rcases t3 with ⟨n1', tb1', ent'⟩
-        have hqe := ok_eq_ok_iff.mp hq
-        rcases Prod.mk.inj hqe with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-        rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-        rcases bind_eq_ok ht3 with ⟨tb2, hmtb, ht3⟩
-        unfold id.Sos1ConstraintID.new at ht3
-        have hsc : sos1.Sos1Constraint.Insts.CoreCloneClone.clone cand.sos1_constraint =
-            ok cand.sos1_constraint := by
-          unfold sos1.Sos1Constraint.Insts.CoreCloneClone.clone
-            collections.OrderedSet.Insts.CoreCloneClone.clone
-          cases cand.sos1_constraint; simp [bind_ok]
-        have hos : collections.OrderedSet.Insts.CoreCloneClone.clone id.ConstraintID.Insts.CoreCloneClone
-            cand.relaxed_constraint_ids = ok cand.relaxed_constraint_ids := rfl
-        rw [bind_ok, hsc, bind_ok, hos, bind_ok,
-            orderedMap_clone_eq_ok _ _ (fun _ => rfl), bind_ok,
-            orderedMap_clone_eq_ok _ _ bound_clone_eq_ok, bind_ok] at ht3
-        have hte := ok_eq_ok_iff.mp ht3
-        rcases Prod.mk.inj hte with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
-        unfold collections.OrderedMap.insert at hok; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
-        set pl_new : sos1_promotion.PlannedSos1BigM ℚ :=
-          { source_constraint_id := k, sos1_constraint_id := v,
-            sos1_constraint := cand.sos1_constraint,
-            relaxed_constraint_ids := cand.relaxed_constraint_ids,
-            fresh_selectors := cand.fresh_selectors,
-            tightened_bounds := cand.tightened_bounds }
-        set acc1 : collections.OrderedMap id.ConstraintID _ := ⟨(mapInsertList k (.Ok pl_new) acc.entries).2, _⟩
-        have hcnt : okCount acc1.entries = okCount acc.entries + 1 := by
-          change okCount (mapInsertList k (.Ok pl_new) acc.entries).2 = _
-          rw [mapInsertList_gt_all k (.Ok pl_new) acc.entries hgt, okCount_append_ok]
-        have hst1 : U64.checked_add v 1#u64 = stepN (some lo) (okCount acc1.entries) := by
-          rw [hcnt]; simp only [stepN, hst]
-        rw [hst1] at hok
-        have hm := fun q => (mapInsertList_mem_iff acc.sorted k (.Ok pl_new) q).mp
-        unfold sos1_promotion.merge_tightened_bounds_one collections.OrderedMap.iter at hmtb
-        rw [bind_ok] at hmtb
-        have htb2 := merge_tightened_bounds_one_loop_keys cand.tightened_bounds.entries tb
-          (fun u => ∃ p ∈ acc1.entries, ∃ pl, p.2 = .Ok pl ∧
-            (u ∈ pl.sos1_constraint.variables.entries ∨ ∃ m, (m, u) ∈ pl.fresh_selectors.entries))
-          (fun q hq => ⟨(k, .Ok pl_new),
-            (mapInsertList_mem_iff acc.sorted k (.Ok pl_new) (k, .Ok pl_new)).mpr (Or.inl rfl),
-            pl_new, rfl, hit_tb (k, .Ok cand) List.mem_cons_self cand rfl q hq⟩)
-          (fun q hq => by
-            rcases htb q hq with ⟨p, hp, pl, hpl, hmem⟩
-            have hpne : p.1 ≠ k := fun h => by have := hgt p hp; rw [h] at this; exact Nat.lt_irrefl _ this
-            exact ⟨p, (mapInsertList_mem_iff acc.sorted k (.Ok pl_new) p).mpr (Or.inr ⟨hp, hpne⟩), pl, hpl, hmem⟩)
-          hmtb
-        exact ih htl acc1 tb2
-          (fun p hp q hq => by rcases hm p hp with rfl | ⟨h, _⟩; exact hhd q hq; exact hsep p h q (List.mem_cons_of_mem _ hq))
-          htl_tb
-          (fun p hp pl hpl => by
-            rw [hcnt]
-            rcases hm p hp with rfl | ⟨h, _⟩
-            · dsimp only at hpl; injection hpl with hpl; subst hpl; dsimp only [pl_new]; omega
-            · have := hacc_bound p h pl hpl; omega)
-          htb2 hok
+      | Ok cand =>
+        rcases bind_eq_ok hq with ⟨rc, _, hq⟩
+        cases rc with
+        | Err m =>
+          have heq := ok_eq_ok_iff.mp hq
+          rcases Prod.mk.inj heq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+          unfold collections.OrderedMap.insert at hok; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
+          set ent0 := core.result.Result.Err (sos1_promotion.Sos1PromotionError.InfeasibleLinkBounds m)
+          set acc1 : collections.OrderedMap id.ConstraintID _ := ⟨(mapInsertList k ent0 acc.entries).2, _⟩
+          have hcnt : okCount acc1.entries = okCount acc.entries := by
+            change okCount (mapInsertList k ent0 acc.entries).2 = _
+            rw [mapInsertList_gt_all k ent0 acc.entries hgt, okCount_append_err]
+          rw [← hcnt] at hok
+          have hm := fun q => (mapInsertList_mem_iff acc.sorted k ent0 q).mp
+          exact ih htl acc1 tb
+            (fun p hp q hq => by rcases hm p hp with rfl | ⟨h, _⟩; exact hhd q hq; exact hsep p h q (List.mem_cons_of_mem _ hq))
+            htl_tb
+            (fun p hp pl hpl => by rw [hcnt]; rcases hm p hp with rfl | ⟨h, _⟩; cases hpl; exact hacc_bound p h pl hpl)
+            (fun q hq => by
+              rcases htb q hq with ⟨p, hp, pl, hpl, hmem⟩
+              have hpne : p.1 ≠ k := fun h => by have := hgt p hp; rw [h] at this; exact Nat.lt_irrefl _ this
+              exact ⟨p, (mapInsertList_mem_iff acc.sorted k ent0 p).mpr (Or.inr ⟨hp, hpne⟩), pl, hpl, hmem⟩)
+            hok
+        | Ok _ =>
+          cases hst : stepN (some lo) (okCount acc.entries) with
+          | none =>
+            rw [hst] at hq; simp only [bind_ok] at hq
+            have heq := ok_eq_ok_iff.mp hq
+            rcases Prod.mk.inj heq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+            rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+            unfold collections.OrderedMap.insert at hok; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
+            set ent0 := core.result.Result.Err (sos1_promotion.Sos1PromotionError.ConstraintIDExhausted k scnt)
+            set acc1 : collections.OrderedMap id.ConstraintID _ := ⟨(mapInsertList k ent0 acc.entries).2, _⟩
+            have hcnt : okCount acc1.entries = okCount acc.entries := by
+              change okCount (mapInsertList k ent0 acc.entries).2 = _
+              rw [mapInsertList_gt_all k ent0 acc.entries hgt, okCount_append_err]
+            have hst1 : none = stepN (some lo) (okCount acc1.entries) := by rw [hcnt, hst]
+            rw [hst1] at hok
+            have hm := fun q => (mapInsertList_mem_iff acc.sorted k ent0 q).mp
+            exact ih htl acc1 tb
+              (fun p hp q hq => by rcases hm p hp with rfl | ⟨h, _⟩; exact hhd q hq; exact hsep p h q (List.mem_cons_of_mem _ hq))
+              htl_tb
+              (fun p hp pl hpl => by rw [hcnt]; rcases hm p hp with rfl | ⟨h, _⟩; cases hpl; exact hacc_bound p h pl hpl)
+              (fun q hq => by
+                rcases htb q hq with ⟨p, hp, pl, hpl, hmem⟩
+                have hpne : p.1 ≠ k := fun h => by have := hgt p hp; rw [h] at this; exact Nat.lt_irrefl _ this
+                exact ⟨p, (mapInsertList_mem_iff acc.sorted k ent0 p).mpr (Or.inr ⟨hp, hpne⟩), pl, hpl, hmem⟩)
+              hok
+          | some v =>
+            rw [hst] at hq
+            have hv_val := stepN_some_val lo (okCount acc.entries) v hst
+            simp only [lift, bind_ok] at hq
+            rcases bind_eq_ok hq with ⟨t3, ht3, hq⟩
+            rcases t3 with ⟨n1', tb1', ent'⟩
+            have hqe := ok_eq_ok_iff.mp hq
+            rcases Prod.mk.inj hqe with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+            rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+            rcases bind_eq_ok ht3 with ⟨tb2, hmtb, ht3⟩
+            unfold id.Sos1ConstraintID.new at ht3
+            have hsc : sos1.Sos1Constraint.Insts.CoreCloneClone.clone cand.sos1_constraint =
+                ok cand.sos1_constraint := by
+              unfold sos1.Sos1Constraint.Insts.CoreCloneClone.clone
+                collections.OrderedSet.Insts.CoreCloneClone.clone
+              cases cand.sos1_constraint; simp [bind_ok]
+            have hos : collections.OrderedSet.Insts.CoreCloneClone.clone id.ConstraintID.Insts.CoreCloneClone
+                cand.relaxed_constraint_ids = ok cand.relaxed_constraint_ids := rfl
+            rw [bind_ok, hsc, bind_ok, hos, bind_ok,
+                orderedMap_clone_eq_ok _ _ (fun _ => rfl), bind_ok,
+                orderedMap_clone_eq_ok _ _ bound_clone_eq_ok, bind_ok] at ht3
+            have hte := ok_eq_ok_iff.mp ht3
+            rcases Prod.mk.inj hte with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
+            unfold collections.OrderedMap.insert at hok; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at hok
+            set pl_new : sos1_promotion.PlannedSos1BigM ℚ :=
+              { source_constraint_id := k, sos1_constraint_id := v,
+                sos1_constraint := cand.sos1_constraint,
+                relaxed_constraint_ids := cand.relaxed_constraint_ids,
+                fresh_selectors := cand.fresh_selectors,
+                tightened_bounds := cand.tightened_bounds }
+            set acc1 : collections.OrderedMap id.ConstraintID _ := ⟨(mapInsertList k (.Ok pl_new) acc.entries).2, _⟩
+            have hcnt : okCount acc1.entries = okCount acc.entries + 1 := by
+              change okCount (mapInsertList k (.Ok pl_new) acc.entries).2 = _
+              rw [mapInsertList_gt_all k (.Ok pl_new) acc.entries hgt, okCount_append_ok]
+            have hst1 : U64.checked_add v 1#u64 = stepN (some lo) (okCount acc1.entries) := by
+              rw [hcnt]; simp only [stepN, hst]
+            rw [hst1] at hok
+            have hm := fun q => (mapInsertList_mem_iff acc.sorted k (.Ok pl_new) q).mp
+            unfold sos1_promotion.merge_tightened_bounds_one collections.OrderedMap.iter at hmtb
+            rw [bind_ok] at hmtb
+            have htb2 := merge_tightened_bounds_one_loop_keys cand.tightened_bounds.entries tb
+              (fun u => ∃ p ∈ acc1.entries, ∃ pl, p.2 = .Ok pl ∧
+                (u ∈ pl.sos1_constraint.variables.entries ∨ ∃ m, (m, u) ∈ pl.fresh_selectors.entries))
+              (fun q hq => ⟨(k, .Ok pl_new),
+                (mapInsertList_mem_iff acc.sorted k (.Ok pl_new) (k, .Ok pl_new)).mpr (Or.inl rfl),
+                pl_new, rfl, hit_tb (k, .Ok cand) List.mem_cons_self cand rfl q hq⟩)
+              (fun q hq => by
+                rcases htb q hq with ⟨p, hp, pl, hpl, hmem⟩
+                have hpne : p.1 ≠ k := fun h => by have := hgt p hp; rw [h] at this; exact Nat.lt_irrefl _ this
+                exact ⟨p, (mapInsertList_mem_iff acc.sorted k (.Ok pl_new) p).mpr (Or.inr ⟨hp, hpne⟩), pl, hpl, hmem⟩)
+              hmtb
+            exact ih htl acc1 tb2
+              (fun p hp q hq => by rcases hm p hp with rfl | ⟨h, _⟩; exact hhd q hq; exact hsep p h q (List.mem_cons_of_mem _ hq))
+              htl_tb
+              (fun p hp pl hpl => by
+                rw [hcnt]
+                rcases hm p hp with rfl | ⟨h, _⟩
+                · dsimp only at hpl; injection hpl with hpl; subst hpl; dsimp only [pl_new]; omega
+                · have := hacc_bound p h pl hpl; omega)
+              htb2 hok
 
 private theorem plannedSos1BigM_clone_eq_ok (pl : sos1_promotion.PlannedSos1BigM ℚ) :
     sos1_promotion.PlannedSos1BigM.Insts.CoreCloneClone.clone ratScalar.corecloneCloneInst pl = ok pl := by
@@ -6259,11 +6283,20 @@ private theorem plan_reify_sos1_wf_aux
             simp only [uncurry_apply_pair] at h
             cases r with
             | Ok _ =>
-              have heq := ok_eq_ok_iff.mp hq4
-              rcases Prod.mk.inj heq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-              rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-              unfold collections.OrderedMap.insert at h; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at h
-              exact ih _ tb0 o1 tb1 h0 h
+              rcases bind_eq_ok hq4 with ⟨rc, _, hq4⟩
+              cases rc with
+              | Err _ =>
+                have heq := ok_eq_ok_iff.mp hq4
+                rcases Prod.mk.inj heq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+                rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+                unfold collections.OrderedMap.insert at h; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at h
+                exact ih _ tb0 o1 tb1 h0 h
+              | Ok _ =>
+                have heq := ok_eq_ok_iff.mp hq4
+                rcases Prod.mk.inj heq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+                rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+                unfold collections.OrderedMap.insert at h; simp only [constraintID_raw_id, bind_ok, uncurry_apply_pair] at h
+                exact ih _ tb0 o1 tb1 h0 h
             | Err _ =>
               rcases bind_eq_ok hq4 with ⟨_, _, hq4⟩
               have heq := ok_eq_ok_iff.mp hq4
@@ -6304,7 +6337,8 @@ theorem reify_promote_sos1_preserves_wellFormed
   | Ok plan =>
     have hpi := plan_reify_sos1_view_internal
       (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
-      inst inst (instance_view_consistent inst) hwf request hrplan
+      inst inst (FullFeasible inst) (fun _ h => h) (instance_clip_variable_bound_sound inst)
+      (instance_view_consistent inst) hwf request hrplan
     dsimp only [Sos1PlanInternalSpec] at hpi
     rcases hpi with ⟨_, _, hprom_val, hpw, _, hprom_ge, hprom_disj, htb_spec, _, _, _⟩
     dsimp only [ValidPlannedSos1, Sos1CandidateSound] at hprom_val

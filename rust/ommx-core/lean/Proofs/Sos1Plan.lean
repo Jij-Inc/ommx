@@ -26,6 +26,13 @@ namespace OmmxCore.Proofs
 
 open Aeneas Aeneas.Std Result OmmxCore OmmxCore.Spec OmmxCore.Spec.BTreeModel
 
+/-- Decision-variable kinds allowed as SOS1 Big-M promotion members:
+`Continuous`, `Integer`, `Binary`, and `FiniteDomain` (excluding `SemiContinuous`
+and `SemiInteger`). -/
+def Sos1MemberKind : decision_variable.Kind → Prop
+  | .SemiContinuous | .SemiInteger => False
+  | .Continuous | .Integer | .Binary | .FiniteDomain => True
+
 /-! ## Section 1: Exact `Bound.intersection`, `DecisionVariable.clip_bound_exact`, and clone helpers -/
 
 theorem bound_clone_rat_eq (b : bound.Bound ℚ) :
@@ -326,8 +333,8 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
     {interval b : bound.Bound ℚ}
     (h : decision_variable.DecisionVariable.clip_bound_exact ratScalar dv interval = ok (some b)) :
     ValidBound b ∧
-    (SupportedKind dv.kind → ∀ v, BoundHolds b v → BoundHolds dv.bound v) ∧
-    (SupportedKind dv.kind → ∀ v, DomainHolds dv v →
+    (Sos1MemberKind dv.kind → ∀ v, BoundHolds b v → BoundHolds dv.bound v) ∧
+    (Sos1MemberKind dv.kind → ∀ v, DomainHolds dv v →
       BoundHolds interval v →
       BoundHolds b v) := by
   unfold decision_variable.DecisionVariable.clip_bound_exact at h
@@ -370,8 +377,8 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
     | SemiContinuous =>
       rw [hk] at h
       have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
-      exact ⟨hinter_val, fun hs => by simp [SupportedKind] at hs,
-        fun hs => by simp [SupportedKind] at hs⟩
+      exact ⟨hinter_val, fun hs => by simp [Sos1MemberKind] at hs,
+        fun hs => by simp [Sos1MemberKind] at hs⟩
     | SemiInteger =>
       rw [hk] at h
       rcases bind_eq_ok h with ⟨oi, hoi, h⟩
@@ -379,15 +386,35 @@ theorem clip_bound_exact_some_spec {dv : decision_variable.DecisionVariable ℚ}
       | none =>
         simp only [bound_zero_rat, bind_ok] at h
         have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
-        exact ⟨by simp [ValidBound], fun hs => by simp [SupportedKind] at hs,
-          fun hs => by simp [SupportedKind] at hs⟩
+        exact ⟨by simp [ValidBound], fun hs => by simp [Sos1MemberKind] at hs,
+          fun hs => by simp [Sos1MemberKind] at hs⟩
       | some b0 =>
         have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
         have ⟨hb_val, _, _⟩ := integer_bound_exact_some_spec hoi
-        exact ⟨hb_val, fun hs => by simp [SupportedKind] at hs,
-          fun hs => by simp [SupportedKind] at hs⟩
+        exact ⟨hb_val, fun hs => by simp [Sos1MemberKind] at hs,
+          fun hs => by simp [Sos1MemberKind] at hs⟩
     | FiniteDomain =>
-      rw [hk] at h; cases ok_eq_ok_iff.mp h
+      rw [hk] at h
+      have hb := Option.some.inj (ok_eq_ok_iff.mp h); subst hb
+      exact ⟨hinter_val, fun _ v hv => ((hinter_iff v).mp hv).1,
+        fun _ v hd hi => (hinter_iff v).mpr ⟨by simpa [DomainHolds, hk] using hd, hi⟩⟩
+
+theorem instance_clip_variable_bound_sound (inst : instance.Instance ℚ) :
+    ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).clip_variable_bound
+        inst v interval = ok (some b) →
+      ∀ x, FullFeasible inst x → BoundHolds interval (x v) → BoundHolds b (x v) := by
+  intro v dv interval b hdv hfd h x hf hint
+  unfold instance.Instance.Insts.Ommx_corePromotionPromotionView
+    instance.Instance.Insts.Ommx_corePromotionPromotionView.clip_variable_bound
+    collections.OrderedMap.get at h
+  simp only [variableID_raw_id, bind_ok] at h
+  rw [(mapLookup_eq_some_iff inst.decision_variables.sorted v dv).mpr hdv] at h
+  dsimp only at h
+  exact (clip_bound_exact_some_spec h).2.2 (by simp [Sos1MemberKind, hfd])
+    (x v) (hf.1 (v, dv) hdv) hint
 
 /-! ## Section 2: Native SOS1 Big-M promotion planner -/
 
@@ -1246,7 +1273,7 @@ private def LinkBoundEntryInv (inst : instance.Instance ℚ)
       (v, claim) ∈ claims.entries ∧
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) ∧
       (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-      (SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds interval (x v)) ∧
+      (Sos1MemberKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds interval (x v)) ∧
       (0 ≤ (match dv_s.bound.upper with | none => (1 : ℚ) | some u => u) →
         (interval.lower = dv.bound.lower ∨
           ∃ l, interval.lower = some l ∧ l ≤ 0 ∧ ∀ cur, dv.bound.lower = some cur → cur ≤ l) ∧
@@ -1257,7 +1284,7 @@ private def LinkBoundEntryInv (inst : instance.Instance ℚ)
       (m, claim) ∈ claims.entries ∧
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (v, ul, ll)) ∧
       interval.upper = some (match dv.bound.upper with | none => (1 : ℚ) | some u => u) ∧
-      ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+      ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → Sos1MemberKind dv_m.kind) →
         ∀ x, FullFeasible inst x → (x m ≠ 0 → x v = 1) → BoundHolds interval (x v))))
 
 private theorem clone_bound_upper_or_rat (b : bound.Bound ℚ) (d : ℚ) :
@@ -1420,7 +1447,7 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                           · cases ok_eq_ok_iff.mp hrb5
                       have ⟨ht1_holds, ht1_orig⟩ := tighten_one_link_side_spec pvInst view inst hvc hne_ms hrt1
                       have ⟨ht2_holds, ht2_orig⟩ := tighten_one_link_side_spec pvInst view inst hvc hne_ms hrt2
-                      have hb5_holds : SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds b5 (x member) := by
+                      have hb5_holds : Sos1MemberKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds b5 (x member) := by
                         intro hsp x hf
                         have hdom_m := hf.1 (member, dv) hdv_m_mem
                         have hdom_s := hf.1 (selector, dv1) hdv_s_mem
@@ -1434,10 +1461,11 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                             simp only [sel_upper, hdu]
                             have := hdom_s.2.2; simpa [hdu] using this
                         have hxm_bh : BoundHolds { lower := dv.bound.lower, upper := dv.bound.upper } (x member) := by
-                          cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_m hsp
+                          cases hk : dv.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hdom_m hsp
                           · exact hdom_m
                           · exact hdom_m.2
                           · exact hdom_m.2
+                          · exact hdom_m
                         have hxm_int : dv.kind = .Integer → (x member).den = 1 := by
                           intro hk; simp [DomainHolds, hk] at hdom_m; exact hdom_m.1
                         rw [hb5_eq]
@@ -1479,7 +1507,7 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                           (if b6 = true then ok dv1.bound.lower
                            else do let t ← ratScalar.corecloneCloneInst.clone (1 : ℚ); ok (some t)) =
                             ok sel_lo ∧
-                          ((∀ dv_m, (member, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+                          ((∀ dv_m, (member, dv_m) ∈ inst.decision_variables.entries → Sos1MemberKind dv_m.kind) →
                             ∀ x, FullFeasible inst x → (x member ≠ 0 → x selector = 1) →
                               match sel_lo with | none => True | some l => l ≤ x selector) := by
                         cases b6 with
@@ -1513,7 +1541,7 @@ private theorem collect_sos1_link_bounds_loop_spec {V : Type}
                             · have := ok_eq_ok_iff.mp hrb7; injection this with this; subst this
                               exact ⟨hle, rfl⟩
                             · cases ok_eq_ok_iff.mp hrb7
-                        have hb7_holds : (∀ dv_m, (member, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
+                        have hb7_holds : (∀ dv_m, (member, dv_m) ∈ inst.decision_variables.entries → Sos1MemberKind dv_m.kind) →
                             ∀ x, FullFeasible inst x →
                             (x member ≠ 0 → x selector = 1) → BoundHolds b7 (x selector) := by
                           intro hsp_m x hf himp
@@ -1709,42 +1737,43 @@ private theorem clip_bound_exact_binary_subset_unit
           | some l => simpa [ValidBound, hl, hu] using hb_val
         exact (hsub u huin).1
 
-private def ClipBoundInv (inst : instance.Instance ℚ)
+private def ClipBoundInv (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
     (claims : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
     (var_id : id.VariableID) (b : bound.Bound ℚ) : Prop :=
   ValidBound b ∧
   ∃ dv, (var_id, dv) ∈ inst.decision_variables.entries ∧
-    (SupportedKind dv.kind → ∀ v, BoundHolds b v → BoundHolds dv.bound v) ∧
+    (Sos1MemberKind dv.kind → ∀ v, BoundHolds b v → BoundHolds dv.bound v) ∧
     (dv.kind = .Binary → (∀ l0, b.lower = some l0 → l0 ≤ 1) ∧ (∀ u0, b.upper = some u0 → 0 ≤ u0)) ∧
     ((∃ claim s ul ll dv_s,
         (var_id, claim) ∈ claims.entries ∧
         sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) ∧
         (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-        (SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds b (x var_id)) ∧
-        (0 ≤ (match dv_s.bound.upper with | none => (1 : ℚ) | some u => u) →
-          (dv.kind = .Continuous ∨ dv.kind = .Integer) → MemberOriginInv dv b)) ∨
+        (Sos1MemberKind dv.kind → ∀ x, HostFeasible x → BoundHolds b (x var_id))) ∨
      (dv.kind = .Binary ∧
       ∃ m claim ul ll,
         (m, claim) ∈ claims.entries ∧
         sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (var_id, ul, ll)) ∧
-        ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
-          ∀ x, FullFeasible inst x → (x m ≠ 0 → x var_id = 1) → BoundHolds b (x var_id))))
+        ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → Sos1MemberKind dv_m.kind) →
+          ∀ x, HostFeasible x → (x m ≠ 0 → x var_id = 1) → BoundHolds b (x var_id))))
 
 private theorem clip_link_bounds_loop_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst)
     (claims : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
     (l : List (id.VariableID × bound.Bound ℚ))
     (hlinv : ∀ p ∈ l, LinkBoundEntryInv inst claims p.1 p.2)
     (prep out : collections.OrderedMap id.VariableID (bound.Bound ℚ))
-    (hpinv : ∀ p ∈ prep.entries, ClipBoundInv inst claims p.1 p.2)
+    (hpinv : ∀ p ∈ prep.entries, ClipBoundInv inst HostFeasible claims p.1 p.2)
     (hok : sos1_promotion.clip_link_bounds_loop ratScalar pvInst l view prep = ok (.Ok out)) :
-    (∀ p ∈ out.entries, ClipBoundInv inst claims p.1 p.2) ∧
+    (∀ p ∈ out.entries, ClipBoundInv inst HostFeasible claims p.1 p.2) ∧
     (∀ k, (∃ b0, (k, b0) ∈ prep.entries) → ∃ b1, (k, b1) ∈ out.entries) ∧
-    (∀ s b_s, (s, b_s) ∈ l →
-      ∀ dv_s, (s, dv_s) ∈ inst.decision_variables.entries → dv_s.kind = .Binary →
-      b_s.upper = some (match dv_s.bound.upper with | none => (1 : ℚ) | some u => u) →
-      0 ≤ (match dv_s.bound.upper with | none => (1 : ℚ) | some u => u)) ∧
     (∀ s b_s, (s, b_s) ∈ l →
       ∀ dv_s, (s, dv_s) ∈ inst.decision_variables.entries → dv_s.kind = .Binary →
       (∀ l0, (effBound out s dv_s.bound).lower = some l0 → l0 ≤ 1) ∧
@@ -1754,7 +1783,7 @@ private theorem clip_link_bounds_loop_spec {V : Type}
     unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next at hok
     simp only [bind_ok, uncurry_apply_pair] at hok
     have hp := ok_eq_ok_iff.mp hok; injection hp with hp; subst hp
-    exact ⟨hpinv, (fun _ h => h), (fun _ _ hm => by cases hm), (fun _ _ hm => by cases hm)⟩
+    exact ⟨hpinv, (fun _ h => h), (fun _ _ hm => by cases hm)⟩
   | cons p rest ih =>
     rcases p with ⟨var_id, interval⟩
     unfold sos1_promotion.clip_link_bounds_loop collections.MapIter.next at hok
@@ -1773,67 +1802,48 @@ private theorem clip_link_bounds_loop_spec {V : Type}
       | none => dsimp only at hok; cases ok_eq_ok_iff.mp hok
       | some b =>
         dsimp only at hok
-        have ⟨hb_val, hb_sub, hb_from⟩ := clip_bound_exact_some_spec ho2
-        have hbin_nn : dv.kind = .Binary →
-            interval.upper = some (match dv.bound.upper with | none => (1 : ℚ) | some u => u) →
-            0 ≤ (match dv.bound.upper with | none => (1 : ℚ) | some u => u) := by
-          intro hbk hiu
-          unfold decision_variable.DecisionVariable.clip_bound_exact at ho2
-          rcases bind_eq_ok ho2 with ⟨oi, hoi, ho2'⟩
-          cases oi with
-          | none => cases ok_eq_ok_iff.mp ho2'
-          | some inter =>
-            dsimp only at ho2'
-            have ⟨_, hinter_iff⟩ := bound_intersection_some_spec hoi
-            unfold decision_variable.Kind.consistent_bound_exact at ho2'
-            rw [hbk] at ho2'; dsimp only at ho2'
-            unfold bound.Bound.of_binary at ho2'
-            simp only [ratScalar_zero, ratScalar_one, bind_ok] at ho2'
-            rcases bind_eq_ok ho2' with ⟨ob2, hob2, ho2''⟩
-            cases ob2 with
-            | none => cases ok_eq_ok_iff.mp ho2''
-            | some inter2 =>
-              have ⟨hval2, hinter2_iff⟩ := bound_intersection_some_spec hob2
-              have hq_ex : ∃ q, BoundHolds inter2 q := by
-                cases hl : inter2.lower with
-                | none =>
-                  cases hu : inter2.upper with
-                  | none => exact ⟨0, by simp [BoundHolds, hl, hu]⟩
-                  | some u => exact ⟨u, by simp [BoundHolds, hl, hu]⟩
-                | some l =>
-                  refine ⟨l, by simp [hl], ?_⟩
-                  cases hu : inter2.upper with
-                  | none => trivial
-                  | some u => simpa [ValidBound, hl, hu] using hval2
-              rcases hq_ex with ⟨q, hq⟩
-              have hq_bin := ((hinter2_iff q).mp hq).2
-              have hq_int := ((hinter_iff q).mp ((hinter2_iff q).mp hq).1).2
-              have hq_ge0 : 0 ≤ q := hq_bin.1
-              have hq_le : q ≤ (match dv.bound.upper with | none => (1 : ℚ) | some u => u) := by
-                have := hq_int.2; simpa [hiu] using this
-              linarith
-        have hb_inv : ClipBoundInv inst claims var_id b := by
+        have hvc_clip := hvc.2.2.2.2.2.2 var_id interval
+        rw [hdv] at hvc_clip; dsimp only at hvc_clip
+        have hclip_props :
+            ValidBound b ∧
+            (Sos1MemberKind dv.kind → ∀ v, BoundHolds b v → BoundHolds dv.bound v) ∧
+            (Sos1MemberKind dv.kind → ∀ x, HostFeasible x → BoundHolds interval (x var_id) → BoundHolds b (x var_id)) ∧
+            (dv.kind = .Binary → (∀ l0, b.lower = some l0 → l0 ≤ 1) ∧ (∀ u0, b.upper = some u0 → 0 ≤ u0)) := by
+          cases hk : dv.kind with
+          | FiniteDomain =>
+            rw [hk] at hvc_clip; dsimp only at hvc_clip
+            rcases hvc_clip with ⟨oc, hoc, hspec⟩
+            rw [ho2] at hoc; have hoc_eq := ok_eq_ok_iff.mp hoc
+            rcases hspec b hoc_eq.symm with ⟨hb_val, hb_sub_both⟩
+            exact ⟨hb_val, fun _ v hv => (hb_sub_both v hv).1,
+              fun _ x hx hi => hclip var_id dv interval b hdv_mem hk ho2 x hx hi,
+              fun hbin => by cases hbin⟩
+          | Continuous | Integer | Binary | SemiContinuous | SemiInteger =>
+            rw [hk] at hvc_clip; dsimp only at hvc_clip
+            have ho2' : decision_variable.DecisionVariable.clip_bound_exact ratScalar dv interval = ok (some b) :=
+              hvc_clip.symm.trans ho2
+            have ⟨hb_val, hb_sub, hb_from⟩ := clip_bound_exact_some_spec ho2'
+            refine ⟨hb_val,
+              fun hsp => hb_sub (by rw [hk]; exact hsp),
+              fun hsp x hx hi => hb_from (by rw [hk]; exact hsp) (x var_id) ((hrelax x hx).1 (var_id, dv) hdv_mem) hi,
+              fun hbin => let ⟨_, hl1, hu0⟩ := clip_bound_exact_binary_subset_unit (hk.trans hbin) ho2'; ⟨hl1, hu0⟩⟩
+        rcases hclip_props with ⟨hb_val, hb_sub, hb_from, hb_bin_u⟩
+        have hb_inv : ClipBoundInv inst HostFeasible claims var_id b := by
           rcases hcur with ⟨_, dv0, hdv0_mem, hdisj⟩
           have hdv_eq : dv0 = dv := by
             have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted var_id dv0).mpr hdv0_mem
             rw [hdv] at h1; exact (Option.some.inj h1).symm
           subst hdv_eq
-          refine ⟨hb_val, dv0, hdv_mem, hb_sub,
-            fun hbk => let ⟨_, hl1, hu0⟩ := clip_bound_exact_binary_subset_unit hbk ho2; ⟨hl1, hu0⟩, ?_⟩
-          rcases hdisj with ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb, hint_holds, hint_orig⟩ |
+          refine ⟨hb_val, dv0, hdv_mem, hb_sub, hb_bin_u, ?_⟩
+          rcases hdisj with ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb, hint_holds, _⟩ |
                             ⟨hbin, m, claim, ul, ll, hcm, hls, _, hint_holds⟩
           · left
-            refine ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb, ?_, ?_⟩
-            · intro hsp x hf
-              exact hb_from hsp (x var_id) (hf.1 (var_id, dv0) hdv_mem) (hint_holds hsp x hf)
-            · intro hsu_nn hci
-              rcases hint_orig hsu_nn with ⟨hlo_o, hhi_o⟩
-              exact clip_member_origin_inv hci hlo_o hhi_o ho2
+            exact ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb,
+              fun hsp x hx => hb_from hsp x hx (hint_holds hsp x (hrelax x hx))⟩
           · right
-            refine ⟨hbin, m, claim, ul, ll, hcm, hls, ?_⟩
-            intro hsp_m x hf himp
-            exact hb_from (by simp [SupportedKind, hbin]) (x var_id) (hf.1 (var_id, dv0) hdv_mem)
-              (hint_holds hsp_m x hf himp)
+            exact ⟨hbin, m, claim, ul, ll, hcm, hls,
+              fun hsp_m x hx himp => hb_from (by simp [Sos1MemberKind, hbin]) x hx
+                (hint_holds hsp_m x (hrelax x hx) himp)⟩
         unfold decision_variable.DecisionVariable.impl.bound at hok
         simp only [bind_ok] at hok
         rcases bound_eq_ref_rat_iff b dv.bound with ⟨b2, hb2_eq, hb2_imp⟩
@@ -1842,16 +1852,8 @@ private theorem clip_link_bounds_loop_spec {V : Type}
         | true =>
           rw [if_pos rfl] at hok
           have hbeq : b = dv.bound := hb2_imp rfl
-          rcases ih hrest_inv prep hpinv hok with ⟨hout_inv, hmono, hrest_nn, hrest_unit⟩
-          refine ⟨hout_inv, hmono, ?_, ?_⟩
-          · intro s b_s hm dv_s hds hdsb hsu
-            rcases List.mem_cons.mp hm with heq | hm'
-            · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
-              have : dv_s = dv := by
-                have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted s dv_s).mpr hds
-                rw [hdv] at h1; exact (Option.some.inj h1).symm
-              subst this; exact hbin_nn hdsb hsu
-            · exact hrest_nn s b_s hm' dv_s hds hdsb hsu
+          rcases ih hrest_inv prep hpinv hok with ⟨hout_inv, hmono, hrest_unit⟩
+          refine ⟨hout_inv, hmono, ?_⟩
           · intro s b_s hm dv_s hds hdsb
             rcases List.mem_cons.mp hm with heq | hm'
             · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
@@ -1863,7 +1865,7 @@ private theorem clip_link_bounds_loop_spec {V : Type}
               cases hlu_o : mapLookup s out.entries with
               | none =>
                 rw [← hbeq]
-                exact let ⟨_, hl1, hu0⟩ := clip_bound_exact_binary_subset_unit hdsb ho2; ⟨hl1, hu0⟩
+                exact hb_bin_u hdsb
               | some b_o =>
                 rcases hout_inv (s, b_o) ((mapLookup_eq_some_iff out.sorted s b_o).mp hlu_o) with
                   ⟨_, dv', hdv', _, hbin_u, _⟩
@@ -1901,16 +1903,8 @@ private theorem clip_link_bounds_loop_spec {V : Type}
             · subst hkeq; simp at hlu; subst hlu; exact hb_inv
             · simp [hkeq] at hlu
               exact hpinv (k, v) ((mapLookup_eq_some_iff prep.sorted k v).mp hlu)) hok with
-            ⟨hout_inv, hmono, hrest_nn, hrest_unit⟩
-          refine ⟨hout_inv, fun k hk => hmono k (hprep1_mem k hk), ?_, ?_⟩
-          · intro s b_s hm dv_s hds hdsb hsu
-            rcases List.mem_cons.mp hm with heq | hm'
-            · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
-              have : dv_s = dv := by
-                have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted s dv_s).mpr hds
-                rw [hdv] at h1; exact (Option.some.inj h1).symm
-              subst this; exact hbin_nn hdsb hsu
-            · exact hrest_nn s b_s hm' dv_s hds hdsb hsu
+            ⟨hout_inv, hmono, hrest_unit⟩
+          refine ⟨hout_inv, fun k hk => hmono k (hprep1_mem k hk), ?_⟩
           · intro s b_s hm dv_s hds hdsb
             rcases List.mem_cons.mp hm with heq | hm'
             · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
@@ -1927,6 +1921,13 @@ private theorem clip_link_bounds_loop_spec {V : Type}
 
 private theorem prepare_sos1_link_bounds_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst)
     {claims : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim}
     {prepared : collections.OrderedMap id.VariableID (bound.Bound ℚ)}
@@ -1934,19 +1935,18 @@ private theorem prepare_sos1_link_bounds_spec {V : Type}
     (∀ p ∈ prepared.entries,
       ValidBound p.2 ∧
       ∃ dv, (p.1, dv) ∈ inst.decision_variables.entries ∧
-        (SupportedKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
+        (Sos1MemberKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
         ((∃ claim s ul ll dv_s,
             (p.1, claim) ∈ claims.entries ∧
             sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) ∧
             (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-            (SupportedKind dv.kind → ∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
-            ((dv.kind = .Continuous ∨ dv.kind = .Integer) → MemberOriginInv dv p.2)) ∨
+            (Sos1MemberKind dv.kind → ∀ x, HostFeasible x → BoundHolds p.2 (x p.1))) ∨
          (dv.kind = .Binary ∧
           ∃ m claim ul ll,
             (m, claim) ∈ claims.entries ∧
             sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (p.1, ul, ll)) ∧
-            ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → SupportedKind dv_m.kind) →
-              ∀ x, FullFeasible inst x → (x m ≠ 0 → x p.1 = 1) → BoundHolds p.2 (x p.1))))) ∧
+            ((∀ dv_m, (m, dv_m) ∈ inst.decision_variables.entries → Sos1MemberKind dv_m.kind) →
+              ∀ x, HostFeasible x → (x m ≠ 0 → x p.1 = 1) → BoundHolds p.2 (x p.1))))) ∧
     (∀ m claim s ul ll, (m, claim) ∈ claims.entries →
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) →
       m ≠ s ∧ s ∉ claims.entries.map Prod.fst ∧
@@ -1974,29 +1974,13 @@ private theorem prepare_sos1_link_bounds_spec {V : Type}
     unfold sos1_promotion.clip_link_bounds collections.OrderedMap.new
       collections.OrderedMap.iter at hok
     simp only [bind_ok] at hok
-    rcases clip_link_bounds_loop_spec pvInst view inst hvc claims link_bounds.entries
-      hlb_inv ⟨[], List.Pairwise.nil⟩ prepared (fun _ h => by cases h) hok with
-      ⟨hprep_inv, _, hsel_nn, hsel_unit⟩
+    rcases clip_link_bounds_loop_spec pvInst view inst HostFeasible hrelax hclip hvc claims
+      link_bounds.entries hlb_inv ⟨[], List.Pairwise.nil⟩ prepared (fun _ h => by cases h) hok with
+      ⟨hprep_inv, _, hsel_unit⟩
     refine ⟨?_, fun m c s ul ll hm hls => ?_⟩
     · intro p hp
       rcases hprep_inv p hp with ⟨hv, dv, hdv, hsub, _, hdisj⟩
-      refine ⟨hv, dv, hdv, hsub, ?_⟩
-      rcases hdisj with ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb, hholds, horig⟩ | hright
-      · left
-        refine ⟨claim, s, ul, ll, dv_s, hcm, hls, hds, hdsb, hholds, fun hci => horig ?_ hci⟩
-        rcases (hsel_info p.1 claim s ul ll hcm hls).2.2.2.1 with ⟨b_s, hbs_mem⟩
-        rcases hlb_inv (s, b_s) hbs_mem with ⟨_, dv_s', hds', hds_disj⟩
-        have hdv_eq : dv_s' = dv_s := by
-          have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted s dv_s').mpr hds'
-          have h2 := (mapLookup_eq_some_iff inst.decision_variables.sorted s dv_s).mpr hds
-          rw [h1] at h2; exact Option.some.inj h2
-        subst hdv_eq
-        rcases hds_disj with ⟨c', _, _, _, _, hc'm, _, _, _, _, _⟩ | ⟨_, _, _, _, _, _, _, hbu, _⟩
-        · exfalso
-          exact (hsel_info p.1 claim s ul ll hcm hls).2.2.1
-            (List.mem_map.mpr ⟨(s, c'), hc'm, rfl⟩)
-        · exact hsel_nn s b_s hbs_mem dv_s' hds' hdsb hbu
-      · exact Or.inr hright
+      exact ⟨hv, dv, hdv, hsub, hdisj⟩
     · rcases hsel_info m c s ul ll hm hls with ⟨_, hne, hnc, ⟨b_s, hbs_mem⟩, huniq⟩
       exact ⟨hne, hnc, fun dv_s hds hdsb => hsel_unit s b_s hbs_mem dv_s hds hdsb, huniq⟩
 
@@ -2266,31 +2250,33 @@ private theorem selector_bound_covers_member_spec
           exact hseo_f hso
 
 /-- Semantic invariant maintained for every validated member of an SOS1 candidate. -/
-private def ValidatedMemberInv (inst : instance.Instance ℚ)
+private def ValidatedMemberInv (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
     (tightened : collections.OrderedMap id.VariableID (bound.Bound ℚ))
     (fresh_selectors : collections.OrderedMap id.VariableID id.VariableID)
     (m : id.VariableID) : Prop :=
   ∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧
-    SupportedKind dv.kind ∧
+    Sos1MemberKind dv.kind ∧
     mapLookup m inst.fixed_values.entries = none ∧
     mapLookup m inst.dependencies.entries = none ∧
     (mapLookup m fresh_selectors.entries = none → dv.kind = .Binary) ∧
     (∀ s, mapLookup m fresh_selectors.entries = some s →
       dv.kind ≠ .Binary ∧
       ∃ dv_s, (s, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
-        (∀ x, FullFeasible inst x → x m ≠ 0 → x s = 1) ∧
+        (∀ x, HostFeasible x → x m ≠ 0 → x s = 1) ∧
         (∀ v, BoundHolds (effBound tightened m dv.bound) v →
           BoundHolds (effBound tightened s dv_s.bound) (if v = 0 then 0 else 1)))
 
 set_option maxHeartbeats 400000 in
 private theorem validate_sos1_members_loop_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
     (hvc : ViewConsistent pvInst view inst)
     (resolved : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim)
     (tightened : collections.OrderedMap id.VariableID (bound.Bound ℚ))
     (htight_member_fwd : ∀ m b, (m, b) ∈ tightened.entries →
-      (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ SupportedKind dv.kind ∧ dv.kind ≠ .Binary) →
-      ∀ x, FullFeasible inst x → BoundHolds b (x m))
+      (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ Sos1MemberKind dv.kind ∧ dv.kind ≠ .Binary) →
+      ∀ x, HostFeasible x → BoundHolds b (x m))
     (hprep_sel : ∀ m claim s ul ll, (m, claim) ∈ resolved.entries →
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (s, ul, ll)) →
       m ≠ s ∧ s ∉ resolved.entries.map Prod.fst ∧
@@ -2311,7 +2297,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
     (relaxed : collections.OrderedSet id.ConstraintID)
     {relaxed_out : collections.OrderedSet id.ConstraintID}
     (hfresh_sub : ∀ p ∈ fresh.entries, p.1 ∈ members.entries)
-    (hmem_inv : ∀ m ∈ members.entries, ValidatedMemberInv inst tightened fresh m)
+    (hmem_inv : ∀ m ∈ members.entries, ValidatedMemberInv inst HostFeasible tightened fresh m)
     (hrel_bwd : ∀ cid ∈ relaxed.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
       ∀ y, (∀ p ∈ inst.decision_variables.entries,
           DomainHolds p.2 (y p.1)) →
@@ -2327,7 +2313,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
       members fresh relaxed 0 1 = ok (.Ok (members_out, fresh_out, relaxed_out))) :
     (∀ m, m ∈ members_out.entries ↔ m ∈ members.entries ∨ m ∈ l.map Prod.fst) ∧
     (∀ p ∈ fresh_out.entries, p.1 ∈ members_out.entries) ∧
-    (∀ m ∈ members_out.entries, ValidatedMemberInv inst tightened fresh_out m) ∧
+    (∀ m ∈ members_out.entries, ValidatedMemberInv inst HostFeasible tightened fresh_out m) ∧
     (∀ p ∈ fresh_out.entries, ∃ claim ul ll,
       (p.1, claim) ∈ resolved.entries ∧
       sos1_promotion.Sos1BigMSelectorClaim.linked_selector claim = ok (some (p.2, ul, ll)) ∧
@@ -2387,8 +2373,8 @@ private theorem validate_sos1_members_loop_spec {V : Type}
         | true => rw [if_pos rfl] at hok; cases ok_eq_ok_iff.mp hok
         | false =>
           rw [if_neg (by decide)] at hok
-          have hsupp : SupportedKind dv.kind := by
-            cases hk : dv.kind <;> rw [hk] at hb2 <;> simp [SupportedKind] at hb2 ⊢
+          have hsupp : Sos1MemberKind dv.kind := by
+            cases hk : dv.kind <;> rw [hk] at hb2 <;> simp [Sos1MemberKind] at hb2 ⊢
           rw [hvc.2.1 member, bind_ok] at hok
           cases hfx : mapLookup member inst.fixed_values.entries with
           | some _ => rw [hfx] at hok; simp only [core.option.Option.is_some] at hok; cases ok_eq_ok_iff.mp hok
@@ -2432,7 +2418,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                   rw [if_neg (by decide)] at hok
                   have hbin : dv.kind = .Binary := by
                     by_contra hne; exact Bool.false_ne_true (hb5_iff.mpr hne)
-                  have hmem_inv1 : ∀ m ∈ members1.entries, ValidatedMemberInv inst tightened fresh m := by
+                  have hmem_inv1 : ∀ m ∈ members1.entries, ValidatedMemberInv inst HostFeasible tightened fresh m := by
                     intro m hm
                     rcases (hm1_mem m).mp hm with rfl | hm'
                     · exact ⟨dv, hdv_mem, hsupp, hfx, hdp, fun _ => hbin,
@@ -2527,8 +2513,9 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                               · simp [hk] at hlu
                                 exact (hm1_mem k).mpr (Or.inr (hfresh_sub (k, v)
                                   ((mapLookup_eq_some_iff fresh.sorted k v).mp hlu)))
-                            have hm_imp_s : ∀ x, FullFeasible inst x → x member ≠ 0 → x selector = 1 := by
-                              intro x hf hne0
+                            have hm_imp_s : ∀ x, HostFeasible x → x member ≠ 0 → x selector = 1 := by
+                              intro x hx hne0
+                              have hf := hrelax x hx
                               have hdom_s := hf.1 (selector, dv1) hdv1_mem
                               simp only [DomainHolds, hdv1_bin] at hdom_s
                               have hdom_m := hf.1 (member, dv) hdv_mem
@@ -2536,14 +2523,15 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                                 unfold effBound
                                 cases hlu_t : mapLookup member tightened.entries with
                                 | none =>
-                                  cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hdom_m hsupp
+                                  cases hk : dv.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hdom_m hsupp
                                   · exact hdom_m
                                   · exact hdom_m.2
                                   · exact hdom_m.2
+                                  · exact hdom_m
                                 | some bt =>
                                   exact htight_member_fwd member bt
                                     ((mapLookup_eq_some_iff tightened.sorted member bt).mp hlu_t)
-                                    ⟨dv, hdv_mem, hsupp, hne_bin⟩ x hf
+                                    ⟨dv, hdv_mem, hsupp, hne_bin⟩ x hx
                               rcases lt_or_gt_of_ne hne0 with hneg | hpos
                               · cases hll : lower_link with
                                 | none =>
@@ -2559,7 +2547,7 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                                 | some ulc =>
                                   rcases hul_some ulc hul with ⟨_, _, hf_link, _⟩
                                   exact (hf_link x hf hdom_s.1).1 rfl hpos
-                            have hmem_inv1 : ∀ m ∈ members1.entries, ValidatedMemberInv inst tightened fresh1 m := by
+                            have hmem_inv1 : ∀ m ∈ members1.entries, ValidatedMemberInv inst HostFeasible tightened fresh1 m := by
                               intro m hm
                               rcases (hm1_mem m).mp hm with rfl | hm'
                               · refine ⟨dv, hdv_mem, hsupp, hfx, hdp, ?_, ?_⟩
@@ -2590,10 +2578,11 @@ private theorem validate_sos1_members_loop_spec {V : Type}
                                 | some bt => exact htigh (member, bt) ((mapLookup_eq_some_iff tightened.sorted member bt).mp hlu_t)
                                 | none =>
                                   have hd := hdom (member, dv) hdv_mem
-                                  cases hk : dv.kind <;> simp [DomainHolds, SupportedKind, hk] at hd hsupp
+                                  cases hk : dv.kind <;> simp [DomainHolds, Sos1MemberKind, hk] at hd hsupp
                                   · exact hd
                                   · exact hd.2
                                   · exact hd.2
+                                  · exact hd
                               have hys_bin : y selector = 0 ∨ y selector = 1 := by
                                 have hd := hdom (selector, dv1) hdv1_mem
                                 simp [DomainHolds, hdv1_bin] at hd; exact hd.1
@@ -3073,7 +3062,7 @@ private theorem check_surviving_fresh_obstacles_loop_spec {V : Type}
         · exact ih hok m s ul ll hmem'
 
 /-- Complete semantic soundness predicate for a single validated `Sos1Candidate`. -/
-def Sos1CandidateSound (inst : instance.Instance ℚ)
+def Sos1CandidateSound (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
     (cardinality : id.ConstraintID) (cand : sos1_promotion.Sos1Candidate ℚ) : Prop :=
   cand.sos1_constraint.variables.entries ≠ [] ∧
   cardinality ∈ cand.relaxed_constraint_ids.entries ∧
@@ -3084,7 +3073,7 @@ def Sos1CandidateSound (inst : instance.Instance ℚ)
       | none => m ∈ c_card.function.terms.entries.map Prod.fst)) ∧
   (∀ m ∈ cand.sos1_constraint.variables.entries,
     ∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧
-      SupportedKind dv.kind ∧
+      Sos1MemberKind dv.kind ∧
       mapLookup m inst.fixed_values.entries = none ∧
       mapLookup m inst.dependencies.entries = none ∧
       (mapLookup m cand.fresh_selectors.entries = none → dv.kind = .Binary) ∧
@@ -3093,7 +3082,7 @@ def Sos1CandidateSound (inst : instance.Instance ℚ)
     p.1 ∈ cand.sos1_constraint.variables.entries ∧
     p.2 ∉ cand.sos1_constraint.variables.entries ∧
     (∀ q ∈ cand.fresh_selectors.entries, q.2 = p.2 → q.1 = p.1) ∧
-    (∃ dv_m, (p.1, dv_m) ∈ inst.decision_variables.entries ∧ dv_m.kind ≠ .Binary ∧ SupportedKind dv_m.kind ∧
+    (∃ dv_m, (p.1, dv_m) ∈ inst.decision_variables.entries ∧ dv_m.kind ≠ .Binary ∧ Sos1MemberKind dv_m.kind ∧
       ∃ dv_s, (p.2, dv_s) ∈ inst.decision_variables.entries ∧ dv_s.kind = .Binary ∧
         (∀ v, BoundHolds (effBound cand.tightened_bounds p.1 dv_m.bound) v →
           BoundHolds (effBound cand.tightened_bounds p.2 dv_s.bound) (if v = 0 then 0 else 1))) ∧
@@ -3109,11 +3098,10 @@ def Sos1CandidateSound (inst : instance.Instance ℚ)
   (∀ p ∈ cand.tightened_bounds.entries,
     ValidBound p.2 ∧
     ∃ dv, (p.1, dv) ∈ inst.decision_variables.entries ∧
-      (SupportedKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
-      (∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
-      ((dv.kind = .Continuous ∨ dv.kind = .Integer) ∧ MemberOriginInv dv p.2 ∨
-       dv.kind = .Binary ∧ ∃ m, (m, p.1) ∈ cand.fresh_selectors.entries)) ∧
-  (∀ x, FullFeasible inst x → Sos1Holds cand.sos1_constraint x) ∧
+      (Sos1MemberKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
+      (∀ x, HostFeasible x → BoundHolds p.2 (x p.1)) ∧
+      (Sos1MemberKind dv.kind ∧ (dv.kind = .Binary → ∃ m, (m, p.1) ∈ cand.fresh_selectors.entries))) ∧
+  (∀ x, HostFeasible x → Sos1Holds cand.sos1_constraint x) ∧
   (∀ y,
     (∀ p ∈ inst.decision_variables.entries,
       DomainHolds p.2 (y p.1)) →
@@ -3125,12 +3113,19 @@ def Sos1CandidateSound (inst : instance.Instance ℚ)
 
 private theorem build_sos1_candidate_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst)
     {cardinality : id.ConstraintID}
     {claims : collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim}
     {cand : sos1_promotion.Sos1Candidate ℚ}
     (hok : sos1_promotion.build_sos1_candidate ratScalar pvInst view cardinality claims = ok (.Ok cand)) :
-    Sos1CandidateSound inst cardinality cand := by
+    Sos1CandidateSound inst HostFeasible cardinality cand := by
   unfold sos1_promotion.build_sos1_candidate at hok
   rcases bind_eq_ok hok with ⟨r0, hr0, hok⟩
   cases r0 with
@@ -3156,7 +3151,8 @@ private theorem build_sos1_candidate_spec {V : Type}
         cases ok_eq_ok_iff.mp hok
       | Ok tightened =>
         simp only [bind_ok] at hok
-        rcases prepare_sos1_link_bounds_spec pvInst view inst hvc hr1 with ⟨hprep_inv, hprep_sel⟩
+        rcases prepare_sos1_link_bounds_spec pvInst view inst HostFeasible hrelax hclip hvc hr1 with
+          ⟨hprep_inv, hprep_sel⟩
         rcases bind_eq_ok hok with ⟨r2, hr2, hok⟩
         cases r2 with
         | Err _ =>
@@ -3171,23 +3167,23 @@ private theorem build_sos1_candidate_spec {V : Type}
           have hres_nodup : resolved.entries.Pairwise (fun a b => a.1 ≠ b.1) :=
             resolved.sorted.imp (fun h => by intro heq; rw [heq] at h; exact Nat.lt_irrefl _ h)
           have htm_fwd : ∀ m b, (m, b) ∈ tightened.entries →
-              (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ SupportedKind dv.kind ∧ dv.kind ≠ .Binary) →
-              ∀ x, FullFeasible inst x → BoundHolds b (x m) := by
-            intro m b hmb ⟨dv0, hdv0, hsp0, hne0⟩ x hf
+              (∃ dv, (m, dv) ∈ inst.decision_variables.entries ∧ Sos1MemberKind dv.kind ∧ dv.kind ≠ .Binary) →
+              ∀ x, HostFeasible x → BoundHolds b (x m) := by
+            intro m b hmb ⟨dv0, hdv0, hsp0, hne0⟩ x hx
             rcases hprep_inv (m, b) hmb with ⟨_, dv1, hdv1, _, hdisj⟩
             have hdv_eq : dv1 = dv0 := by
               have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted m dv1).mpr hdv1
               have h2 := (mapLookup_eq_some_iff inst.decision_variables.sorted m dv0).mpr hdv0
               rw [h1] at h2; exact Option.some.inj h2
             subst hdv_eq
-            rcases hdisj with ⟨_, _, _, _, _, _, _, _, _, hholds, _⟩ | ⟨hbin, _⟩
-            · exact hholds hsp0 x hf
+            rcases hdisj with ⟨_, _, _, _, _, _, _, _, _, hholds⟩ | ⟨hbin, _⟩
+            · exact hholds hsp0 x hx
             · exact absurd hbin hne0
-          rcases validate_sos1_members_loop_spec pvInst view inst hvc resolved tightened htm_fwd
-            hprep_sel resolved.entries hres_nodup (fun _ h => h) ⟨[], List.Pairwise.nil⟩
-            (fun _ _ h => by cases h) ⟨[], List.Pairwise.nil⟩ ⟨[], List.Pairwise.nil⟩
-            (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
-            (fun _ h => by cases h) hr2 with
+          rcases validate_sos1_members_loop_spec pvInst view inst HostFeasible hrelax hvc resolved
+            tightened htm_fwd hprep_sel resolved.entries hres_nodup (fun _ h => h)
+            ⟨[], List.Pairwise.nil⟩ (fun _ _ h => by cases h) ⟨[], List.Pairwise.nil⟩
+            ⟨[], List.Pairwise.nil⟩ (fun _ h => by cases h) (fun _ h => by cases h)
+            (fun _ h => by cases h) (fun _ h => by cases h) hr2 with
             ⟨hmem_iff, hfr_sub, hmem_inv, hfr_claim, _, hfr_from_res, hrel0_bwd⟩
           rcases bind_eq_ok hok with ⟨ins_c, hins_c, hok⟩
           rcases ins_c with ⟨b1, relaxed1⟩
@@ -3379,43 +3375,37 @@ private theorem build_sos1_candidate_spec {V : Type}
                     intro ⟨v, b⟩ hvb
                     rcases hprep_inv (v, b) hvb with ⟨hval, dv, hdv, hsub, hdisj⟩
                     refine ⟨hval, dv, hdv, hsub, ?_, ?_⟩
-                    · intro x hf
-                      rcases hdisj with ⟨cl, s, ul, ll, _, hclm, hls, _, _, hholds, _⟩ |
+                    · intro x hx
+                      rcases hdisj with ⟨cl, s, ul, ll, _, hclm, hls, _, _, hholds⟩ |
                                         ⟨_, m, cl, ul, ll, hclm, hls, hholds⟩
                       · have hms := hfr_from_res v cl s ul ll hclm hls
                         have hv_in := hfr_sub (v, s) hms
                         rcases hmem_inv v hv_in with ⟨dv0, hdv0, hsp0, _, _, _, _⟩
                         have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv
                         subst this
-                        exact hholds hsp0 x hf
+                        exact hholds hsp0 x hx
                       · have hms := hfr_from_res m cl v ul ll hclm hls
                         have hm_in := hfr_sub (m, v) hms
                         rcases hmem_inv m hm_in with ⟨dv_m, hdv_m, hsp_m, _, _, _, hfr_m⟩
                         apply hholds (fun dv0 hdv0 => by
                           have : dv0 = dv_m := orderedMap_val_eq inst.decision_variables hdv0 hdv_m
-                          subst this; exact hsp_m) x hf
+                          subst this; exact hsp_m) x hx
                         rcases hfr_m v ((mapLookup_eq_some_iff fresh_sels.sorted m v).mpr hms) with
                           ⟨_, _, _, _, himp, _⟩
-                        exact himp x hf
-                    · rcases hdisj with ⟨cl, s, ul, ll, _, hclm, hls, _, _, _, horig⟩ |
+                        exact himp x hx
+                    · rcases hdisj with ⟨cl, s, ul, ll, _, hclm, hls, _, _, _⟩ |
                                         ⟨hbin, m, cl, ul, ll, hclm, hls, _⟩
-                      · left
-                        have hms := hfr_from_res v cl s ul ll hclm hls
+                      · have hms := hfr_from_res v cl s ul ll hclm hls
                         have hv_in := hfr_sub (v, s) hms
                         rcases hmem_inv v hv_in with ⟨dv0, hdv0, hsp0, _, _, _, hfr0⟩
-                        have : dv0 = dv := by
-                          have h1 := (mapLookup_eq_some_iff inst.decision_variables.sorted v dv0).mpr hdv0
-                          have h2 := (mapLookup_eq_some_iff inst.decision_variables.sorted v dv).mpr hdv
-                          rw [h1] at h2; exact Option.some.inj h2
+                        have : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv
                         subst this
                         have hne_b := (hfr0 s ((mapLookup_eq_some_iff fresh_sels.sorted v s).mpr hms)).1
-                        have hci : dv0.kind = .Continuous ∨ dv0.kind = .Integer := by
-                          cases hk : dv0.kind <;> simp [SupportedKind, hk] at hsp0 hne_b ⊢
-                        exact ⟨hci, horig hci⟩
-                      · right
-                        exact ⟨hbin, m, hfr_from_res m cl v ul ll hclm hls⟩
+                        exact ⟨hsp0, fun hb => absurd hb hne_b⟩
+                      · exact ⟨by simp [Sos1MemberKind, hbin], fun _ => ⟨m, hfr_from_res m cl v ul ll hclm hls⟩⟩
                   · -- forward Sos1Holds
-                    intro x hf
+                    intro x hx
+                    have hf := hrelax x hx
                     have hcard_h := hf.2.2.2.1 (cardinality, c_card) hcard_mem
                     simp only [ConstraintHolds, EqualityHolds, hcard_eq, evalLinear_eq, hcard_const] at hcard_h
                     rw [evalTerms_unit_eq_sum c_card.function.terms.entries x hcard_unit] at hcard_h
@@ -3466,7 +3456,7 @@ private theorem build_sos1_candidate_spec {V : Type}
                         rw [hlu] at hmu; subst hmu
                         rcases hmem_inv u hu with ⟨_, _, _, _, _, _, hfr⟩
                         rcases hfr sf hlu with ⟨_, _, _, _, himp, _⟩
-                        rw [himp x hf hxu]; norm_num
+                        rw [himp x hx hxu]; norm_num
                     have hxsv : x sv ≠ 0 := by
                       cases hlu : mapLookup v fresh_sels.entries with
                       | none => rw [hlu] at hmv; subst hmv; exact hxv
@@ -3474,7 +3464,7 @@ private theorem build_sos1_candidate_spec {V : Type}
                         rw [hlu] at hmv; subst hmv
                         rcases hmem_inv v hv with ⟨_, _, _, _, _, _, hfr⟩
                         rcases hfr sf hlu with ⟨_, _, _, _, himp, _⟩
-                        rw [himp x hf hxv]; norm_num
+                        rw [himp x hx hxv]; norm_num
                     have hsu_sv : su = sv := hamo_sel su ((hcard_keys su).mpr ⟨u, clu, hclu, hsu_eq⟩)
                       sv ((hcard_keys sv).mpr ⟨v, clv, hclv, hsv_eq⟩) hxsu hxsv
                     subst hsu_sv
@@ -3563,9 +3553,10 @@ private theorem build_sos1_candidate_spec {V : Type}
 `Sos1CandidateSound`, then no fresh selector of the first appears in the second's
 `fresh_selectors`, `tightened_bounds`, or `sos1_constraint.variables`. -/
 theorem fresh_selector_disjoint_of_disjoint_relaxed
-    {inst : instance.Instance ℚ} {c1 c2 : id.ConstraintID}
+    {inst : instance.Instance ℚ} {HostFeasible : Assignment → Prop} {c1 c2 : id.ConstraintID}
     {cand1 cand2 : sos1_promotion.Sos1Candidate ℚ}
-    (hs1 : Sos1CandidateSound inst c1 cand1) (hs2 : Sos1CandidateSound inst c2 cand2)
+    (hs1 : Sos1CandidateSound inst HostFeasible c1 cand1)
+    (hs2 : Sos1CandidateSound inst HostFeasible c2 cand2)
     (hdisj : ∀ r, r ∈ cand1.relaxed_constraint_ids.entries → r ∉ cand2.relaxed_constraint_ids.entries)
     {m1 s : id.VariableID} (hms1 : (m1, s) ∈ cand1.fresh_selectors.entries) :
     (∀ m2, (m2, s) ∉ cand2.fresh_selectors.entries) ∧
@@ -3590,12 +3581,11 @@ theorem fresh_selector_disjoint_of_disjoint_relaxed
     exact hs_not_cc2 hterm
   have hno_tb2 : ∀ b, (s, b) ∉ cand2.tightened_bounds.entries := by
     intro b hsb
-    rcases hs2.2.2.2.2.2.1 (s, b) hsb with ⟨_, dv, hdv, _, _, hdisj_k⟩
+    rcases hs2.2.2.2.2.2.1 (s, b) hsb with ⟨_, dv, hdv, _, _, _, hbin_fr⟩
     have hdv_eq : dv = dv_s := orderedMap_val_eq inst.decision_variables hdv hdv_s
     subst hdv_eq
-    rcases hdisj_k with ⟨hci, _⟩ | ⟨_, m2, hm2⟩
-    · rcases hci with h | h <;> rw [hbin_s] at h <;> cases h
-    · exact hno_fr2 m2 hm2
+    rcases hbin_fr hbin_s with ⟨m2, hm2⟩
+    exact hno_fr2 m2 hm2
   have hno_var2 : s ∉ cand2.sos1_constraint.variables.entries := by
     intro hs_mem
     rcases hs2.2.2.2.1 s hs_mem with ⟨dv, hdv, _, _, _, _, hfr2⟩
@@ -3613,13 +3603,20 @@ theorem fresh_selector_disjoint_of_disjoint_relaxed
 
 private theorem check_sos1_candidates_loop_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst)
     (l : List (id.ConstraintID × collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
     (acc out : collections.OrderedMap id.ConstraintID
       (core.result.Result (sos1_promotion.Sos1Candidate ℚ) (sos1_promotion.Sos1PromotionError ℚ)))
-    (hacc : ∀ cid cand, (cid, .Ok cand) ∈ acc.entries → Sos1CandidateSound inst cid cand)
+    (hacc : ∀ cid cand, (cid, .Ok cand) ∈ acc.entries → Sos1CandidateSound inst HostFeasible cid cand)
     (hok : sos1_promotion.check_sos1_candidates_loop ratScalar pvInst l view acc = ok out) :
-    ∀ cid cand, (cid, .Ok cand) ∈ out.entries → Sos1CandidateSound inst cid cand := by
+    ∀ cid cand, (cid, .Ok cand) ∈ out.entries → Sos1CandidateSound inst HostFeasible cid cand := by
   induction l generalizing acc with
   | nil =>
     unfold sos1_promotion.check_sos1_candidates_loop collections.MapIter.next at hok
@@ -3640,7 +3637,7 @@ private theorem check_sos1_candidates_loop_spec {V : Type}
     rw [← hacc1_eq] at hmem
     rcases (mapInsertList_mem_iff acc.sorted card res (cid, .Ok cand)).mp hmem with heq | ⟨hprev, _⟩
     · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
-      exact build_sos1_candidate_spec pvInst view inst hvc hres
+      exact build_sos1_candidate_spec pvInst view inst HostFeasible hrelax hclip hvc hres
     · exact hacc cid cand hprev
 
 private theorem mapRemoveList_fst_eq_mapLookup {V : Type} {l : List (Std.U64 × V)}
@@ -4014,29 +4011,64 @@ private theorem apply_sos1_conflicts_loop_spec
       · exact hP_acc c cand hprev
 
 /-- Accumulator invariant for merged `tightened_bounds` across surviving SOS1 candidates. -/
-private def MergedBoundsInv (inst : instance.Instance ℚ)
+private def MergedBoundsInv (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
     (acc : collections.OrderedMap id.VariableID (bound.Bound ℚ)) : Prop :=
   ∀ p ∈ acc.entries,
     ValidBound p.2 ∧
     ∃ dv, (p.1, dv) ∈ inst.decision_variables.entries ∧
-      (SupportedKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
-      (∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
-      ((dv.kind = .Continuous ∨ dv.kind = .Integer) ∧ MemberOriginInv dv p.2 ∨
-       dv.kind = .Binary)
+      Sos1MemberKind dv.kind ∧
+      (Sos1MemberKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
+      (∀ x, HostFeasible x → BoundHolds p.2 (x p.1))
+
+private theorem check_tightened_bounds_compatible_loop_spec
+    (l : List (id.VariableID × bound.Bound ℚ))
+    (acc : collections.OrderedMap id.VariableID (bound.Bound ℚ))
+    (hok : sos1_promotion.check_tightened_bounds_compatible_loop ratScalar l acc = ok (.Ok ())) :
+    ∀ p ∈ l, ∀ prev, (p.1, prev) ∈ acc.entries →
+      ∃ inter, bound.Bound.intersection ratScalar prev p.2 = ok (some inter) := by
+  induction l with
+  | nil => intro _ h; cases h
+  | cons p rest ih =>
+    rcases p with ⟨var_id, interval⟩
+    unfold sos1_promotion.check_tightened_bounds_compatible_loop collections.MapIter.next at hok
+    simp only [variableID_from_raw, bind_ok, uncurry_apply_pair] at hok
+    unfold collections.OrderedMap.get at hok
+    simp only [variableID_raw_id, bind_ok] at hok
+    cases hlu : mapLookup var_id acc.entries with
+    | none =>
+      rw [hlu] at hok; dsimp only at hok
+      intro q hq prev hprev
+      rcases List.mem_cons.mp hq with rfl | hq'
+      · have h1 := (mapLookup_eq_some_iff acc.sorted var_id prev).mpr hprev
+        rw [hlu] at h1; cases h1
+      · exact ih hok q hq' prev hprev
+    | some prev0 =>
+      rw [hlu] at hok; dsimp only at hok
+      rcases bind_eq_ok hok with ⟨oi, hoi, hok⟩
+      cases oi with
+      | none => dsimp only at hok; cases ok_eq_ok_iff.mp hok
+      | some inter =>
+        dsimp only at hok
+        intro q hq prev hprev
+        rcases List.mem_cons.mp hq with rfl | hq'
+        · have hprev_mem := (mapLookup_eq_some_iff acc.sorted var_id prev0).mp hlu
+          have : prev = prev0 := orderedMap_val_eq acc hprev hprev_mem
+          subst this; exact ⟨inter, hoi⟩
+        · exact ih hok q hq' prev hprev
 
 private theorem merge_tightened_bounds_one_loop_spec
-    {inst : instance.Instance ℚ} {card : id.ConstraintID}
+    {inst : instance.Instance ℚ} {HostFeasible : Assignment → Prop} {card : id.ConstraintID}
     {cand : sos1_promotion.Sos1Candidate ℚ}
-    (hs : Sos1CandidateSound inst card cand)
+    (hs : Sos1CandidateSound inst HostFeasible card cand)
     (l : List (id.VariableID × bound.Bound ℚ))
     (hl_sub : ∀ p ∈ l, p ∈ cand.tightened_bounds.entries)
     (hl_nd : l.Pairwise (fun a b => a.1 ≠ b.1))
     (acc out : collections.OrderedMap id.VariableID (bound.Bound ℚ))
-    (hacc : MergedBoundsInv inst acc)
-    (hbin_disj : ∀ p ∈ l, ∀ dv, (p.1, dv) ∈ inst.decision_variables.entries →
-      dv.kind = .Binary → mapLookup p.1 acc.entries = none)
+    (hacc : MergedBoundsInv inst HostFeasible acc)
+    (hcompat : ∀ p ∈ l, ∀ prev, (p.1, prev) ∈ acc.entries →
+      ∃ inter, bound.Bound.intersection ratScalar prev p.2 = ok (some inter))
     (hok : sos1_promotion.merge_tightened_bounds_one_loop ratScalar l acc = ok out) :
-    MergedBoundsInv inst out ∧
+    MergedBoundsInv inst HostFeasible out ∧
     (∀ p ∈ acc.entries, ∃ b', (p.1, b') ∈ out.entries ∧ ∀ v, BoundHolds b' v → BoundHolds p.2 v) ∧
     (∀ p ∈ l, ∃ b', (p.1, b') ∈ out.entries ∧ ∀ v, BoundHolds b' v → BoundHolds p.2 v) ∧
     (∀ k, (∀ p ∈ l, p.1 ≠ k) → mapLookup k out.entries = mapLookup k acc.entries) ∧
@@ -4055,7 +4087,7 @@ private theorem merge_tightened_bounds_one_loop_spec
     have hrest_sub : ∀ q ∈ rest, q ∈ cand.tightened_bounds.entries :=
       fun q hq => hl_sub q (List.mem_cons_of_mem _ hq)
     have hcur_inv := hs.2.2.2.2.2.1 (var_id, interval) (hl_sub _ List.mem_cons_self)
-    rcases hcur_inv with ⟨hint_val, dv, hdv, hint_sub, hint_fwd, hint_disj⟩
+    rcases hcur_inv with ⟨hint_val, dv, hdv, hint_sub, hint_fwd, hint_sp, _⟩
     unfold sos1_promotion.merge_tightened_bounds_one_loop collections.MapIter.next at hok
     simp only [variableID_from_raw, bind_ok, uncurry_apply_pair] at hok
     rcases bind_eq_ok hok with ⟨rem, hrem, hok⟩
@@ -4071,10 +4103,8 @@ private theorem merge_tightened_bounds_one_loop_spec
     rcases bind_eq_ok hok with ⟨trip, htrip, hok1⟩
     rcases trip with ⟨acc2, it2, merged⟩
     have hstep : acc2 = acc1 ∧ it2 = rest ∧ ValidBound merged ∧
-        (SupportedKind dv.kind → ∀ v, BoundHolds merged v → BoundHolds dv.bound v) ∧
-        (∀ x, FullFeasible inst x → BoundHolds merged (x var_id)) ∧
-        ((dv.kind = .Continuous ∨ dv.kind = .Integer) ∧ MemberOriginInv dv merged ∨
-          dv.kind = .Binary) ∧
+        (Sos1MemberKind dv.kind → ∀ v, BoundHolds merged v → BoundHolds dv.bound v) ∧
+        (∀ x, HostFeasible x → BoundHolds merged (x var_id)) ∧
         (∀ v, BoundHolds merged v → BoundHolds interval v) ∧
         (∀ prev, (var_id, prev) ∈ acc.entries → ∀ v, BoundHolds merged v → BoundHolds prev v) ∧
         (mapLookup var_id acc.entries = none → merged = interval) := by
@@ -4083,31 +4113,16 @@ private theorem merge_tightened_bounds_one_loop_spec
         rw [bound_clone_rat_eq, bind_ok] at htrip
         have h := ok_eq_ok_iff.mp htrip
         rcases Prod.mk.inj h with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
-        refine ⟨rfl, rfl, hint_val, hint_sub, hint_fwd, ?_, fun _ h => h, fun prev hprev => ?_, fun _ => rfl⟩
-        · rcases hint_disj with h1 | ⟨h2, _⟩
-          · exact Or.inl h1
-          · exact Or.inr h2
-        · have hlu := (mapLookup_eq_some_iff acc.sorted var_id prev).mpr hprev
-          rw [← ho1_eq] at hlu; cases hlu
+        refine ⟨rfl, rfl, hint_val, hint_sub, hint_fwd, fun _ h => h, fun prev hprev => ?_, fun _ => rfl⟩
+        have hlu := (mapLookup_eq_some_iff acc.sorted var_id prev).mpr hprev
+        rw [← ho1_eq] at hlu; cases hlu
       | some prev =>
         have hprev_mem : (var_id, prev) ∈ acc.entries :=
           (mapLookup_eq_some_iff acc.sorted var_id prev).mp ho1_eq.symm
-        rcases hacc (var_id, prev) hprev_mem with ⟨hprev_val, dv0, hdv0, _, hprev_fwd, hprev_disj⟩
+        rcases hacc (var_id, prev) hprev_mem with ⟨_, dv0, hdv0, _, _, hprev_fwd⟩
         have hdv_eq : dv0 = dv := orderedMap_val_eq inst.decision_variables hdv0 hdv
         subst dv0
-        have hnot_bin : dv.kind ≠ .Binary := fun hb => by
-          have := hbin_disj (var_id, interval) List.mem_cons_self dv hdv hb
-          rw [← ho1_eq] at this; cases this
-        have hci_orig : (dv.kind = .Continuous ∨ dv.kind = .Integer) ∧
-            MemberOriginInv dv prev ∧ MemberOriginInv dv interval := by
-          rcases hint_disj with ⟨hci, hi⟩ | ⟨hb, _⟩
-          · rcases hprev_disj with ⟨_, hp⟩ | hb
-            · exact ⟨hci, hp, hi⟩
-            · exact absurd hb hnot_bin
-          · exact absurd hb hnot_bin
-        rcases hci_orig with ⟨hci, hprev_orig, hint_orig⟩
-        rcases memberOriginInv_intersection_nonempty hprev_orig hint_orig with
-          ⟨inter, hinter_eq, hinter_orig⟩
+        rcases hcompat (var_id, interval) List.mem_cons_self prev hprev_mem with ⟨inter, hinter_eq⟩
         rcases bind_eq_ok htrip with ⟨o2, ho2, htrip⟩
         rw [hinter_eq] at ho2
         have ho2_eq := ok_eq_ok_iff.mp ho2; subst o2
@@ -4116,14 +4131,13 @@ private theorem merge_tightened_bounds_one_loop_spec
         rcases Prod.mk.inj h with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
         rcases bound_intersection_some_spec hinter_eq with ⟨hinter_val, hinter_iff⟩
         refine ⟨rfl, rfl, hinter_val, fun hsk v hv => hint_sub hsk v ((hinter_iff v).mp hv).2,
-          fun x hf => (hinter_iff _).mpr ⟨hprev_fwd x hf, hint_fwd x hf⟩,
-          Or.inl ⟨hci, hinter_orig⟩,
+          fun x hx => (hinter_iff _).mpr ⟨hprev_fwd x hx, hint_fwd x hx⟩,
           fun v hv => ((hinter_iff v).mp hv).2,
           fun prev' hprev' v hv => ?_,
           fun hnone => by rw [hnone] at ho1_eq; cases ho1_eq⟩
         have : prev' = prev := orderedMap_val_eq acc hprev' hprev_mem
         subst this; exact ((hinter_iff v).mp hv).1
-    rcases hstep with ⟨hacc2_id, hit2_id, hm_val, hm_sub, hm_fwd, hm_disj, hm_int, hm_prev, hm_fresh⟩
+    rcases hstep with ⟨hacc2_id, hit2_id, hm_val, hm_sub, hm_fwd, hm_int, hm_prev, hm_fresh⟩
     subst acc2; subst it2
     rcases bind_eq_ok hok1 with ⟨ins, hins, hok2⟩
     rcases ins with ⟨_, acc3⟩
@@ -4132,30 +4146,24 @@ private theorem merge_tightened_bounds_one_loop_spec
     simp only [variableID_raw_id, bind_ok] at hins
     have hacc3_eq : acc3.entries = (mapInsertList var_id merged acc1.entries).2 :=
       congrArg (·.entries) (Prod.mk.inj (ok_eq_ok_iff.mp hins)).2.symm
-    have hacc3_inv : MergedBoundsInv inst acc3 := by
+    have hacc3_inv : MergedBoundsInv inst HostFeasible acc3 := by
       intro q hq
       rw [hacc3_eq] at hq
       rcases (mapInsertList_mem_iff acc1.sorted var_id merged q).mp hq with rfl | ⟨hq1, _⟩
-      · exact ⟨hm_val, dv, hdv, hm_sub, hm_fwd, hm_disj⟩
+      · exact ⟨hm_val, dv, hdv, hint_sp, hm_sub, hm_fwd⟩
       · rw [hacc1_eq] at hq1
         exact hacc q ((mapRemoveList_mem_iff acc.sorted var_id q).mp hq1).1
-    have hbin_disj3 : ∀ q ∈ rest, ∀ dv', (q.1, dv') ∈ inst.decision_variables.entries →
-        dv'.kind = .Binary → mapLookup q.1 acc3.entries = none := by
-      intro q hq dv' hdv' hbk
+    have hcompat3 : ∀ q ∈ rest, ∀ prev, (q.1, prev) ∈ acc3.entries →
+        ∃ inter, bound.Bound.intersection ratScalar prev q.2 = ok (some inter) := by
+      intro q hq prev hprev
       have hne : q.1 ≠ var_id := fun heq => hhead_ne q hq heq.symm
-      cases hlu : mapLookup q.1 acc3.entries with
-      | none => rfl
-      | some b =>
-        exfalso
-        have hm3 := (mapLookup_eq_some_iff acc3.sorted q.1 b).mp hlu
-        rw [hacc3_eq] at hm3
-        rcases (mapInsertList_mem_iff acc1.sorted var_id merged (q.1, b)).mp hm3 with heq | ⟨hm1, _⟩
-        · exact hne (Prod.mk.inj heq).1
-        · rw [hacc1_eq] at hm1
-          have hm0 := ((mapRemoveList_mem_iff acc.sorted var_id (q.1, b)).mp hm1).1
-          have hlu0 := (mapLookup_eq_some_iff acc.sorted q.1 b).mpr hm0
-          rw [hbin_disj q (List.mem_cons_of_mem _ hq) dv' hdv' hbk] at hlu0; cases hlu0
-    rcases ih hrest_sub hrest_nd acc3 hacc3_inv hbin_disj3 hok2 with
+      rw [hacc3_eq] at hprev
+      rcases (mapInsertList_mem_iff acc1.sorted var_id merged (q.1, prev)).mp hprev with heq | ⟨hm1, _⟩
+      · exact absurd (Prod.mk.inj heq).1 hne
+      · rw [hacc1_eq] at hm1
+        exact hcompat q (List.mem_cons_of_mem _ hq) prev
+          ((mapRemoveList_mem_iff acc.sorted var_id (q.1, prev)).mp hm1).1
+    rcases ih hrest_sub hrest_nd acc3 hacc3_inv hcompat3 hok2 with
       ⟨hout_inv, hout_acc3, hout_rest, hout_other, hout_src, hout_fresh⟩
     have hvar_in3 : (var_id, merged) ∈ acc3.entries := by
       rw [hacc3_eq]; exact (mapInsertList_mem_iff acc1.sorted var_id merged (var_id, merged)).mpr (Or.inl rfl)
@@ -4205,8 +4213,9 @@ private theorem merge_tightened_bounds_one_loop_spec
 
 /-- Validated `PlannedSos1BigM` soundness predicate (identical to `Sos1CandidateSound`
 applied to the candidate fields). -/
-def ValidPlannedSos1 (inst : instance.Instance ℚ) (pl : sos1_promotion.PlannedSos1BigM ℚ) : Prop :=
-  Sos1CandidateSound inst pl.source_constraint_id
+def ValidPlannedSos1 (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
+    (pl : sos1_promotion.PlannedSos1BigM ℚ) : Prop :=
+  Sos1CandidateSound inst HostFeasible pl.source_constraint_id
     { tightened_bounds := pl.tightened_bounds,
       fresh_selectors := pl.fresh_selectors,
       relaxed_constraint_ids := pl.relaxed_constraint_ids,
@@ -4268,11 +4277,20 @@ private theorem allocate_sos1_ids_and_bounds_loop_none
     have hstep : nid1 = none ∧ it2 = rest ∧ (∀ pl, entry ≠ .Ok pl) := by
       cases res with
       | Ok _ =>
-        have h := ok_eq_ok_iff.mp hquad
-        rcases Prod.mk.inj h with ⟨rfl, h2⟩
-        rcases Prod.mk.inj h2 with ⟨_, h3⟩
-        rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-        exact ⟨rfl, rfl, fun _ hc => by cases hc⟩
+        rcases bind_eq_ok hquad with ⟨rc, _, hquad⟩
+        cases rc with
+        | Err _ =>
+          have h := ok_eq_ok_iff.mp hquad
+          rcases Prod.mk.inj h with ⟨rfl, h2⟩
+          rcases Prod.mk.inj h2 with ⟨_, h3⟩
+          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+          exact ⟨rfl, rfl, fun _ hc => by cases hc⟩
+        | Ok _ =>
+          have h := ok_eq_ok_iff.mp hquad
+          rcases Prod.mk.inj h with ⟨rfl, h2⟩
+          rcases Prod.mk.inj h2 with ⟨_, h3⟩
+          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+          exact ⟨rfl, rfl, fun _ hc => by cases hc⟩
       | Err e =>
         rcases bind_eq_ok hquad with ⟨_, _, hquad⟩
         have h := ok_eq_ok_iff.mp hquad
@@ -4295,11 +4313,11 @@ private theorem allocate_sos1_ids_and_bounds_loop_none
 
 set_option maxHeartbeats 400000 in
 private theorem allocate_sos1_ids_and_bounds_loop_spec
-    (inst : instance.Instance ℚ)
+    (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
     (l : List (id.ConstraintID × core.result.Result
       (sos1_promotion.Sos1Candidate ℚ) (sos1_promotion.Sos1PromotionError ℚ)))
     (hl_sorted : l.Pairwise (fun a b => a.1.val < b.1.val))
-    (hl_sound : ∀ c cand, (c, .Ok cand) ∈ l → Sos1CandidateSound inst c cand)
+    (hl_sound : ∀ c cand, (c, .Ok cand) ∈ l → Sos1CandidateSound inst HostFeasible c cand)
     (hl_disj : ∀ c1 cand1 c2 cand2, (c1, .Ok cand1) ∈ l → (c2, .Ok cand2) ∈ l → c1 ≠ c2 →
       ∀ r, r ∈ cand1.relaxed_constraint_ids.entries → r ∉ cand2.relaxed_constraint_ids.entries)
     (next_id : Option Std.U64) (cnt : Usize)
@@ -4308,7 +4326,7 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
     (tb tb_out : collections.OrderedMap id.VariableID (bound.Bound ℚ))
     (hacc_lt : ∀ p ∈ acc.entries, ∀ q ∈ l, p.1.val < q.1.val)
     (hacc_sound : ∀ p ∈ acc.entries, ∀ pl, p.2 = .Ok pl →
-      ValidPlannedSos1 inst pl ∧ pl.source_constraint_id = p.1)
+      ValidPlannedSos1 inst HostFeasible pl ∧ pl.source_constraint_id = p.1)
     (hacc_mono : ∀ p ∈ acc.entries, ∀ q ∈ acc.entries, ∀ pl ql,
       p.2 = .Ok pl → q.2 = .Ok ql → p.1.val < q.1.val →
       pl.sos1_constraint_id.val < ql.sos1_constraint_id.val)
@@ -4318,7 +4336,7 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
       p.1 ≠ q.1 → ∀ r, r ∈ pl.relaxed_constraint_ids.entries → r ∉ ql.relaxed_constraint_ids.entries)
     (hacc_l_disj : ∀ p ∈ acc.entries, ∀ pl, p.2 = .Ok pl → ∀ c cand, (c, .Ok cand) ∈ l →
       ∀ r, r ∈ pl.relaxed_constraint_ids.entries → r ∉ cand.relaxed_constraint_ids.entries)
-    (htb_inv : MergedBoundsInv inst tb)
+    (htb_inv : MergedBoundsInv inst HostFeasible tb)
     (htb_src : ∀ q ∈ tb.entries, ∃ p ∈ acc.entries, ∃ pl, p.2 = .Ok pl ∧
       ∃ b0, (q.1, b0) ∈ pl.tightened_bounds.entries)
     (htb_acc : ∀ p ∈ acc.entries, ∀ pl, p.2 = .Ok pl →
@@ -4327,23 +4345,20 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
     (htb_fr_acc : ∀ p ∈ acc.entries, ∀ pl, p.2 = .Ok pl →
       ∀ q ∈ pl.fresh_selectors.entries,
         mapLookup q.2 tb.entries = mapLookup q.2 pl.tightened_bounds.entries)
-    (htb_bin_l : ∀ c cand, (c, .Ok cand) ∈ l → ∀ q ∈ cand.tightened_bounds.entries,
-      ∀ dv, (q.1, dv) ∈ inst.decision_variables.entries → dv.kind = .Binary →
-        mapLookup q.1 tb.entries = none)
     (lo : Std.U64)
     (hlo_next : ∀ raw, next_id = some raw → lo.val ≤ raw.val)
     (hlo_acc : ∀ p ∈ acc.entries, ∀ pl, p.2 = .Ok pl → lo.val ≤ pl.sos1_constraint_id.val)
     (hok : sos1_promotion.allocate_sos1_ids_and_bounds_loop ratScalar l next_id cnt acc tb =
       ok (out, tb_out)) :
     (∀ p ∈ out.entries, ∀ pl, p.2 = .Ok pl →
-      ValidPlannedSos1 inst pl ∧ pl.source_constraint_id = p.1) ∧
+      ValidPlannedSos1 inst HostFeasible pl ∧ pl.source_constraint_id = p.1) ∧
     (∀ p ∈ out.entries, ∀ q ∈ out.entries, ∀ pl ql,
       p.2 = .Ok pl → q.2 = .Ok ql → p.1.val < q.1.val →
       pl.sos1_constraint_id.val < ql.sos1_constraint_id.val) ∧
     (∀ p ∈ out.entries, ∀ pl, p.2 = .Ok pl → lo.val ≤ pl.sos1_constraint_id.val) ∧
     (∀ p ∈ out.entries, ∀ pl, p.2 = .Ok pl → ∀ q ∈ out.entries, ∀ ql, q.2 = .Ok ql →
       p.1 ≠ q.1 → ∀ r, r ∈ pl.relaxed_constraint_ids.entries → r ∉ ql.relaxed_constraint_ids.entries) ∧
-    MergedBoundsInv inst tb_out ∧
+    MergedBoundsInv inst HostFeasible tb_out ∧
     (∀ p ∈ out.entries, ∀ pl, p.2 = .Ok pl →
       ∀ q ∈ pl.tightened_bounds.entries, ∃ b', (q.1, b') ∈ tb_out.entries ∧
         ∀ v, BoundHolds b' v → BoundHolds q.2 v) ∧
@@ -4360,7 +4375,7 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
   | cons p rest ih =>
     rcases p with ⟨card, res⟩
     rcases List.pairwise_cons.mp hl_sorted with ⟨hcard_lt_rest, hrest_sorted⟩
-    have hrest_sound : ∀ c cand, (c, .Ok cand) ∈ rest → Sos1CandidateSound inst c cand :=
+    have hrest_sound : ∀ c cand, (c, .Ok cand) ∈ rest → Sos1CandidateSound inst HostFeasible c cand :=
       fun c cand h => hl_sound c cand (List.mem_cons_of_mem _ h)
     have hrest_disj : ∀ c1 cand1 c2 cand2, (c1, .Ok cand1) ∈ rest → (c2, .Ok cand2) ∈ rest →
         c1 ≠ c2 → ∀ r, r ∈ cand1.relaxed_constraint_ids.entries → r ∉ cand2.relaxed_constraint_ids.entries :=
@@ -4428,7 +4443,6 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
           rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
           · cases hpl
           · exact htb_fr_acc q hq' pl hpl)
-        (fun c cd hc => htb_bin_l c cd (List.mem_cons_of_mem _ hc))
         hlo_next
         (fun q hq pl hpl => by
           rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
@@ -4436,10 +4450,9 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
           · exact hlo_acc q hq' pl hpl) hok2
     | Ok cand =>
       have hcand_sound := hl_sound card cand List.mem_cons_self
-      cases next_id with
-      | none =>
-        dsimp only at hquad
-        simp only [bind_ok, uncurry_apply_pair] at hquad
+      rcases bind_eq_ok hquad with ⟨rc, hrc, hquad⟩
+      cases rc with
+      | Err member =>
         have hq := ok_eq_ok_iff.mp hquad
         rcases Prod.mk.inj hq with ⟨rfl, h2⟩
         rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
@@ -4451,9 +4464,9 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
         simp only [constraintID_raw_id, bind_ok] at hins
         have hacc1_eq := (Prod.mk.inj (ok_eq_ok_iff.mp hins)).2
         have hmem_acc1 : ∀ q, q ∈ acc1.entries ↔
-            q = (card, .Err (.ConstraintIDExhausted card cnt)) ∨ q ∈ acc.entries ∧ q.1 ≠ card := by
+            q = (card, .Err (.InfeasibleLinkBounds member)) ∨ q ∈ acc.entries ∧ q.1 ≠ card := by
           intro q; rw [← hacc1_eq]; exact mapInsertList_mem_iff acc.sorted card _ q
-        apply ih hrest_sorted hrest_sound hrest_disj none acc1 tb
+        apply ih hrest_sorted hrest_sound hrest_disj next_id acc1 tb
           (fun q hq r hr => by
             rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
             · exact hcard_lt_rest r hr
@@ -4468,7 +4481,10 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
             · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
               · cases h2
               · exact hacc_mono q1 hq1' q2 hq2' pl1 pl2 h1 h2)
-          (fun _ _ _ _ _ h => by cases h)
+          (fun q hq pl hpl => by
+            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+            · cases hpl
+            · exact hacc_id_lt q hq' pl hpl)
           (fun q1 hq1 pl1 h1 q2 hq2 pl2 h2 => by
             rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
             · cases h1
@@ -4494,174 +4510,229 @@ private theorem allocate_sos1_ids_and_bounds_loop_spec
             rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
             · cases hpl
             · exact htb_fr_acc q hq' pl hpl)
-          (fun c cd hc => htb_bin_l c cd (List.mem_cons_of_mem _ hc))
-          (fun _ h => by cases h)
+          hlo_next
           (fun q hq pl hpl => by
             rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
             · cases hpl
             · exact hlo_acc q hq' pl hpl) hok2
-      | some raw =>
-        rcases bind_eq_ok hquad with ⟨tr3, htr3, hquad⟩
-        rcases tr3 with ⟨o1, om, r_entry⟩
-        have hq := ok_eq_ok_iff.mp hquad
-        rcases Prod.mk.inj hq with ⟨rfl, h2⟩
-        rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-        rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-        rcases bind_eq_ok htr3 with ⟨nid_next, hnid_next, htr3⟩
-        rcases bind_eq_ok htr3 with ⟨tb_next, htb_next, htr3⟩
-        unfold id.Sos1ConstraintID.new sos1.Sos1Constraint.Insts.CoreCloneClone.clone at htr3
-        simp only [orderedSet_clone_eq, orderedMap_clone_varid_eq, orderedMap_clone_bound_eq, bind_ok] at htr3
-        have ht3 := ok_eq_ok_iff.mp htr3
-        rcases Prod.mk.inj ht3 with ⟨rfl, ht3'⟩
-        rcases Prod.mk.inj ht3' with ⟨rfl, rfl⟩
-        set pl_new : sos1_promotion.PlannedSos1BigM ℚ :=
-          { source_constraint_id := card,
-            sos1_constraint_id := raw,
-            sos1_constraint := cand.sos1_constraint,
-            relaxed_constraint_ids := cand.relaxed_constraint_ids,
-            fresh_selectors := cand.fresh_selectors,
-            tightened_bounds := cand.tightened_bounds }
-        unfold sos1_promotion.merge_tightened_bounds_one collections.OrderedMap.iter at htb_next
-        simp only [bind_ok] at htb_next
-        have hcand_tb_nd : cand.tightened_bounds.entries.Pairwise (fun a b => a.1 ≠ b.1) :=
-          cand.tightened_bounds.sorted.imp (fun {a b} h heq => by rw [heq] at h; exact Nat.lt_irrefl _ h)
-        rcases merge_tightened_bounds_one_loop_spec hcand_sound cand.tightened_bounds.entries
-          (fun _ h => h) hcand_tb_nd tb tb_next htb_inv
-          (fun q hq dv hdv hbk => htb_bin_l card cand List.mem_cons_self q hq dv hdv hbk) htb_next with
-          ⟨htb1_inv, htb1_old, htb1_new, htb1_other, htb1_src, htb1_fresh⟩
-        have hnid_gt : ∀ raw', nid_next = some raw' → raw.val < raw'.val := by
-          intro raw' hraw'
-          have hlift : U64.checked_add raw 1#u64 = some raw' := by
-            rw [← hraw']; exact ok_eq_ok_iff.mp hnid_next
-          have hspec := U64.checked_add_bv_spec raw 1#u64
-          rw [hlift] at hspec
-          have hval : raw'.val = raw.val + 1 := by simpa using hspec.2.1
-          omega
-        rcases bind_eq_ok hok1 with ⟨ins, hins, hok2⟩
-        rcases ins with ⟨_, acc1⟩
-        simp only [uncurry_apply_pair] at hok2
-        unfold collections.OrderedMap.insert at hins
-        simp only [constraintID_raw_id, bind_ok] at hins
-        have hacc1_eq := (Prod.mk.inj (ok_eq_ok_iff.mp hins)).2
-        have hmem_acc1 : ∀ q, q ∈ acc1.entries ↔
-            q = (card, .Ok pl_new) ∨ q ∈ acc.entries ∧ q.1 ≠ card := by
-          intro q; rw [← hacc1_eq]; exact mapInsertList_mem_iff acc.sorted card (.Ok pl_new) q
-        have hacc_ne_card : ∀ q ∈ acc.entries, q.1 ≠ card := fun q hq heq => by
-          have := hacc_lt q hq (card, .Ok cand) List.mem_cons_self
-          rw [heq] at this; exact Nat.lt_irrefl _ this
-        apply ih hrest_sorted hrest_sound hrest_disj nid_next acc1 tb_next
-          (fun q hq r hr => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · exact hcard_lt_rest r hr
-            · exact hacc_lt q hq' r (List.mem_cons_of_mem _ hr))
-          (fun q hq pl hpl => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · cases hpl; exact ⟨hcand_sound, rfl⟩
-            · exact hacc_sound q hq' pl hpl)
-          (fun q1 hq1 q2 hq2 pl1 pl2 h1 h2 hlt => by
-            rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
-            · cases h1
-              rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
-              · exact absurd hlt (Nat.lt_irrefl _)
-              · have := hacc_lt q2 hq2' (card, .Ok cand) List.mem_cons_self
-                exact absurd (Nat.lt_trans hlt this) (Nat.lt_irrefl _)
-            · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
-              · cases h2; exact hacc_id_lt q1 hq1' pl1 h1 raw rfl
-              · exact hacc_mono q1 hq1' q2 hq2' pl1 pl2 h1 h2 hlt)
-          (fun q hq pl hpl raw' hraw' => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · cases hpl; exact hnid_gt raw' hraw'
-            · exact Nat.lt_trans (hacc_id_lt q hq' pl hpl raw rfl) (hnid_gt raw' hraw'))
-          (fun q1 hq1 pl1 h1 q2 hq2 pl2 h2 hne r hr1 => by
-            rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
-            · cases h1
-              rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
-              · exact absurd rfl hne
-              · intro hr2; exact hacc_l_disj q2 hq2' pl2 h2 card cand List.mem_cons_self r hr2 hr1
-            · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
-              · cases h2; exact hacc_l_disj q1 hq1' pl1 h1 card cand List.mem_cons_self r hr1
-              · exact hacc_disj q1 hq1' pl1 h1 q2 hq2' pl2 h2 hne r hr1)
-          (fun q hq pl hpl c cd hc r hr => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · cases hpl
-              have hne : card ≠ c := fun heq => by
-                have := hcard_lt_rest (c, .Ok cd) hc; rw [heq] at this; exact Nat.lt_irrefl _ this
-              exact hl_disj card cand c cd List.mem_cons_self (List.mem_cons_of_mem _ hc) hne r hr
-            · exact hacc_l_disj q hq' pl hpl c cd (List.mem_cons_of_mem _ hc) r hr)
-          htb1_inv
-          (fun z hz => by
-            rcases htb1_src z hz with ⟨b0, hb0⟩ | ⟨b0, hb0⟩
-            · rcases htb_src (z.1, b0) hb0 with ⟨p0, hp0, pl0, hpl0, b1, hb1⟩
-              exact ⟨p0, (hmem_acc1 p0).mpr (Or.inr ⟨hp0, hacc_ne_card p0 hp0⟩), pl0, hpl0, b1, hb1⟩
-            · exact ⟨(card, .Ok pl_new), (hmem_acc1 _).mpr (Or.inl rfl), pl_new, rfl, b0, hb0⟩)
-          (fun q hq pl hpl t ht => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · cases hpl; exact htb1_new t ht
-            · rcases htb_acc q hq' pl hpl t ht with ⟨b0, hb0, hsub0⟩
-              rcases htb1_old (t.1, b0) hb0 with ⟨b1, hb1, hsub1⟩
-              exact ⟨b1, hb1, fun v hv => hsub0 v (hsub1 v hv)⟩)
-          (fun q hq pl hpl f hf => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · cases hpl
-              have hnone_tb : mapLookup f.2 tb.entries = none := by
-                cases hlu_tb : mapLookup f.2 tb.entries with
-                | none => rfl
-                | some b_old =>
-                  exfalso
-                  have hmem_tb := (mapLookup_eq_some_iff tb.sorted f.2 b_old).mp hlu_tb
-                  rcases htb_src (f.2, b_old) hmem_tb with ⟨p0, hp0, pl0, hpl0, b0, hb0⟩
-                  have hpl0_s := (hacc_sound p0 hp0 pl0 hpl0).1
-                  have hdisj_c0 : ∀ r, r ∈ cand.relaxed_constraint_ids.entries →
-                      r ∉ pl0.relaxed_constraint_ids.entries :=
-                    fun r hr1 hr2 => hacc_l_disj p0 hp0 pl0 hpl0 card cand List.mem_cons_self r hr2 hr1
-                  exact (fresh_selector_disjoint_of_disjoint_relaxed hcand_sound hpl0_s hdisj_c0 hf).2.1 b0 hb0
-              cases hlu : mapLookup f.2 cand.tightened_bounds.entries with
-              | none =>
-                rw [htb1_other f.2 (fun z hz heq => by
-                  have := (mapLookup_eq_some_iff cand.tightened_bounds.sorted f.2 z.2).mpr (by rw [← heq]; exact hz)
-                  rw [hlu] at this; cases this)]
-                exact hnone_tb
-              | some b0 =>
-                have hb0_mem := (mapLookup_eq_some_iff cand.tightened_bounds.sorted f.2 b0).mp hlu
-                exact htb1_fresh (f.2, b0) hb0_mem hnone_tb
-            · have hpl_s := (hacc_sound q hq' pl hpl).1
-              have hdisj_pc : ∀ r, r ∈ pl.relaxed_constraint_ids.entries → r ∉ cand.relaxed_constraint_ids.entries :=
-                hacc_l_disj q hq' pl hpl card cand List.mem_cons_self
-              have hno_tb := (fresh_selector_disjoint_of_disjoint_relaxed hpl_s hcand_sound hdisj_pc hf).2.1
-              rw [htb1_other f.2 (fun z hz heq => hno_tb z.2 (by rw [← heq]; exact hz))]
-              exact htb_fr_acc q hq' pl hpl f hf)
-          (fun c cd hc q hq dv' hdv' hbk => by
-            have hcd_s := hrest_sound c cd hc
-            have hne_c : card ≠ c := fun heq => by
-              have := hcard_lt_rest (c, .Ok cd) hc; rw [heq] at this; exact Nat.lt_irrefl _ this
-            have hdisj_cc : ∀ r, r ∈ cd.relaxed_constraint_ids.entries → r ∉ cand.relaxed_constraint_ids.entries :=
-              fun r hr1 hr2 => hl_disj card cand c cd List.mem_cons_self (List.mem_cons_of_mem _ hc) hne_c r hr2 hr1
-            rcases hcd_s.2.2.2.2.2.1 q hq with ⟨_, dv0, hdv0, _, _, hdisj_k⟩
-            have hdv_eq : dv0 = dv' := orderedMap_val_eq inst.decision_variables hdv0 hdv'
-            subst dv0
-            have hq_fr : ∃ m', (m', q.1) ∈ cd.fresh_selectors.entries := by
-              rcases hdisj_k with ⟨hci, _⟩ | ⟨_, m', hm'⟩
-              · rcases hci with h | h <;> rw [hbk] at h <;> cases h
-              · exact ⟨m', hm'⟩
-            rcases hq_fr with ⟨m', hm'⟩
-            have hno_tb := (fresh_selector_disjoint_of_disjoint_relaxed hcd_s hcand_sound hdisj_cc hm').2.1
-            rw [htb1_other q.1 (fun z hz heq => hno_tb z.2 (by rw [← heq]; exact hz))]
-            exact htb_bin_l c cd (List.mem_cons_of_mem _ hc) q hq dv' hdv' hbk)
-          (fun raw' hraw' => Nat.le_of_lt (Nat.lt_of_le_of_lt (hlo_next raw rfl) (hnid_gt raw' hraw')))
-          (fun q hq pl hpl => by
-            rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
-            · cases hpl; exact hlo_next raw rfl
-            · exact hlo_acc q hq' pl hpl) hok2
+      | Ok _ =>
+        unfold sos1_promotion.check_tightened_bounds_compatible collections.OrderedMap.iter at hrc
+        simp only [bind_ok] at hrc
+        have hcompat := check_tightened_bounds_compatible_loop_spec cand.tightened_bounds.entries tb hrc
+        cases next_id with
+        | none =>
+          dsimp only at hquad
+          simp only [bind_ok, uncurry_apply_pair] at hquad
+          have hq := ok_eq_ok_iff.mp hquad
+          rcases Prod.mk.inj hq with ⟨rfl, h2⟩
+          rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+          rcases bind_eq_ok hok1 with ⟨ins, hins, hok2⟩
+          rcases ins with ⟨_, acc1⟩
+          simp only [uncurry_apply_pair] at hok2
+          unfold collections.OrderedMap.insert at hins
+          simp only [constraintID_raw_id, bind_ok] at hins
+          have hacc1_eq := (Prod.mk.inj (ok_eq_ok_iff.mp hins)).2
+          have hmem_acc1 : ∀ q, q ∈ acc1.entries ↔
+              q = (card, .Err (.ConstraintIDExhausted card cnt)) ∨ q ∈ acc.entries ∧ q.1 ≠ card := by
+            intro q; rw [← hacc1_eq]; exact mapInsertList_mem_iff acc.sorted card _ q
+          apply ih hrest_sorted hrest_sound hrest_disj none acc1 tb
+            (fun q hq r hr => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · exact hcard_lt_rest r hr
+              · exact hacc_lt q hq' r (List.mem_cons_of_mem _ hr))
+            (fun q hq pl hpl => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+              · exact hacc_sound q hq' pl hpl)
+            (fun q1 hq1 q2 hq2 pl1 pl2 h1 h2 => by
+              rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
+              · cases h1
+              · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
+                · cases h2
+                · exact hacc_mono q1 hq1' q2 hq2' pl1 pl2 h1 h2)
+            (fun _ _ _ _ _ h => by cases h)
+            (fun q1 hq1 pl1 h1 q2 hq2 pl2 h2 => by
+              rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
+              · cases h1
+              · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
+                · cases h2
+                · exact hacc_disj q1 hq1' pl1 h1 q2 hq2' pl2 h2)
+            (fun q hq pl hpl c cd hc => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+              · exact hacc_l_disj q hq' pl hpl c cd (List.mem_cons_of_mem _ hc))
+            htb_inv
+            (fun z hz => by
+              rcases htb_src z hz with ⟨p0, hp0, pl0, hpl0, b0, hb0⟩
+              have hne0 : p0.1 ≠ card := fun heq => by
+                have := hacc_lt p0 hp0 (card, .Ok cand) List.mem_cons_self
+                rw [heq] at this; exact Nat.lt_irrefl _ this
+              exact ⟨p0, (hmem_acc1 p0).mpr (Or.inr ⟨hp0, hne0⟩), pl0, hpl0, b0, hb0⟩)
+            (fun q hq pl hpl => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+              · exact htb_acc q hq' pl hpl)
+            (fun q hq pl hpl => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+              · exact htb_fr_acc q hq' pl hpl)
+            (fun _ h => by cases h)
+            (fun q hq pl hpl => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+              · exact hlo_acc q hq' pl hpl) hok2
+        | some raw =>
+          rcases bind_eq_ok hquad with ⟨tr3, htr3, hquad⟩
+          rcases tr3 with ⟨o1, om, r_entry⟩
+          have hq := ok_eq_ok_iff.mp hquad
+          rcases Prod.mk.inj hq with ⟨rfl, h2⟩
+          rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+          rcases bind_eq_ok htr3 with ⟨nid_next, hnid_next, htr3⟩
+          rcases bind_eq_ok htr3 with ⟨tb_next, htb_next, htr3⟩
+          unfold id.Sos1ConstraintID.new sos1.Sos1Constraint.Insts.CoreCloneClone.clone at htr3
+          simp only [orderedSet_clone_eq, orderedMap_clone_varid_eq, orderedMap_clone_bound_eq, bind_ok] at htr3
+          have ht3 := ok_eq_ok_iff.mp htr3
+          rcases Prod.mk.inj ht3 with ⟨rfl, ht3'⟩
+          rcases Prod.mk.inj ht3' with ⟨rfl, rfl⟩
+          set pl_new : sos1_promotion.PlannedSos1BigM ℚ :=
+            { source_constraint_id := card,
+              sos1_constraint_id := raw,
+              sos1_constraint := cand.sos1_constraint,
+              relaxed_constraint_ids := cand.relaxed_constraint_ids,
+              fresh_selectors := cand.fresh_selectors,
+              tightened_bounds := cand.tightened_bounds }
+          unfold sos1_promotion.merge_tightened_bounds_one collections.OrderedMap.iter at htb_next
+          simp only [bind_ok] at htb_next
+          have hcand_tb_nd : cand.tightened_bounds.entries.Pairwise (fun a b => a.1 ≠ b.1) :=
+            cand.tightened_bounds.sorted.imp (fun {a b} h heq => by rw [heq] at h; exact Nat.lt_irrefl _ h)
+          rcases merge_tightened_bounds_one_loop_spec hcand_sound cand.tightened_bounds.entries
+            (fun _ h => h) hcand_tb_nd tb tb_next htb_inv hcompat htb_next with
+            ⟨htb1_inv, htb1_old, htb1_new, htb1_other, htb1_src, htb1_fresh⟩
+          have hnid_gt : ∀ raw', nid_next = some raw' → raw.val < raw'.val := by
+            intro raw' hraw'
+            have hlift : U64.checked_add raw 1#u64 = some raw' := by
+              rw [← hraw']; exact ok_eq_ok_iff.mp hnid_next
+            have hspec := U64.checked_add_bv_spec raw 1#u64
+            rw [hlift] at hspec
+            have hval : raw'.val = raw.val + 1 := by simpa using hspec.2.1
+            omega
+          rcases bind_eq_ok hok1 with ⟨ins, hins, hok2⟩
+          rcases ins with ⟨_, acc1⟩
+          simp only [uncurry_apply_pair] at hok2
+          unfold collections.OrderedMap.insert at hins
+          simp only [constraintID_raw_id, bind_ok] at hins
+          have hacc1_eq := (Prod.mk.inj (ok_eq_ok_iff.mp hins)).2
+          have hmem_acc1 : ∀ q, q ∈ acc1.entries ↔
+              q = (card, .Ok pl_new) ∨ q ∈ acc.entries ∧ q.1 ≠ card := by
+            intro q; rw [← hacc1_eq]; exact mapInsertList_mem_iff acc.sorted card (.Ok pl_new) q
+          have hacc_ne_card : ∀ q ∈ acc.entries, q.1 ≠ card := fun q hq heq => by
+            have := hacc_lt q hq (card, .Ok cand) List.mem_cons_self
+            rw [heq] at this; exact Nat.lt_irrefl _ this
+          apply ih hrest_sorted hrest_sound hrest_disj nid_next acc1 tb_next
+            (fun q hq r hr => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · exact hcard_lt_rest r hr
+              · exact hacc_lt q hq' r (List.mem_cons_of_mem _ hr))
+            (fun q hq pl hpl => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl; exact ⟨hcand_sound, rfl⟩
+              · exact hacc_sound q hq' pl hpl)
+            (fun q1 hq1 q2 hq2 pl1 pl2 h1 h2 hlt => by
+              rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
+              · cases h1
+                rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
+                · exact absurd hlt (Nat.lt_irrefl _)
+                · have := hacc_lt q2 hq2' (card, .Ok cand) List.mem_cons_self
+                  exact absurd (Nat.lt_trans hlt this) (Nat.lt_irrefl _)
+              · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
+                · cases h2; exact hacc_id_lt q1 hq1' pl1 h1 raw rfl
+                · exact hacc_mono q1 hq1' q2 hq2' pl1 pl2 h1 h2 hlt)
+            (fun q hq pl hpl raw' hraw' => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl; exact hnid_gt raw' hraw'
+              · exact Nat.lt_trans (hacc_id_lt q hq' pl hpl raw rfl) (hnid_gt raw' hraw'))
+            (fun q1 hq1 pl1 h1 q2 hq2 pl2 h2 hne r hr1 => by
+              rcases (hmem_acc1 q1).mp hq1 with rfl | ⟨hq1', _⟩
+              · cases h1
+                rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
+                · exact absurd rfl hne
+                · intro hr2; exact hacc_l_disj q2 hq2' pl2 h2 card cand List.mem_cons_self r hr2 hr1
+              · rcases (hmem_acc1 q2).mp hq2 with rfl | ⟨hq2', _⟩
+                · cases h2; exact hacc_l_disj q1 hq1' pl1 h1 card cand List.mem_cons_self r hr1
+                · exact hacc_disj q1 hq1' pl1 h1 q2 hq2' pl2 h2 hne r hr1)
+            (fun q hq pl hpl c cd hc r hr => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+                have hne : card ≠ c := fun heq => by
+                  have := hcard_lt_rest (c, .Ok cd) hc; rw [heq] at this; exact Nat.lt_irrefl _ this
+                exact hl_disj card cand c cd List.mem_cons_self (List.mem_cons_of_mem _ hc) hne r hr
+              · exact hacc_l_disj q hq' pl hpl c cd (List.mem_cons_of_mem _ hc) r hr)
+            htb1_inv
+            (fun z hz => by
+              rcases htb1_src z hz with ⟨b0, hb0⟩ | ⟨b0, hb0⟩
+              · rcases htb_src (z.1, b0) hb0 with ⟨p0, hp0, pl0, hpl0, b1, hb1⟩
+                exact ⟨p0, (hmem_acc1 p0).mpr (Or.inr ⟨hp0, hacc_ne_card p0 hp0⟩), pl0, hpl0, b1, hb1⟩
+              · exact ⟨(card, .Ok pl_new), (hmem_acc1 _).mpr (Or.inl rfl), pl_new, rfl, b0, hb0⟩)
+            (fun q hq pl hpl t ht => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl; exact htb1_new t ht
+              · rcases htb_acc q hq' pl hpl t ht with ⟨b0, hb0, hsub0⟩
+                rcases htb1_old (t.1, b0) hb0 with ⟨b1, hb1, hsub1⟩
+                exact ⟨b1, hb1, fun v hv => hsub0 v (hsub1 v hv)⟩)
+            (fun q hq pl hpl f hf => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl
+                have hnone_tb : mapLookup f.2 tb.entries = none := by
+                  cases hlu_tb : mapLookup f.2 tb.entries with
+                  | none => rfl
+                  | some b_old =>
+                    exfalso
+                    have hmem_tb := (mapLookup_eq_some_iff tb.sorted f.2 b_old).mp hlu_tb
+                    rcases htb_src (f.2, b_old) hmem_tb with ⟨p0, hp0, pl0, hpl0, b0, hb0⟩
+                    have hpl0_s := (hacc_sound p0 hp0 pl0 hpl0).1
+                    have hdisj_c0 : ∀ r, r ∈ cand.relaxed_constraint_ids.entries →
+                        r ∉ pl0.relaxed_constraint_ids.entries :=
+                      fun r hr1 hr2 => hacc_l_disj p0 hp0 pl0 hpl0 card cand List.mem_cons_self r hr2 hr1
+                    exact (fresh_selector_disjoint_of_disjoint_relaxed hcand_sound hpl0_s hdisj_c0 hf).2.1 b0 hb0
+                cases hlu : mapLookup f.2 cand.tightened_bounds.entries with
+                | none =>
+                  rw [htb1_other f.2 (fun z hz heq => by
+                    have := (mapLookup_eq_some_iff cand.tightened_bounds.sorted f.2 z.2).mpr (by rw [← heq]; exact hz)
+                    rw [hlu] at this; cases this)]
+                  exact hnone_tb
+                | some b0 =>
+                  have hb0_mem := (mapLookup_eq_some_iff cand.tightened_bounds.sorted f.2 b0).mp hlu
+                  exact htb1_fresh (f.2, b0) hb0_mem hnone_tb
+              · have hpl_s := (hacc_sound q hq' pl hpl).1
+                have hdisj_pc : ∀ r, r ∈ pl.relaxed_constraint_ids.entries → r ∉ cand.relaxed_constraint_ids.entries :=
+                  hacc_l_disj q hq' pl hpl card cand List.mem_cons_self
+                have hno_tb := (fresh_selector_disjoint_of_disjoint_relaxed hpl_s hcand_sound hdisj_pc hf).2.1
+                rw [htb1_other f.2 (fun z hz heq => hno_tb z.2 (by rw [← heq]; exact hz))]
+                exact htb_fr_acc q hq' pl hpl f hf)
+            (fun raw' hraw' => Nat.le_of_lt (Nat.lt_of_le_of_lt (hlo_next raw rfl) (hnid_gt raw' hraw')))
+            (fun q hq pl hpl => by
+              rcases (hmem_acc1 q).mp hq with rfl | ⟨hq', _⟩
+              · cases hpl; exact hlo_next raw rfl
+              · exact hlo_acc q hq' pl hpl) hok2
 
 private theorem plan_promote_sos1_big_m_spec {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst)
     {request : collections.OrderedMap id.ConstraintID
       (collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim)}
     {plan : sos1_promotion.Sos1BatchPlan ℚ}
     (hok : sos1_promotion.plan_promote_sos1_big_m ratScalar pvInst view request = ok plan) :
     (∀ p ∈ plan.entries.entries, ∀ pl, p.2 = .Ok pl →
-      ValidPlannedSos1 inst pl ∧ pl.source_constraint_id = p.1) ∧
+      ValidPlannedSos1 inst HostFeasible pl ∧ pl.source_constraint_id = p.1) ∧
     (∀ p ∈ plan.entries.entries, ∀ q ∈ plan.entries.entries, ∀ pl ql,
       p.2 = .Ok pl → q.2 = .Ok ql → p.1.val < q.1.val →
       pl.sos1_constraint_id.val < ql.sos1_constraint_id.val) ∧
@@ -4670,7 +4741,7 @@ private theorem plan_promote_sos1_big_m_spec {V : Type}
     (∀ p ∈ plan.entries.entries, ∀ pl, p.2 = .Ok pl →
       ∀ q ∈ plan.entries.entries, ∀ ql, q.2 = .Ok ql →
       p.1 ≠ q.1 → ∀ r, r ∈ pl.relaxed_constraint_ids.entries → r ∉ ql.relaxed_constraint_ids.entries) ∧
-    MergedBoundsInv inst plan.tightened_bounds ∧
+    MergedBoundsInv inst HostFeasible plan.tightened_bounds ∧
     (∀ p ∈ plan.entries.entries, ∀ pl, p.2 = .Ok pl →
       ∀ q ∈ pl.tightened_bounds.entries, ∃ b', (q.1, b') ∈ plan.tightened_bounds.entries ∧
         ∀ v, BoundHolds b' v → BoundHolds q.2 v) ∧
@@ -4682,8 +4753,8 @@ private theorem plan_promote_sos1_big_m_spec {V : Type}
   unfold sos1_promotion.check_sos1_candidates collections.OrderedMap.new
     collections.OrderedMap.iter at hinit
   simp only [bind_ok] at hinit
-  have hinit_s := check_sos1_candidates_loop_spec pvInst view inst hvc request.entries
-    ⟨[], List.Pairwise.nil⟩ initial (fun _ _ h => by cases h) hinit
+  have hinit_s := check_sos1_candidates_loop_spec pvInst view inst HostFeasible hrelax hclip hvc
+    request.entries ⟨[], List.Pairwise.nil⟩ initial (fun _ _ h => by cases h) hinit
   rcases bind_eq_ok hok with ⟨conflicts, hconf, hok⟩
   rcases bind_eq_ok hok with ⟨rec_pair, hrec, hok⟩
   rcases rec_pair with ⟨reconciled, scnt⟩
@@ -4696,7 +4767,8 @@ private theorem plan_promote_sos1_big_m_spec {V : Type}
     (fun _ _ h => by cases h)
     (fun c cand => (c, .Ok cand) ∈ initial.entries)
     (fun _ _ h => by cases h) (fun _ _ h => h) hrec
-  have hrec_sound : ∀ c cand, (c, .Ok cand) ∈ reconciled.entries → Sos1CandidateSound inst c cand :=
+  have hrec_sound : ∀ c cand, (c, .Ok cand) ∈ reconciled.entries →
+      Sos1CandidateSound inst HostFeasible c cand :=
     fun c cand h => hinit_s c cand (hrec_s c cand h).1
   have hrec_disj : ∀ c1 cand1 c2 cand2,
       (c1, .Ok cand1) ∈ reconciled.entries → (c2, .Ok cand2) ∈ reconciled.entries → c1 ≠ c2 →
@@ -4705,7 +4777,7 @@ private theorem plan_promote_sos1_big_m_spec {V : Type}
     have hconf_ne := (find_sos1_row_conflicts_spec hconf (hrec_s c1 cd1 h1).1 (hrec_s c2 cd2 h2).1
       hne hr1 hr2).1
     exact hconf_ne (hrec_s c1 cd1 h1).2
-  rw [hvc.2.2.2.2.2, bind_ok] at hok
+  rw [hvc.2.2.2.2.2.1, bind_ok] at hok
   rcases bind_eq_ok hok with ⟨bcap, _, hok⟩
   cases bcap with
   | false =>
@@ -4740,24 +4812,25 @@ private theorem plan_promote_sos1_big_m_spec {V : Type}
       have hno := allocate_sos1_ids_and_bounds_loop_none reconciled.entries scnt
         ⟨[], List.Pairwise.nil⟩ entries1 ⟨[], List.Pairwise.nil⟩ tb1
         (fun _ h => by cases h) hpr
-      -- Also tb1 is still empty since next_id = none never touches tb, or we can call loop_spec with lo = 0#u64!
-      have hall := allocate_sos1_ids_and_bounds_loop_spec inst reconciled.entries reconciled.sorted
-        hrec_sound hrec_disj none scnt ⟨[], List.Pairwise.nil⟩ entries1 ⟨[], List.Pairwise.nil⟩ tb1
+      have hall := allocate_sos1_ids_and_bounds_loop_spec inst HostFeasible reconciled.entries
+        reconciled.sorted hrec_sound hrec_disj none scnt ⟨[], List.Pairwise.nil⟩ entries1
+        ⟨[], List.Pairwise.nil⟩ tb1
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
-        (fun _ h => by cases h) (fun _ _ _ _ _ _ _ _ => rfl) 0#u64
+        (fun _ h => by cases h) 0#u64
         (fun _ h => by cases h) (fun _ h => by cases h) hpr
       exact ⟨hall.1, hall.2.1, fun p hp pl hpl => absurd hpl (hno p hp pl),
         hall.2.2.2.1, hall.2.2.2.2.1, hall.2.2.2.2.2.1, hall.2.2.2.2.2.2⟩
     | some lo =>
       rw [hnid] at hpr
-      have hall := allocate_sos1_ids_and_bounds_loop_spec inst reconciled.entries reconciled.sorted
-        hrec_sound hrec_disj (some lo) scnt ⟨[], List.Pairwise.nil⟩ entries1 ⟨[], List.Pairwise.nil⟩ tb1
+      have hall := allocate_sos1_ids_and_bounds_loop_spec inst HostFeasible reconciled.entries
+        reconciled.sorted hrec_sound hrec_disj (some lo) scnt ⟨[], List.Pairwise.nil⟩ entries1
+        ⟨[], List.Pairwise.nil⟩ tb1
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
-        (fun _ h => by cases h) (fun _ _ _ _ _ _ _ _ => rfl) lo
+        (fun _ h => by cases h) lo
         (fun raw hraw => by injection hraw with h; subst h; exact le_refl _)
         (fun _ h => by cases h) hpr
       exact ⟨hall.1, hall.2.1, fun p hp pl hpl => ⟨lo, rfl, hall.2.2.1 p hp pl hpl⟩,
@@ -6799,10 +6872,12 @@ private theorem clone_planned_sos1_rat (pl : sos1_promotion.PlannedSos1BigM ℚ)
   simp only [orderedMap_clone_varid_eq, orderedSet_clone_eq, bind_ok]
 
 private theorem fold_native_sos1_plan_loop_spec (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
     (l : List (id.ConstraintID × core.result.Result
       (sos1_promotion.PlannedSos1BigM ℚ) (sos1_promotion.Sos1PromotionError ℚ)))
     (hl_sorted : l.Pairwise (fun a b => a.1.val < b.1.val))
-    (hl_valid : ∀ p ∈ l, ∀ pl, p.2 = .Ok pl → ValidPlannedSos1 inst pl ∧ pl.source_constraint_id = p.1)
+    (hl_valid : ∀ p ∈ l, ∀ pl, p.2 = .Ok pl →
+      ValidPlannedSos1 inst HostFeasible pl ∧ pl.source_constraint_id = p.1)
     (hl_mono : ∀ p ∈ l, ∀ q ∈ l, ∀ pl ql,
       p.2 = .Ok pl → q.2 = .Ok ql → p.1.val < q.1.val →
       pl.sos1_constraint_id.val < ql.sos1_constraint_id.val)
@@ -6811,7 +6886,7 @@ private theorem fold_native_sos1_plan_loop_spec (inst : instance.Instance ℚ)
     (promos promos_out : alloc.vec.Vec (sos1_promotion.PlannedSos1BigM ℚ))
     (houts_inf : ∀ p ∈ outs.entries, ∀ cid, p.2 = .Infeasible cid → ∀ x, ¬ FullFeasible inst x)
     (houts_nd : ∀ p ∈ outs.entries, p.2 ≠ .Determined)
-    (hpromos_val : ∀ pl ∈ promos.val, ValidPlannedSos1 inst pl)
+    (hpromos_val : ∀ pl ∈ promos.val, ValidPlannedSos1 inst HostFeasible pl)
     (hsrc_pw : promos.val.Pairwise (fun a b => a.source_constraint_id.val < b.source_constraint_id.val))
     (hid_pw : promos.val.Pairwise (fun a b => a.sos1_constraint_id.val < b.sos1_constraint_id.val))
     (hsep_src : ∀ a ∈ promos.val, ∀ q ∈ l, a.source_constraint_id.val < q.1.val)
@@ -6821,7 +6896,7 @@ private theorem fold_native_sos1_plan_loop_spec (inst : instance.Instance ℚ)
       ok (outs_out, promos_out)) :
     (∀ p ∈ outs_out.entries, ∀ cid, p.2 = .Infeasible cid → ∀ x, ¬ FullFeasible inst x) ∧
     (∀ p ∈ outs_out.entries, p.2 ≠ .Determined) ∧
-    (∀ pl ∈ promos_out.val, ValidPlannedSos1 inst pl) ∧
+    (∀ pl ∈ promos_out.val, ValidPlannedSos1 inst HostFeasible pl) ∧
     promos_out.val.Pairwise (fun a b => a.source_constraint_id.val < b.source_constraint_id.val) ∧
     promos_out.val.Pairwise (fun a b => a.sos1_constraint_id.val < b.sos1_constraint_id.val) ∧
     (∀ pl ∈ promos_out.val, pl ∈ promos.val ∨ ∃ p ∈ l, p.2 = .Ok pl) := by
@@ -6834,7 +6909,8 @@ private theorem fold_native_sos1_plan_loop_spec (inst : instance.Instance ℚ)
   | cons p rest ih =>
     rcases p with ⟨row_id, res⟩
     rcases List.pairwise_cons.mp hl_sorted with ⟨hhd, htl⟩
-    have hrest_valid : ∀ q ∈ rest, ∀ pl, q.2 = .Ok pl → ValidPlannedSos1 inst pl ∧ pl.source_constraint_id = q.1 :=
+    have hrest_valid : ∀ q ∈ rest, ∀ pl, q.2 = .Ok pl →
+        ValidPlannedSos1 inst HostFeasible pl ∧ pl.source_constraint_id = q.1 :=
       fun q hq => hl_valid q (List.mem_cons_of_mem _ hq)
     have hrest_mono : ∀ q1 ∈ rest, ∀ q2 ∈ rest, ∀ pl ql,
         q1.2 = .Ok pl → q2.2 = .Ok ql → q1.1.val < q2.1.val →
@@ -6932,7 +7008,7 @@ private theorem fold_native_sos1_plan_loop_spec (inst : instance.Instance ℚ)
 
 /-- Internal postcondition for `plan_reify_and_promote_sos1_big_m`, exposing all
 structural invariants needed by `Proofs.Sos1Reification`. -/
-def Sos1PlanInternalSpec (inst : instance.Instance ℚ)
+def Sos1PlanInternalSpec (inst : instance.Instance ℚ) (HostFeasible : Assignment → Prop)
     (res : core.result.Result (sos1_promotion.Sos1ReificationPlan ℚ)
       (promotion.BatchInfeasibility ℚ)) : Prop :=
   match res with
@@ -6940,7 +7016,7 @@ def Sos1PlanInternalSpec (inst : instance.Instance ℚ)
   | .Ok plan =>
     (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid → ∀ x, ¬ FullFeasible inst x) ∧
     (∀ p ∈ plan.outcomes.entries, p.2 ≠ .Determined) ∧
-    (∀ pl ∈ plan.promotions.val, ValidPlannedSos1 inst pl) ∧
+    (∀ pl ∈ plan.promotions.val, ValidPlannedSos1 inst HostFeasible pl) ∧
     plan.promotions.val.Pairwise (fun a b => a.source_constraint_id.val < b.source_constraint_id.val) ∧
     plan.promotions.val.Pairwise (fun a b => a.sos1_constraint_id.val < b.sos1_constraint_id.val) ∧
     (∀ pl ∈ plan.promotions.val,
@@ -6951,9 +7027,9 @@ def Sos1PlanInternalSpec (inst : instance.Instance ℚ)
     (∀ p ∈ plan.tightened_bounds.entries,
       ValidBound p.2 ∧
       ∃ dv, (p.1, dv) ∈ inst.decision_variables.entries ∧
-        SupportedKind dv.kind ∧
-        (SupportedKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
-        (∀ x, FullFeasible inst x → BoundHolds p.2 (x p.1))) ∧
+        Sos1MemberKind dv.kind ∧
+        (Sos1MemberKind dv.kind → ∀ v, BoundHolds p.2 v → BoundHolds dv.bound v) ∧
+        (∀ x, HostFeasible x → BoundHolds p.2 (x p.1))) ∧
     (∀ pl ∈ plan.promotions.val, ∀ q ∈ pl.tightened_bounds.entries,
       ∃ b', (q.1, b') ∈ plan.tightened_bounds.entries ∧ ∀ v, BoundHolds b' v → BoundHolds q.2 v) ∧
     (∀ pl ∈ plan.promotions.val, ∀ q ∈ pl.fresh_selectors.entries,
@@ -6964,6 +7040,13 @@ def Sos1PlanInternalSpec (inst : instance.Instance ℚ)
 
 theorem plan_reify_sos1_view_internal {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
     (request : collections.OrderedMap id.ConstraintID
       (collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
@@ -6971,7 +7054,7 @@ theorem plan_reify_sos1_view_internal {V : Type}
       (promotion.BatchInfeasibility ℚ)}
     (hplan : sos1_promotion.plan_reify_and_promote_sos1_big_m ratScalar pvInst view request exactTol =
       ok res) :
-    Sos1PlanInternalSpec inst res := by
+    Sos1PlanInternalSpec inst HostFeasible res := by
   unfold sos1_promotion.plan_reify_and_promote_sos1_big_m at hplan
   rcases bind_eq_ok hplan with ⟨trip, hreq, hplan⟩
   rcases trip with ⟨pend, init_outs, der⟩
@@ -6983,14 +7066,14 @@ theorem plan_reify_sos1_view_internal {V : Type}
     (alloc.vec.Vec.new _) der (fun _ h => by cases h) (fun _ h => by cases h)
     (fun _ h => by simp [alloc.vec.Vec.new] at h) hreq with ⟨hinit_inf, hinit_nd, hder_spec⟩
   rcases bind_eq_ok hplan with ⟨native, hnative, hplan⟩
-  rcases plan_promote_sos1_big_m_spec pvInst view inst hvc hnative with
+  rcases plan_promote_sos1_big_m_spec pvInst view inst HostFeasible hrelax hclip hvc hnative with
     ⟨hnat_val, hnat_mono, hnat_ge, hnat_disj, hnat_tb_inv, hnat_tb_sub, hnat_tb_fr⟩
   rcases bind_eq_ok hplan with ⟨fp, hfold, hplan⟩
   rcases fp with ⟨outs, promos⟩
   simp only [uncurry_apply_pair] at hplan
   unfold sos1_promotion.fold_native_sos1_plan collections.OrderedMap.iter at hfold
   simp only [bind_ok] at hfold
-  rcases fold_native_sos1_plan_loop_spec inst native.entries.entries native.entries.sorted
+  rcases fold_native_sos1_plan_loop_spec inst HostFeasible native.entries.entries native.entries.sorted
     hnat_val hnat_mono init_outs outs (alloc.vec.Vec.new _) promos hinit_inf hinit_nd
     (fun _ h => by simp [alloc.vec.Vec.new] at h) (by simp [alloc.vec.Vec.new])
     (by simp [alloc.vec.Vec.new]) (fun _ h => by simp [alloc.vec.Vec.new] at h)
@@ -7019,11 +7102,7 @@ theorem plan_reify_sos1_view_internal {V : Type}
       rcases hpl_in_nat pl1 h1 with ⟨p1, hp1, h1eq, hs1⟩
       rcases hpl_in_nat pl2 h2 with ⟨p2, hp2, h2eq, hs2⟩
       exact hnat_disj p1 hp1 pl1 h1eq p2 hp2 pl2 h2eq (by rw [← hs1, ← hs2]; exact hne)
-    · intro q hq
-      rcases hnat_tb_inv q hq with ⟨hval, dv, hdv, hsub, hfwd, hkd⟩
-      have hsp : SupportedKind dv.kind := by
-        rcases hkd with ⟨h | h, _⟩ | h <;> simp [SupportedKind, h]
-      exact ⟨hval, dv, hdv, hsp, hsub, hfwd⟩
+    · exact hnat_tb_inv
     · intro pl hpl; rcases hpl_in_nat pl hpl with ⟨p, hp, hpeq, _⟩; exact hnat_tb_sub p hp pl hpeq
     · intro pl hpl; rcases hpl_in_nat pl hpl with ⟨p, hp, hpeq, _⟩; exact hnat_tb_fr p hp pl hpeq
 
@@ -7331,32 +7410,42 @@ private theorem allocate_sos1_ids_loop_fresh_prop
         exact ⟨rfl, fun _ hc => by cases hc⟩
       | Ok cand =>
         dsimp only at hquad
-        rcases bind_eq_ok hquad with ⟨tr, htr, hquad⟩
-        rcases tr with ⟨o1, om, r⟩
-        simp only [uncurry_apply_pair] at hquad
-        have hq := ok_eq_ok_iff.mp hquad
-        rcases Prod.mk.inj hq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-        rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-        cases nid with
-        | none =>
-          have ht := ok_eq_ok_iff.mp htr
-          rcases Prod.mk.inj ht with ⟨_, h2⟩; rcases Prod.mk.inj h2 with ⟨_, rfl⟩
+        rcases bind_eq_ok hquad with ⟨rc, _, hquad⟩
+        cases rc with
+        | Err _ =>
+          have hq := ok_eq_ok_iff.mp hquad
+          rcases Prod.mk.inj hq with ⟨_, h2⟩; rcases Prod.mk.inj h2 with ⟨_, h3⟩
+          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
           exact ⟨rfl, fun _ hc => by cases hc⟩
-        | some raw =>
-          rcases bind_eq_ok htr with ⟨_, _, htr⟩
-          rcases bind_eq_ok htr with ⟨_, _, htr⟩
-          rcases bind_eq_ok htr with ⟨_, _, htr⟩
-          rcases bind_eq_ok htr with ⟨_, _, htr⟩
-          rcases bind_eq_ok htr with ⟨_, _, htr⟩
-          rcases bind_eq_ok htr with ⟨om1, hom1, htr⟩
-          rcases bind_eq_ok htr with ⟨_, _, htr⟩
-          have ht := ok_eq_ok_iff.mp htr
-          rcases Prod.mk.inj ht with ⟨_, h2⟩; rcases Prod.mk.inj h2 with ⟨_, rfl⟩
-          refine ⟨rfl, fun pl hpl => ?_⟩
-          injection hpl with hpl; subst hpl
-          rw [orderedMap_clone_eq_ok _ _ (fun _ => rfl)] at hom1
-          have hfeq := ok_eq_ok_iff.mp hom1; subst hfeq
-          exact hl card cand List.mem_cons_self
+        | Ok _ =>
+          cases nid with
+          | none =>
+            simp only [bind_ok] at hquad
+            have hq := ok_eq_ok_iff.mp hquad
+            rcases Prod.mk.inj hq with ⟨_, h2⟩; rcases Prod.mk.inj h2 with ⟨_, h3⟩
+            rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+            exact ⟨rfl, fun _ hc => by cases hc⟩
+          | some raw =>
+            rcases bind_eq_ok hquad with ⟨tr, htr, hquad⟩
+            rcases tr with ⟨o1, om, r⟩
+            simp only [uncurry_apply_pair] at hquad
+            have hq := ok_eq_ok_iff.mp hquad
+            rcases Prod.mk.inj hq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+            rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+            rcases bind_eq_ok htr with ⟨_, _, htr⟩
+            rcases bind_eq_ok htr with ⟨_, _, htr⟩
+            rcases bind_eq_ok htr with ⟨_, _, htr⟩
+            rcases bind_eq_ok htr with ⟨_, _, htr⟩
+            rcases bind_eq_ok htr with ⟨_, _, htr⟩
+            rcases bind_eq_ok htr with ⟨om1, hom1, htr⟩
+            rcases bind_eq_ok htr with ⟨_, _, htr⟩
+            have ht := ok_eq_ok_iff.mp htr
+            rcases Prod.mk.inj ht with ⟨_, h2⟩; rcases Prod.mk.inj h2 with ⟨_, rfl⟩
+            refine ⟨rfl, fun pl hpl => ?_⟩
+            injection hpl with hpl; subst hpl
+            rw [orderedMap_clone_eq_ok _ _ (fun _ => rfl)] at hom1
+            have hfeq := ok_eq_ok_iff.mp hom1; subst hfeq
+            exact hl card cand List.mem_cons_self
     rcases hstep with ⟨rfl, hentry⟩
     rcases bind_eq_ok hok1 with ⟨ins, hins, hok2⟩
     rcases ins with ⟨_, acc1⟩
@@ -7423,7 +7512,7 @@ private theorem plan_reify_sos1_fresh_nondep {V : Type}
         (fun _ _ h => by cases h)
         (fun c cand => (c, .Ok cand) ∈ initial.entries)
         (fun _ _ h => by cases h) (fun _ _ h => h) hrec
-      rw [hvc.2.2.2.2.2, bind_ok] at hnative
+      rw [hvc.2.2.2.2.2.1, bind_ok] at hnative
       rcases bind_eq_ok hnative with ⟨bcap, _, hnative⟩
       cases bcap with
       | false =>
@@ -7451,10 +7540,11 @@ private theorem plan_reify_sos1_fresh_nondep {V : Type}
           reconciled.entries (fun c cand hc => hinit_nd c cand (hrec_s c cand hc).1)
           inst.next_constraint_id ⟨[], List.Pairwise.nil⟩ om ⟨[], List.Pairwise.nil⟩ tb
           (fun _ h => by cases h) scnt hpr
-    rcases plan_promote_sos1_big_m_spec pvInst view inst hvc hnative with ⟨hnat_val, hnat_mono, _⟩
+    rcases plan_promote_sos1_big_m_spec pvInst view inst (fun _ => False) (fun _ h => h.elim)
+      (fun _ _ _ _ _ _ _ _ hx => hx.elim) hvc hnative with ⟨hnat_val, hnat_mono, _⟩
     unfold sos1_promotion.fold_native_sos1_plan collections.OrderedMap.iter at hfold
     simp only [bind_ok] at hfold
-    rcases fold_native_sos1_plan_loop_spec inst native.entries.entries native.entries.sorted
+    rcases fold_native_sos1_plan_loop_spec inst (fun _ => False) native.entries.entries native.entries.sorted
       hnat_val hnat_mono init_outs outs (alloc.vec.Vec.new _) promos
       hinit_inf hinit_nd (fun _ h => by simp [alloc.vec.Vec.new] at h)
       (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new])
@@ -7469,6 +7559,13 @@ private theorem plan_reify_sos1_fresh_nondep {V : Type}
 (delegated to by `Spec.Theorems.plan_reify_sos1_view_sound`). -/
 theorem plan_reify_sos1_view_sound {V : Type}
     (pvInst : promotion.PromotionView V ℚ) (view : V) (inst : instance.Instance ℚ)
+    (HostFeasible : Assignment → Prop)
+    (hrelax : ∀ x, HostFeasible x → FullFeasible inst x)
+    (hclip : ∀ v dv interval b,
+      (v, dv) ∈ inst.decision_variables.entries →
+      dv.kind = .FiniteDomain →
+      pvInst.clip_variable_bound view v interval = ok (some b) →
+      ∀ x, HostFeasible x → BoundHolds interval (x v) → BoundHolds b (x v))
     (hvc : ViewConsistent pvInst view inst) (hwf : WellFormed inst)
     (request : collections.OrderedMap id.ConstraintID
       (collections.OrderedMap id.VariableID sos1_promotion.Sos1BigMSelectorClaim))
@@ -7477,18 +7574,18 @@ theorem plan_reify_sos1_view_sound {V : Type}
     (hplan : sos1_promotion.plan_reify_and_promote_sos1_big_m ratScalar pvInst view request exactTol =
       ok res) :
     match res with
-    | .Err _ => ∀ x : Assignment, ¬ FullFeasible inst x
+    | .Err _ => ∀ x : Assignment, ¬ HostFeasible x
     | .Ok plan =>
       (∀ p ∈ plan.outcomes.entries, ∀ cid, p.2 = .Infeasible cid →
-        ∀ x : Assignment, ¬ FullFeasible inst x) ∧
+        ∀ x : Assignment, ¬ HostFeasible x) ∧
       (∀ p ∈ plan.derived_fixes.entries,
-        ∀ x : Assignment, FullFeasible inst x → x p.1 = p.2) ∧
+        ∀ x : Assignment, HostFeasible x → x p.1 = p.2) ∧
       (∀ p ∈ plan.tightened_bounds.entries,
-        ∀ x : Assignment, FullFeasible inst x → BoundHolds p.2 (x p.1)) ∧
+        ∀ x : Assignment, HostFeasible x → BoundHolds p.2 (x p.1)) ∧
       (∀ pl ∈ plan.promotions.val,
         (∀ q ∈ pl.fresh_selectors.entries,
           pvInst.is_dependent view q.1 = ok false ∧ pvInst.is_dependent view q.2 = ok false) ∧
-        (∀ x : Assignment, FullFeasible inst x → Sos1Holds pl.sos1_constraint x) ∧
+        (∀ x : Assignment, HostFeasible x → Sos1Holds pl.sos1_constraint x) ∧
         (∀ y : Assignment,
           (∀ q ∈ inst.decision_variables.entries,
             DomainHolds q.2 (y q.1)) →
@@ -7497,13 +7594,15 @@ theorem plan_reify_sos1_view_sound {V : Type}
           Sos1Holds pl.sos1_constraint y →
           ∀ cid ∈ pl.relaxed_constraint_ids.entries, ∀ c, (cid, c) ∈ inst.constraints.entries →
             ConstraintHolds c y)) := by
-  have h := plan_reify_sos1_view_internal pvInst view inst hvc hwf request hplan
+  have h := plan_reify_sos1_view_internal pvInst view inst HostFeasible hrelax hclip hvc hwf request hplan
   cases res with
-  | Err _ => exact h
+  | Err _ => exact fun x hx => h x (hrelax x hx)
   | Ok plan =>
     have hnd := plan_reify_sos1_fresh_nondep pvInst view inst hvc hwf request hplan
     rcases h with ⟨hinf, _, hval, _, _, _, _, htb, _, _, hfix⟩
-    refine ⟨hinf, fun p hp => (hfix p hp).2, fun p hp => (htb p hp).2.choose_spec.2.2.2,
+    refine ⟨fun p hp cid heq x hx => hinf p hp cid heq x (hrelax x hx),
+      fun p hp x hx => (hfix p hp).2 x (hrelax x hx),
+      fun p hp => (htb p hp).2.choose_spec.2.2.2,
       fun pl hpl => ⟨hnd pl hpl, (hval pl hpl).2.2.2.2.2.2.1, (hval pl hpl).2.2.2.2.2.2.2⟩⟩
 
 end OmmxCore.Proofs
