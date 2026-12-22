@@ -82,18 +82,11 @@ enum Expect {
 }
 use Expect::*;
 
-fn implied_fixed_values<Id>(report: &PromotionReport<Id>) -> impl Iterator<Item = (u64, f64)> + '_ {
-    let fixes = report
-        .values()
-        .filter_map(PromotionOutcome::implied_fixed_values);
-    fixes.flatten().map(|(id, &value)| (id.into_inner(), value))
-}
-
 /// Run a request under every way of fixing the variables.
 fn check<Id: std::fmt::Debug>(
     model: &Instance,
     expect: Expect,
-    run: impl Fn(&mut Instance, ATol) -> PromotionReport<Id>,
+    run: impl Fn(Instance, ATol) -> Result<(Instance, PromotionReport<Id>)>,
 ) {
     let atol = ATol::default();
     let domains = || {
@@ -111,21 +104,20 @@ fn check<Id: std::fmt::Debug>(
         let state = State::from_iter(fixing.clone());
         let before = model.clone().into_partial_evaluated(&state, atol).unwrap();
         let expected = solutions(&before, &points, atol);
-        let mut promoted = before;
-        let report = run(&mut promoted, atol);
+        let (after, report) = match run(before, atol) {
+            Ok(result) => result,
+            Err(error) => {
+                let claimed = expect != NoFalseInfeasibility || error.is::<InfeasibleDetected>();
+                assert!(!claimed || expected.is_empty(), "{fixing:?} {error}");
+                continue;
+            }
+        };
         let context = format!("{fixing:?} {report:?}");
         let mut infeasible = report.values().any(|entry| matches!(entry, Infeasible(_)));
         assert!(!infeasible || expected.is_empty(), "{context}");
         if expect == NoFalseInfeasibility {
             continue;
         }
-        assert_eq!(expected, solutions(&promoted, &points, atol), "{context}");
-        // Applying implied fixes keeps the solutions, or fails only when there are none.
-        let fixes = State::from_iter(implied_fixed_values(&report));
-        let Ok(after) = promoted.into_partial_evaluated(&fixes, atol) else {
-            assert!(expected.is_empty(), "{context}");
-            continue;
-        };
         assert_eq!(expected, solutions(&after, &points, atol), "{context}");
         infeasible |= after.active_constraints().values().any(|row| {
             let constant = row.function().required_ids().is_empty();
@@ -140,7 +132,7 @@ fn check<Id: std::fmt::Debug>(
             let rejected = |entry| matches!(entry, &Rejected(_));
             assert!(!report.values().any(rejected), "{context}");
             for (id, entry) in &report {
-                if matches!(entry, NoPromotionNeeded { .. }) {
+                if !infeasible && matches!(entry, NoPromotionNeeded) {
                     let row = &after.active_constraints()[id];
                     assert!(row.function().required_ids().is_empty(), "{context}");
                 }
@@ -352,16 +344,15 @@ fn a_model_feasible_within_tolerance_is_not_reported_as_infeasible() {
 }
 
 #[test]
-fn fixes_implied_by_both_promotions_can_be_applied_together() {
+fn both_promotions_can_be_used_in_turn() {
     let rows = sos1_rows([0., 1.], 1.);
     let (mut model, sos1_request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
     let selectors = Constraint::equal_to_zero(linear(&[(11, 1.), (13, 1.)], -1.));
     let one_hot_row = model.add_constraint(selectors, Default::default()).unwrap();
     let one_hot_request = [(one_hot_row, [11.into(), 13.into()].into())].into();
     check(&model, SameSolutions, |model, atol| {
-        let one_hot = model.promote_one_hot_after_partial_evaluation(&one_hot_request, atol);
-        let sos1 = model.promote_sos1_big_m_after_partial_evaluation(&sos1_request, atol);
-        without_ids(one_hot).chain(without_ids(sos1)).collect()
+        let (model, _) = model.promote_one_hot_after_partial_evaluation(&one_hot_request, atol)?;
+        model.promote_sos1_big_m_after_partial_evaluation(&sos1_request, atol)
     });
 }
 
@@ -425,25 +416,28 @@ fn an_entry_reports_what_its_own_rows_imply() {
 
     // Member 3 has the domain {1}, so member 1 of the same row cannot be 1.
     let (model, request) = one_hot(&one_hot_rows([1.; 3]), 1.);
-    let report = fix(model, &[(1, 1.)]).promote_one_hot_after_partial_evaluation(&request, atol);
+    let (_, report) = fix(model, &[(1, 1.)])
+        .promote_one_hot_after_partial_evaluation(&request, atol)
+        .unwrap();
     assert!(matches!(report[&10.into()], Infeasible(_)), "{report:?}");
 
     // Selector 13 is off, so its link forces member 1 to 0; member 3 is still promoted.
     let rows = sos1_rows([0., 1.], 1.);
     let (model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
-    let report =
-        fix(model.clone(), &[(13, 0.)]).promote_sos1_big_m_after_partial_evaluation(&request, atol);
+    let (after, report) = fix(model.clone(), &[(13, 0.)])
+        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .unwrap();
     let entry = &report[&200.into()];
     assert!(matches!(entry, Promoted { .. }), "{report:?}");
-    assert_eq!(entry.implied_fixed_values(), Some(&[(1.into(), 0.)].into()));
+    assert_eq!(after.fixed_decision_variable_value(1.into()), Some(0.));
 
     // Fixed member 2 is replaced by selector 12; using selector 11 in the
     // objective also downgrades member 1 to selector 11.
     let reason = |model: Instance| {
         let model = fix(model, &[(2, 0.)]);
-        let report = model
-            .clone()
-            .promote_sos1_big_m_after_partial_evaluation(&request, atol);
+        let (_, report) = model
+            .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+            .unwrap();
         match &report[&100.into()] {
             Promoted {
                 downgrade_reason, ..
@@ -459,35 +453,29 @@ fn an_entry_reports_what_its_own_rows_imply() {
     assert_eq!(reason(shared), format!("{used}; {fixed}"));
 
     // Members 1 and 2 need both selectors of the first row.
-    let report =
-        fix(model, &[(1, 1.), (2, 1.)]).promote_sos1_big_m_after_partial_evaluation(&request, atol);
+    let (_, report) = fix(model, &[(1, 1.), (2, 1.)])
+        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .unwrap();
     assert!(matches!(report[&100.into()], Infeasible(_)), "{report:?}");
 }
 
-fn without_ids<Id>(
-    report: PromotionReport<Id>,
-) -> impl Iterator<Item = (ConstraintID, PromotionOutcome<()>)> {
-    report.into_iter().map(|(row, entry)| {
-        let entry = match entry {
-            Promoted {
-                implied_fixed_values,
-                downgrade_reason,
-                ..
-            } => Promoted {
-                id: (),
-                implied_fixed_values,
-                downgrade_reason,
-            },
-            NoPromotionNeeded {
-                implied_fixed_values,
-            } => NoPromotionNeeded {
-                implied_fixed_values,
-            },
-            Infeasible(reason) => Infeasible(reason),
-            Rejected(error) => Rejected(error),
-        };
-        (row, entry)
-    })
+#[test]
+fn contradicting_rows_give_a_typed_error_unless_a_row_is_reported() {
+    let atol = ATol::default();
+    let promote = |values: &[(u64, f64)]| {
+        let (model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
+        let state = State::from_iter(values.iter().copied());
+        let model = model.into_partial_evaluated(&state, atol).unwrap();
+        model.promote_one_hot_after_partial_evaluation(&request, atol)
+    };
+
+    // Row 10 implies that member 1 is 0, and row 11 that it is 1.
+    let error = promote(&[(2, 1.), (4, 0.)]).unwrap_err();
+    assert!(error.is::<InfeasibleDetected>(), "{error}");
+
+    // The same with row 12 violated on its own.
+    let (_, report) = promote(&[(2, 1.), (4, 0.), (5, 1.)]).unwrap();
+    assert!(matches!(report[&12.into()], Infeasible(_)), "{report:?}");
 }
 
 /// Which requests were promoted, and to which ID.
@@ -509,9 +497,10 @@ fn promoted<Id: Copy>(report: &PromotionReport<Id>) -> BTreeMap<ConstraintID, Op
 fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let atol = ATol::default();
     let (mut model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
-    let mut actual = model.clone();
-    let report = actual.promote_one_hot_after_partial_evaluation(&request, atol);
-    assert_eq!(implied_fixed_values(&report).count(), 0);
+    let (actual, report) = model
+        .clone()
+        .promote_one_hot_after_partial_evaluation(&request, atol)
+        .unwrap();
     let expected = model.promote_one_hot(&request.keys().copied().collect());
     assert_eq!(actual, model);
     assert_eq!(
@@ -522,9 +511,10 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     // With selectors private to their claimed rows, SOS1 matches ordinary promotion too.
     let rows = sos1_rows([0., 1.], 1.);
     let (mut model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
-    let mut actual = model.clone();
-    let report = actual.promote_sos1_big_m_after_partial_evaluation(&request, atol);
-    assert_eq!(implied_fixed_values(&report).count(), 0);
+    let (actual, report) = model
+        .clone()
+        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .unwrap();
     let expected = model.promote_sos1_big_m(&request);
     assert_eq!(actual, model);
     assert_eq!(
