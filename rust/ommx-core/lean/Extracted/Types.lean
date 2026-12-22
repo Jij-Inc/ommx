@@ -775,7 +775,7 @@ structure sos1_promotion.Sos1BatchPlan (N : Type) where
   tightened_bounds : collections.OrderedMap id.VariableID (bound.Bound N)
 
 /-- [ommx_core::sos1_promotion::ScanSos1ClaimsResult]
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1735:0-1743:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1736:0-1744:1 -/
 @[discriminant isize]
 inductive sos1_promotion.ScanSos1ClaimsResult (N : Type) where
 | Ok :
@@ -789,7 +789,7 @@ inductive sos1_promotion.ScanSos1ClaimsResult (N : Type) where
   sos1_promotion.ScanSos1ClaimsResult N
 
 /-- [ommx_core::sos1_promotion::SubLinkCheck]
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1605:0-1609:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1606:0-1610:1 -/
 @[discriminant isize]
 inductive sos1_promotion.SubLinkCheck (N : Type) where
 | Ok : Bool → sos1_promotion.SubLinkCheck N
@@ -797,7 +797,7 @@ inductive sos1_promotion.SubLinkCheck (N : Type) where
 | Rejected : sos1_promotion.Sos1ReifyError N → sos1_promotion.SubLinkCheck N
 
 /-- [ommx_core::sos1_promotion::Sos1RowReify]
-    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1728:0-1733:1 -/
+    Source: 'rust/ommx-core/src/sos1_promotion.rs', lines 1729:0-1734:1 -/
 @[discriminant isize]
 inductive sos1_promotion.Sos1RowReify (N : Type) where
 | PendingNative :
