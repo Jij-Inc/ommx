@@ -132,7 +132,7 @@ fn check<Id: std::fmt::Debug>(
             let rejected = |entry| matches!(entry, &Rejected(_));
             assert!(!report.values().any(rejected), "{context}");
             for (id, entry) in &report {
-                if !infeasible && matches!(entry, NoPromotionNeeded) {
+                if !infeasible && matches!(entry, FixedVariablesResolveConstraint) {
                     let row = &after.active_constraints()[id];
                     assert!(row.function().required_ids().is_empty(), "{context}");
                 }

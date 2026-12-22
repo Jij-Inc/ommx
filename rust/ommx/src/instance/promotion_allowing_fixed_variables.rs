@@ -27,9 +27,10 @@ pub enum PromotionOutcome<Id> {
         /// to read; `None` if it was promoted as requested.
         downgrade_reason: Option<String>,
     },
-    /// Given the fixed values, nothing is left for a special constraint to
-    /// express. Other variables of the request may have been fixed as a result.
-    NoPromotionNeeded,
+    /// The fixed variables resolve the constraint: given their values, a special
+    /// constraint would add nothing to the remaining constraints, so none was
+    /// created. Other variables of the request may have been fixed as a result.
+    FixedVariablesResolveConstraint,
     /// The request contradicts fixed values or variable domains, so the instance
     /// has no feasible point.
     Infeasible(InfeasibleDetected),
@@ -49,7 +50,7 @@ impl Instance {
     /// originally. Some of them may since have been fixed by
     /// [`crate::Evaluate::partial_evaluate`]. On `x1 + x2 + x3 - 1 = 0`, fixing
     /// `x1 = 0` leads to `OneHot({x2, x3})`, while fixing `x1 = 1` gives
-    /// [`PromotionOutcome::NoPromotionNeeded`] and fixes `x2` and `x3` to 0. If
+    /// [`PromotionOutcome::FixedVariablesResolveConstraint`] and fixes `x2` and `x3` to 0. If
     /// none of the given variables is fixed, the constraint is promoted as by
     /// [`Self::promote_one_hot`], without checking them.
     ///
@@ -85,7 +86,7 @@ impl Instance {
     ///
     /// instance.partial_evaluate(&State::from_iter([(1, 1.0)]), atol)?;
     /// let (instance, report) = instance.promote_one_hot_allowing_fixed_variables(&request, atol)?;
-    /// assert!(matches!(report[&10.into()], PromotionOutcome::NoPromotionNeeded));
+    /// assert!(matches!(report[&10.into()], PromotionOutcome::FixedVariablesResolveConstraint));
     /// assert_eq!(instance.fixed_decision_variable_value(2.into()), Some(0.0));
     /// # Ok::<(), ommx::Error>(())
     /// ```
@@ -165,7 +166,7 @@ impl Instance {
                         downgrade_reasons.insert(id, reduced.downgrade_reason);
                         continue;
                     }
-                    NoPromotionNeeded
+                    FixedVariablesResolveConstraint
                 }
                 Err(error) => match error.downcast::<InfeasibleDetected>() {
                     Ok(reason) => Infeasible(reason),
