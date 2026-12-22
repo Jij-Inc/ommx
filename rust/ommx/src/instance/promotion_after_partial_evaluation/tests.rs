@@ -19,8 +19,8 @@ fn linear(terms: &[(u64, f64)], constant: f64) -> Function {
     row.into()
 }
 
-/// The integers in the domain and, for a continuous variable, a value that only the
-/// tolerance accepts as zero.
+/// The integers in the domain and, for a continuous variable, a value that when
+/// the lower bound is 0 only the tolerance accepts as zero.
 fn values(variable: &Dv, atol: ATol) -> Vec<f64> {
     let bound = variable.bound();
     let integers = (bound.lower().ceil() as i32..=bound.upper() as i32).map(f64::from);

@@ -1,4 +1,4 @@
-//! Reconcile claims made before substitution with the active regular rows.
+//! Promote OneHot and SOS1 Big-M formulations after [`crate::Evaluate::partial_evaluate`].
 
 use super::{
     sos1_promotion::{linked_selector, selector_id},
@@ -16,34 +16,56 @@ use std::{
 
 type Claims = BTreeMap<VariableID, Claim>;
 
-/// Outcome for one source row after substitution.
+/// Outcome for one requested constraint in [`PromotionReport`].
+///
+/// For every outcome except [`Self::Promoted`], the regular source rows remain
+/// active (updated with any newly fixed variables).
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PromotionOutcome<Id> {
-    /// Propagation may already have deactivated the new constraint.
+    /// The formulation was promoted to special constraint `Id`, and its consumed
+    /// regular rows moved to inactive constraints.
+    ///
+    /// Fixes applied in the same call may already have deactivated `Id`.
     Promoted(Id),
-    /// The source row stays regular because its remaining part needs no special constraint.
+    /// The request matched the active rows and fixed values, and what remains
+    /// needs no special constraint.
     NoPromotionNeeded,
-    /// The source rows and fixed values alone prove a contradiction.
+    /// The active rows, variable domains, and fixed values — possibly including
+    /// fixes derived from other entries in the same call — prove that the input
+    /// instance has no feasible point.
     Infeasible(InfeasibleDetected),
-    /// The claimed formulation could not be verified.
+    /// The claimed formulation could not be verified against the active rows and
+    /// variable domains; no infeasibility is claimed.
     Rejected(crate::Error),
 }
 
-/// One outcome per requested regular constraint ID.
+/// Per-constraint outcomes returned by post-partial-evaluation promotion.
 pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 
 impl Instance {
-    /// Promote OneHot equalities using the member IDs from before substitution.
-    /// Use the same tolerance for substitution, promotion, and evaluation.
+    /// Promote regular equality rows to OneHot constraints after [`crate::Evaluate::partial_evaluate`].
     ///
-    /// A local contradiction is a [`PromotionOutcome::Infeasible`] outcome.
-    /// Failure to apply the combined fixes consumes the instance. Only an
-    /// outer [`InfeasibleDetected`] certifies a conflict. Directly conflicting
-    /// fixes qualify. For conflicts during propagation, we withhold the
-    /// certificate if a retained OneHot or SOS1 promotion source has a
-    /// coefficient with `|a| <= atol`. Dropping source rows or their metadata
-    /// removes this safeguard.
+    /// Unlike [`Self::promote_one_hot`], `request` supplies each row's original
+    /// binary members from before `partial_evaluate` substituted fixed variables out.
+    /// On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` leaves `x2 + x3 - 1 = 0` and
+    /// promotes `OneHot({x2, x3})`; fixing `x1 = 1` leaves `x2 + x3 = 0`, fixes
+    /// `x2 = 0` and `x3 = 0`, and reports [`PromotionOutcome::NoPromotionNeeded`].
+    ///
+    /// Pass the `atol` used in `partial_evaluate`; any entry touching a fixed
+    /// variable requires `atol < 0.5` (else [`PromotionOutcome::Rejected`]). Without
+    /// fixed variables the result matches [`Self::promote_one_hot`], including that
+    /// promoting a row with a coefficient within `atol` of zero can drop points
+    /// feasible only within tolerance. Further variables may be fixed whatever an
+    /// entry's outcome, because every fix follows from the active rows and fixed
+    /// values alone.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` consumes `self`. An error that downcasts to [`InfeasibleDetected`]
+    /// certifies that the input instance has no feasible point; any other error says
+    /// nothing about feasibility (including a propagation conflict after promoting a
+    /// row with a coefficient within `atol` of zero in the same call).
     pub fn promote_one_hot_after_partial_evaluation(
         self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
@@ -54,13 +76,17 @@ impl Instance {
         })
     }
 
-    /// Promote SOS1 formulations using the claims made before substitution.
-    /// Links of fixed members and selectors remain regular constraints.
-    /// As in [`Self::promote_sos1_big_m`], retained checks can observe reconstructed selectors.
-    /// Only discrete off members are fixed directly. Native SOS1 propagation can
-    /// still set a continuous member to zero.
+    /// Promote SOS1 Big-M formulations to SOS1 constraints after [`crate::Evaluate::partial_evaluate`].
     ///
-    /// The tolerance and instance-consuming error contract is the same as for
+    /// Unlike [`Self::promote_sos1_big_m`], `request` may mention members or
+    /// selectors fixed by `partial_evaluate` (matching it when none are fixed).
+    /// Link rows of fixed members or selectors stay active regular constraints.
+    /// When a selector is fixed to zero, only non-dependent integer or binary
+    /// members forced to zero by bounds or links are fixed directly; continuous
+    /// members stay under their regular links (though propagating a promoted SOS1
+    /// constraint may still fix an unfixed continuous member to zero).
+    ///
+    /// Shares the tolerance, variable-fixing, and error contract of
     /// [`Self::promote_one_hot_after_partial_evaluation`].
     pub fn promote_sos1_big_m_after_partial_evaluation(
         self,
@@ -104,7 +130,9 @@ impl Instance {
         for (id, result) in promote(&mut self, pending) {
             report.insert(id, result.map_or_else(Rejected, Promoted));
         }
-        // A binary can violate such a row by one unit within tolerance, but not the new constraint.
+        // A regular row with a coefficient within `atol` of zero accepts a binary
+        // assignment that is off by one, whereas the promoted special constraint
+        // rejects it. A propagation conflict after that does not prove infeasibility.
         let may_lose_solutions = self
             .inactive_constraints()
             .iter()
@@ -272,7 +300,7 @@ impl Instance {
                     );
                     let c = residual.constant_term();
                     let b = coefficient(&residual, y);
-                    // With a fixed selector the entire link is constant.
+                    // When `y` is already fixed, `b` is 0 and `c` is the whole constant residual.
                     if c + b > *atol {
                         return Err(contradiction(link));
                     }
@@ -302,7 +330,8 @@ impl Instance {
     }
 
     // Exclude each sign by the domain or by a link at the nearest nonzero
-    // value. At positive tolerance an off continuous member can still be tiny.
+    // integer value. At positive tolerance a continuous member whose selector
+    // is zero can still take a tiny nonzero value.
     fn off_implies_zero(
         &self,
         x: VariableID,

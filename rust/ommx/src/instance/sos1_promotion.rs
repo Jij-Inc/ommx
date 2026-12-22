@@ -63,12 +63,23 @@ pub enum Sos1BigMSelectorClaim {
         /// `-member - M * selector <= 0`, when required.
         lower_link: Option<ConstraintID>,
     },
-    /// Treat the selector as private if its only active uses are the cardinality
-    /// and its links, and it is neither fixed nor dependent. Otherwise use
-    /// the selector itself as a binary member and leave its links active.
+    /// A separate binary selector treated as [`Self::Fresh`] when private to this
+    /// formulation, or used directly as the SOS1 member otherwise.
+    ///
+    /// - If `selector` is unfixed, not a dependency target, and active only in the
+    ///   cardinality and link rows, promotion behaves as [`Self::Fresh`].
+    /// - If `selector` is used elsewhere in the active formulation (and neither
+    ///   fixed nor dependent), `selector` becomes a binary SOS1 member as in
+    ///   [`Self::Reused`] and its link rows stay active.
+    /// - If `selector` is fixed or a dependency target and not reduced beforehand,
+    ///   the candidate is rejected because an SOS1 selector or member cannot be
+    ///   fixed or dependent.
     FreshOrSelectorIfUsedElsewhere {
+        /// Same as [`Self::Fresh`].
         selector: VariableID,
+        /// Same as [`Self::Fresh`].
         upper_link: Option<ConstraintID>,
+        /// Same as [`Self::Fresh`].
         lower_link: Option<ConstraintID>,
     },
 }
@@ -1520,6 +1531,9 @@ impl Instance {
         Ok(())
     }
 
+    /// Return the reason `selector` cannot be eliminated as a private selector,
+    /// if it is fixed, a dependency target, or used in the active formulation
+    /// outside `{cardinality, upper, lower}`.
     fn selector_obstacle(
         &self,
         usage: &DecisionVariableUsage<'_>,

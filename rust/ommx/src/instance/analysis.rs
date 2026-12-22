@@ -321,6 +321,7 @@ macro_rules! define_solver_use_visitors {
             })*
         }
 
+        /// Whether the variable has an active-formulation use not listed in `except`.
         pub fn used_outside(entry: &DecisionVariableUsageEntry, except: &SolverUseExcept) -> bool {
             (entry.used_in_objective && !except.objective)
                 $(|| !entry.$usage.is_subset(&except.$except))*

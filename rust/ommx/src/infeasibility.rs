@@ -8,8 +8,10 @@ use thiserror::Error;
 
 use crate::{Bound, ConstraintID};
 
-// A trial assignment can fail on a feasible model. Only the caller knows
-// whether the supplied values were forced.
+/// Propagation hit a contradiction under the given variable assignment.
+///
+/// Does not imply that the model itself is infeasible: the assignment may be a
+/// trial fixing rather than a forced consequence of the model.
 #[derive(Debug, Error)]
 #[error("{0}")]
 pub struct AssignmentPropagationConflict(pub String);
@@ -70,7 +72,8 @@ impl AssignmentPropagationConflict {
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum InfeasibleDetected {
-    /// The specified or implied fixed values cannot simultaneously satisfy the model.
+    /// Fixed variable values in the model and values implied by its constraints
+    /// cannot all hold together, so the model has no feasible point.
     #[non_exhaustive]
     #[error("{reason}")]
     FixedValues { reason: String },
@@ -83,7 +86,7 @@ pub enum InfeasibleDetected {
 }
 
 impl InfeasibleDetected {
-    /// Report a contradiction under the supplied or implied fixings.
+    /// Report infeasibility proven from the model's fixed values and implied fixings.
     pub fn fixed_values(reason: impl Into<String>) -> Self {
         Self::FixedValues {
             reason: reason.into(),

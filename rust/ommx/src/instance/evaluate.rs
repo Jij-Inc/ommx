@@ -163,8 +163,8 @@ fn evaluate_decision_variable_samples(
 
 /// Merge additional variable fixings from propagation into `expanded` state.
 ///
-/// Returns `Err` if any fixing conflicts with an existing value in `expanded`
-/// (outside of `atol`).
+/// Returns an [`AssignmentPropagationConflict`] error if any fixing conflicts
+/// with an existing value in `expanded` outside `atol`.
 fn merge_state(
     expanded: &mut v1::State,
     additional: v1::State,
