@@ -176,8 +176,17 @@ create_core_exception!(
 create_core_exception!(
     InfeasibleDetected,
     PyRuntimeError,
-    "The mathematical model was proven infeasible."
+    "The model was detected to be infeasible. During partial evaluation this applies after supplied and propagated fixings. Call `explain()` for the full diagnostic."
 );
+pyo3_stub_gen::inventory::submit! {
+    pyo3_stub_gen::derive::gen_methods_from_python! { r#"
+class InfeasibleDetected:
+    def explain(self) -> str:
+        """Return the full diagnostic, including omitted steps, constraint text and domain values. If nothing was omitted, return the exception message."""
+        ...
+"# }
+}
+
 create_core_exception!(
     InfeasibleOrUnboundedDetected,
     PyRuntimeError,
@@ -494,8 +503,65 @@ fn exact_integer_slack_unavailable_to_pyerr(
     ExactIntegerSlackError::new_err(message)
 }
 
-fn infeasible_detected_to_pyerr(_: &ommx::InfeasibleDetected, message: String) -> PyErr {
+fn infeasible_detected_to_pyerr(reason: &ommx::InfeasibleDetected, message: String) -> PyErr {
+    // A direct substitution has no propagation trace. Its complete row is
+    // already in the context. Keep the location and the entire final reason.
+    const MAX_CONTEXT_CHARS: usize = 208;
+    if matches!(
+        reason,
+        ommx::InfeasibleDetected::ConstantConstraint { .. }
+            | ommx::InfeasibleDetected::OneHotAllZero { .. }
+    ) {
+        if let Some(context) = message.strip_suffix(&format!(": {reason}")) {
+            if let Some((end, _)) = context.char_indices().nth(MAX_CONTEXT_CHARS) {
+                let summary = format!(
+                    "{}... (+{} chars): {reason}\nCall exception.explain() for the full diagnostic.",
+                    &context[..end], context[end..].chars().count()
+                );
+                return with_diagnostic_attributes(InfeasibleDetected::new_err(summary), |value| {
+                    value.setattr("_full_diagnostic", message)
+                });
+            }
+        }
+    }
     InfeasibleDetected::new_err(message)
+}
+
+// Private to the exception. Keep only the owned Rust evidence and render the
+// complete trace on demand, after all model and state borrows have ended.
+#[pyclass(frozen, name = "_PropagationTrace", module = "ommx._ommx_rust")]
+struct PropagationTrace(std::sync::Arc<ommx::PropagationTrace>);
+
+#[pymethods]
+impl PropagationTrace {
+    fn __str__(&self) -> String {
+        self.0.explain()
+    }
+
+    // A pickled exception needs only the text, not a public Python type for
+    // the Rust diagnostic. The normal exception path never serializes it.
+    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, pyo3::types::PyType>, (String,)) {
+        (py.get_type::<pyo3::types::PyString>(), (self.0.explain(),))
+    }
+}
+
+fn infeasibility_derivation_to_pyerr(
+    error: &ommx::InfeasibilityDerivation,
+    mut message: String,
+) -> PyErr {
+    let ommx::InfeasibilityDerivation::Propagation { trace, .. } = error else {
+        return InfeasibleDetected::new_err(message);
+    };
+    if !trace.is_abbreviated() {
+        return InfeasibleDetected::new_err(message);
+    }
+    message.push_str("\nCall exception.explain() for the full diagnostic.");
+    with_diagnostic_attributes(InfeasibleDetected::new_err(message), |value| {
+        value.setattr(
+            "_full_diagnostic",
+            Py::new(value.py(), PropagationTrace(trace.clone()))?,
+        )
+    })
 }
 
 fn infeasible_or_unbounded_detected_to_pyerr(
@@ -546,6 +612,8 @@ define_ommx_error_mappings!(
     ommx::SampleSetError => sample_set_error_to_pyerr,
     ommx::LogEncodingUnavailable => log_encoding_unavailable_to_pyerr,
     ommx::ExactIntegerSlackUnavailable => exact_integer_slack_unavailable_to_pyerr,
+    // Check the derivation first so explain() can recover an abbreviated trace.
+    ommx::InfeasibilityDerivation => infeasibility_derivation_to_pyerr,
     ommx::InfeasibleDetected => infeasible_detected_to_pyerr,
     ommx::InfeasibleOrUnboundedDetected => infeasible_or_unbounded_detected_to_pyerr,
     ommx::PreparationTargetNotReached => preparation_target_not_reached_to_pyerr,
@@ -623,7 +691,14 @@ pub fn register_exceptions(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyRe
         "ExactIntegerSlackError",
         py.get_type::<ExactIntegerSlackError>(),
     )?;
-    module.add("InfeasibleDetected", py.get_type::<InfeasibleDetected>())?;
+    // On the Python 3.11 stable ABI we cannot extend a native exception
+    // with #[pyclass]. Install a regular Python method on the exception type.
+    let infeasible = py.get_type::<InfeasibleDetected>();
+    infeasible.setattr(
+        "explain",
+        py.import("ommx._infeasibility")?.getattr("explain")?,
+    )?;
+    module.add("InfeasibleDetected", infeasible)?;
     module.add(
         "InfeasibleOrUnboundedDetected",
         py.get_type::<InfeasibleOrUnboundedDetected>(),

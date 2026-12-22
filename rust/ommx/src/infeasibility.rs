@@ -4,16 +4,26 @@
 //! callers select further analysis without depending on a producer's status
 //! codes; they do not carry independently validated certificates.
 
+use itertools::Itertools;
 use thiserror::Error;
 
-use crate::{Bound, ConstraintID};
+use crate::{ATol, Bound, ConstraintID, DecisionVariable, Equality, VariableID, VariableIDSet};
+
+const MAX_VALUES: usize = 5;
+
+mod propagation;
+pub use propagation::{InfeasibilityDerivation, PropagationDiagnostic, PropagationTrace};
 
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///
 /// Downcast to this type to handle infeasibility regardless of its reason.
 /// Callers inspecting a particular reason must allow unknown variants and
-/// additional fields. Producers can use the named constructors without
-/// depending on a variant's complete representation.
+/// additional fields. During partial evaluation, the reason describes a conflict
+/// under the supplied and propagated fixings, including exact zeros from SOS1.
+/// The surrounding error context identifies the row or variable. Use
+/// `format!("{error:#}")` to display both. If propagation fixed additional
+/// variables, downcast the same error to [`InfeasibilityDerivation`] to
+/// inspect those steps independently of the contradiction.
 ///
 /// ```
 /// use ommx::{Bound, ConstraintID, Error, InfeasibleDetected};
@@ -71,6 +81,82 @@ pub enum InfeasibleDetected {
         "The bound of `f(x)` in inequality constraint({id:?}) `f(x) <= 0` is positive: {bound:?}"
     )]
     InequalityConstraintBound { id: ConstraintID, bound: Bound },
+
+    /// A fixed value is outside the variable's domain at this tolerance.
+    #[non_exhaustive]
+    #[error("{}", domain_conflict(*.value, .variable, *.atol, MAX_VALUES))]
+    VariableDomain {
+        id: VariableID,
+        value: f64,
+        /// The definition used for the check, including any enumerated values.
+        variable: DecisionVariable,
+        atol: ATol,
+    },
+
+    /// Two fixed members already exceed the SOS1 zero tolerance.
+    #[non_exhaustive]
+    #[error(
+        "Multiple variables fixed to non-zero in SOS1 constraint: {:?} = {} and {:?} = {} (atol={})",
+        .first.0, .first.1, .second.0, .second.1, .atol.into_inner()
+    )]
+    Sos1MultipleNonzero {
+        first: (VariableID, f64),
+        second: (VariableID, f64),
+        atol: ATol,
+    },
+
+    /// Two fixed members of a OneHot row are both classified as one.
+    #[non_exhaustive]
+    #[error(
+        "Multiple variables fixed to 1 in one-hot constraint: {first:?} and {second:?} (atol={})",
+        .atol.into_inner()
+    )]
+    OneHotMultipleOnes {
+        first: VariableID,
+        second: VariableID,
+        atol: ATol,
+    },
+
+    /// No member of a OneHot row can still be selected.
+    #[non_exhaustive]
+    #[error("All variables in one-hot constraint are fixed to 0 (atol={})", .atol.into_inner())]
+    OneHotAllZero {
+        /// Members at the start of this call, including any zeros removed
+        /// in earlier rounds of instance propagation.
+        members: VariableIDSet,
+        atol: ATol,
+    },
+
+    /// Substitution leaves a constant residual outside the allowed tolerance.
+    #[non_exhaustive]
+    #[error(
+        "constant residual {value} violates {} (atol={})",
+        match .equality { Equality::EqualToZero => "f(x) == 0", Equality::LessThanOrEqualToZero => "f(x) <= 0" },
+        .atol.into_inner()
+    )]
+    ConstantConstraint {
+        equality: Equality,
+        value: f64,
+        atol: ATol,
+    },
+}
+
+fn domain_conflict(value: f64, variable: &DecisionVariable, atol: ATol, limit: usize) -> String {
+    let domain = if let Some(domain) = variable.finite_domain() {
+        let values = domain.values();
+        let shown = values.iter().take(limit).join(", ");
+        if values.len() > limit {
+            format!("{{{shown}, ... (+{} more)}}", values.len() - limit)
+        } else {
+            format!("{{{shown}}}")
+        }
+    } else {
+        variable.bound().to_string()
+    };
+    format!(
+        "fixed value {value} is outside {domain} (atol={})",
+        atol.into_inner()
+    )
 }
 
 impl InfeasibleDetected {

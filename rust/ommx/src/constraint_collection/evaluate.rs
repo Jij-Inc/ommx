@@ -1,6 +1,31 @@
 use super::*;
 use crate::{v1, ATol, Evaluate, Result, VariableIDSet};
 
+impl ConstraintCollection<crate::Constraint> {
+    /// Pass each active row's ID, original constraint, and residual to
+    /// `inspect_residual` before replacement. If a later substitution fails,
+    /// the partially updated collection is dropped.
+    pub(crate) fn substitute_active_rows(
+        mut self,
+        state: &v1::State,
+        atol: ATol,
+        mut inspect_residual: impl FnMut(crate::ConstraintID, &crate::Constraint, &crate::Constraint),
+    ) -> Result<Self> {
+        for (&id, row) in &mut self.active {
+            let replacement = row
+                .partial_evaluate_replacement(state, atol)
+                .inspect_err(|e| {
+                    tracing::error!(?id, error = %e, "failed to partial_evaluate constraint");
+                })?;
+            inspect_residual(id, row, replacement.as_ref().unwrap_or(row));
+            if let Some(replacement) = replacement {
+                *row = replacement;
+            }
+        }
+        Ok(self)
+    }
+}
+
 impl<T: ConstraintType> Evaluate for ConstraintCollection<T> {
     type Output = EvaluatedCollection<T>;
     type SampledOutput = SampledCollection<T>;

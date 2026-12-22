@@ -41,10 +41,22 @@ proptest! {
     ) {
         let s1 = instance.evaluate(&state, ATol::default()).unwrap();
         let mut borrowed = instance.clone();
-        borrowed.partial_evaluate(&u, ATol::default()).unwrap();
-        let consumed = instance
-            .into_partial_evaluated(&u, ATol::default())
-            .unwrap();
+        let borrowed_result = borrowed.partial_evaluate(&u, ATol::default());
+        let consumed_result = instance.clone().into_partial_evaluated(&u, ATol::default());
+        if let Err(error) = borrowed_result {
+            for err in [error, consumed_result.unwrap_err()] {
+                let signal = err.downcast_ref::<crate::InfeasibleDetected>();
+                let Some(crate::InfeasibleDetected::ConstantConstraint { equality, value, atol, .. }) = signal else {
+                    return Err(TestCaseError::fail(format!("unexpected error: {err:#}")));
+                };
+                prop_assert!(!err.is::<crate::InfeasibilityDerivation>());
+                prop_assert!(!equality.is_satisfied(*value, *atol));
+            }
+            prop_assert_eq!(borrowed, instance);
+            prop_assert!(!s1.feasible_constraints_relaxed());
+            return Ok(());
+        }
+        let consumed = consumed_result.unwrap();
         prop_assert_eq!(&borrowed, &consumed);
 
         let s2 = consumed.evaluate(&v, ATol::default()).unwrap();
@@ -430,6 +442,12 @@ fn test_partial_evaluate_regular_plan_allows_inactive_special_rows() {
 
     let inactive_before = instance.inactive_one_hot_constraints().clone();
     let state = v1::State::from(HashMap::from([(4, 2.0)]));
+    let err = instance
+        .clone()
+        .partial_evaluate(&state, ATol::default())
+        .unwrap_err();
+    assert!(err.is::<crate::InfeasibleDetected>());
+    let state = v1::State::from(HashMap::from([(4, 0.0)]));
     assert!(matches!(
         PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),
         Some(PartialEvaluatePlan::Replacement { .. })
@@ -630,6 +648,12 @@ fn test_partial_evaluate_active_regular_shape_uses_replacement_plan() {
         .build()
         .unwrap();
     let state = v1::State::from(HashMap::from([(1, 2.0)]));
+    let err = instance
+        .clone()
+        .partial_evaluate(&state, ATol::default())
+        .unwrap_err();
+    assert!(err.is::<crate::InfeasibleDetected>());
+    let state = v1::State::from(HashMap::from([(1, 0.0)]));
 
     assert!(matches!(
         PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap(),

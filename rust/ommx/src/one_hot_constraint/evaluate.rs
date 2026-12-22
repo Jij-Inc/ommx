@@ -5,12 +5,26 @@ impl Propagate for OneHotConstraint<Created> {
     type Transformed = std::convert::Infallible;
 
     fn propagate(
-        mut self,
+        self,
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
+        self.propagate_recording_removals(state, atol, |_| {})
+    }
+}
+
+impl OneHotConstraint<Created> {
+    /// Instance propagation can revisit a reduced row. Report the exact zeros
+    /// removed here to explain both later fixings and all-zero conflicts.
+    pub(crate) fn propagate_recording_removals(
+        mut self,
+        state: &crate::v1::State,
+        atol: ATol,
+        mut removed: impl FnMut(VariableID),
+    ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
         validate_atol(atol)?;
-        let mut fixed_to_one: Option<VariableID> = None;
+        let mut fixed_to_one = None;
+        let mut conflict = None;
         let mut unfixed = BTreeSet::new();
         let mut fixed_deviation = 0.0_f64;
 
@@ -22,15 +36,16 @@ impl Propagate for OneHotConstraint<Created> {
 
             if value >= 0.5 && atol.approx_eq(value, 1.0) {
                 fixed_deviation = fixed_deviation.max((value - 1.0).abs());
-                // Variable is ~1
                 if let Some(first) = fixed_to_one {
-                    crate::bail!(
-                        "Multiple variables fixed to 1 in one-hot constraint: {:?} and {:?}",
+                    // A later invalid value must still be reported as invalid input.
+                    conflict.get_or_insert(crate::InfeasibleDetected::OneHotMultipleOnes {
                         first,
-                        var_id
-                    );
+                        second: var_id,
+                        atol,
+                    });
+                } else {
+                    fixed_to_one = Some(var_id);
                 }
-                fixed_to_one = Some(var_id);
             } else if value < 0.5 && atol.approx_is_zero(value) {
                 fixed_deviation = fixed_deviation.max(value.abs());
             } else {
@@ -47,6 +62,10 @@ impl Propagate for OneHotConstraint<Created> {
             "Fixed one-hot values exceed the constraint tolerance: violation={fixed_deviation}"
         );
 
+        if let Some(reason) = conflict {
+            return Err(reason.into());
+        }
+
         if fixed_to_one.is_some() {
             // One variable is 1 → constraint satisfied, fix remaining unfixed to 0
             let mut additional = crate::v1::State::default();
@@ -56,9 +75,11 @@ impl Propagate for OneHotConstraint<Created> {
             Ok((PropagateOutcome::Consumed(self), additional))
         } else if unfixed.is_empty() {
             // All variables fixed to 0 → infeasible
-            crate::bail!(
-                "All variables in one-hot constraint are fixed to 0, constraint cannot be satisfied"
-            );
+            Err(crate::InfeasibleDetected::OneHotAllZero {
+                members: self.variables,
+                atol,
+            }
+            .into())
         } else if unfixed.len() == 1 {
             // Unit propagation: exactly one unfixed variable → must be 1
             let var_id = *unfixed.iter().next().unwrap();
@@ -69,8 +90,14 @@ impl Propagate for OneHotConstraint<Created> {
             // Multiple unfixed variables remain — modify and stay active
             // Keep approximate zeros: their contributions still belong to this
             // constraint's violation. Only exact zeros can be eliminated.
-            self.variables
-                .retain(|id| state.entries.get(&id.into_inner()) != Some(&0.0));
+            self.variables.retain(|id| {
+                if state.entries.get(&id.into_inner()) == Some(&0.0) {
+                    removed(*id);
+                    false
+                } else {
+                    true
+                }
+            });
             Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
@@ -414,16 +441,32 @@ mod tests {
     fn test_propagate_all_zeros_error() {
         let c = make_one_hot(1, &[1, 2, 3]);
         let state = crate::v1::State::from(HashMap::from([(1, 0.0), (2, 0.0), (3, 0.0)]));
-        let result = c.propagate(&state, ATol::default());
-        assert!(result.is_err());
+        let error = c.propagate(&state, ATol::default()).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<crate::InfeasibleDetected>(),
+            Some(crate::InfeasibleDetected::OneHotAllZero { members, .. })
+                if members == &VariableIDSet::from([1.into(), 2.into(), 3.into()])
+        ));
     }
 
     #[test]
     fn test_propagate_multiple_ones_error() {
         let c = make_one_hot(1, &[1, 2, 3]);
         let state = crate::v1::State::from(HashMap::from([(1, 1.0), (2, 1.0)]));
-        let result = c.propagate(&state, ATol::default());
-        assert!(result.is_err());
+        let error = c.propagate(&state, ATol::default()).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<crate::InfeasibleDetected>(),
+            Some(crate::InfeasibleDetected::OneHotMultipleOnes { .. })
+        ));
+    }
+
+    #[test]
+    fn invalid_member_takes_priority_over_multiple_ones() {
+        let row = make_one_hot(1, &[1, 2, 3]);
+        let state = crate::v1::State::from_iter([(1, 1.0), (2, 1.0), (3, 0.5)]);
+        let error = row.propagate(&state, ATol::default()).unwrap_err();
+        assert!(!error.is::<crate::InfeasibleDetected>());
+        assert!(error.to_string().contains("invalid value"));
     }
 
     #[test]

@@ -443,6 +443,30 @@ impl Evaluate for Instance {
             .build()?)
     }
 
+    /// # Errors
+    ///
+    /// Returns [`crate::InfeasibleDetected`] when supplied or propagated fixings
+    /// leave an active SOS1 row with two magnitudes above `atol`, an active
+    /// OneHot row with multiple ones or all zeros, or an active regular row with
+    /// constant violation above `atol`. This includes expressions with no free
+    /// variables evaluated at the supplied tolerance. A propagated fixing outside
+    /// a variable's domain returns [`crate::InfeasibleDetected::VariableDomain`].
+    /// The error context identifies the row or variable.
+    /// During the final check of constant rows, a violation takes precedence
+    /// over an undefined residual in another row, regardless of row order.
+    /// Earlier failures, including invalid inputs and arithmetic errors during
+    /// substitution, stop the operation before this check. Any error
+    /// leaves the instance unchanged. Success does not imply feasibility.
+    /// Inspect the trace in [`crate::InfeasibilityDerivation::Propagation`] for
+    /// the rule applications and their simultaneous fixings. Use
+    /// [`crate::PropagationTrace::explain`] to render the complete explanation.
+    ///
+    /// Once one SOS1 member is classified as nonzero, propagation fixes every
+    /// remaining unfixed member to exactly zero, including continuous variables.
+    /// The signal applies to the problem with those fixings. Direct evaluation
+    /// of the original instance can accept a different candidate with small
+    /// nonzero values within `atol`.
+    ///
     /// # Postconditions
     ///
     /// Partial evaluation canonicalizes validated supplied coordinates before
