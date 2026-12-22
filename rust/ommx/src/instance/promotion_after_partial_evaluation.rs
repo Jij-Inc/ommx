@@ -57,10 +57,10 @@ impl Instance {
     ///
     /// If a requested row contradicts already-fixed values or variable domains,
     /// its outcome is [`PromotionOutcome::Infeasible`], and no implied value is
-    /// fixed, so that the report is not lost. Otherwise, the values that the
-    /// requested rows imply are fixed in one [`Self::into_partial_evaluated`]
-    /// call, which also propagates through special constraints (and may shrink
-    /// or deactivate a promoted constraint).
+    /// fixed, so that the report is not lost. Otherwise, variables whose values
+    /// follow from the requested rows may be fixed too. This may propagate to
+    /// other constraints, so a promoted constraint may already have fewer
+    /// members or be inactive.
     ///
     /// Consumes `self` (clone first to keep it). Returns `Err` if two rows
     /// imply different values for one variable (downcasts to
@@ -116,11 +116,8 @@ impl Instance {
     /// rejects a `Fresh` selector used elsewhere). Without fixed variables,
     /// results match [`Self::promote_sos1_big_m`] except for this downgrade.
     ///
-    /// Links of fixed selectors stay active. When a selector is fixed or forced
-    /// to zero, an unfixed non-dependent integer or binary member is fixed to
-    /// `0.0` only when a claimed link helps force it (domain `{0}` alone is not
-    /// fixed; continuous members stay under their links). Needing two selectors
-    /// on at once yields [`PromotionOutcome::Infeasible`].
+    /// A request that needs two selectors on at once is
+    /// [`PromotionOutcome::Infeasible`].
     ///
     /// Shares the workflow, fixing, error semantics, and tolerance limits of
     /// [`Self::promote_one_hot_after_partial_evaluation`].
