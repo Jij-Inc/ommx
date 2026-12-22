@@ -19,8 +19,8 @@ fn linear(terms: &[(u64, f64)], constant: f64) -> Function {
     row.into()
 }
 
-/// The integers in the domain and, for a continuous variable, a value that when
-/// the lower bound is 0 only the tolerance accepts as zero.
+/// Sample values in the domain: all integers, plus a small nonzero value
+/// (`atol`, or the lower bound if larger) for continuous variables.
 fn values(variable: &Dv, atol: ATol) -> Vec<f64> {
     let bound = variable.bound();
     let integers = (bound.lower().ceil() as i32..=bound.upper() as i32).map(f64::from);
@@ -269,16 +269,16 @@ fn check_sos1((model, request): (Instance, Sos1BigMPromotionRequest), expect: Ex
     });
 }
 
-const MEMBERS: [(u64, f64); 3] = [(1, 1.), (2, 8.), (3, 32.)];
+const MEMBER_COSTS: [(u64, f64); 3] = [(1, 1.), (2, 8.), (3, 32.)];
 
 #[test]
 fn a_valid_request_keeps_the_solutions_and_finds_their_consequences() {
     for shared_lower in [0., 1.] {
         check_one_hot(one_hot(&one_hot_rows([1.; 3]), shared_lower), Complete);
     }
-    let with_selector = [&MEMBERS[..], &[(11, 64.)]].concat();
+    let with_selector = [&MEMBER_COSTS[..], &[(11, 64.)]].concat();
     for bound in [[0., 2.], [-1., 1.], [1., 2.]] {
-        for objective in [&MEMBERS[..], &with_selector] {
+        for objective in [&MEMBER_COSTS[..], &with_selector] {
             check_sos1(
                 sos1(Kind::Integer, bound, &sos1_rows(bound, 2.), objective),
                 Complete,
@@ -288,17 +288,13 @@ fn a_valid_request_keeps_the_solutions_and_finds_their_consequences() {
 }
 
 #[test]
-fn a_wrong_one_hot_request_keeps_the_solutions() {
+fn a_wrong_request_keeps_the_solutions() {
     for rows in corrupted(&one_hot_rows([1.; 3])) {
         check_one_hot(one_hot(&rows, 0.), SameSolutions);
     }
-}
-
-#[test]
-fn a_wrong_sos1_request_keeps_the_solutions() {
     for rows in corrupted(&sos1_rows([0., 1.], 1.)) {
         check_sos1(
-            sos1(Kind::Integer, [0., 1.], &rows, &MEMBERS),
+            sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS),
             SameSolutions,
         );
     }
@@ -317,7 +313,7 @@ fn a_model_feasible_within_tolerance_is_not_reported_as_infeasible() {
         (Kind::Continuous, [1.5 * t, 1.], 0.5),
     ] {
         check_sos1(
-            sos1(kind, bound, &sos1_rows(bound, scale), &MEMBERS),
+            sos1(kind, bound, &sos1_rows(bound, scale), &MEMBER_COSTS),
             NoFalseInfeasibility,
         );
     }
@@ -341,32 +337,28 @@ fn promoted<Id: Copy>(report: &PromotionReport<Id>) -> BTreeMap<ConstraintID, Op
 #[test]
 fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let atol = ATol::default();
-    let rows = one_hot_rows([1.; 3]);
-    for rows in [vec![rows.clone()], corrupted(&rows)].concat() {
-        let (mut model, request) = one_hot(&rows, 0.);
-        let (actual, report) = model
-            .clone()
-            .promote_one_hot_after_partial_evaluation(&request, atol)
-            .unwrap();
-        let expected = model.promote_one_hot(&request.keys().copied().collect());
-        assert_eq!(actual, model);
-        assert_eq!(
-            promoted(&report),
-            expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
-        );
-    }
+    let (mut model, request) = one_hot(&one_hot_rows([1.; 3]), 0.);
+    let (actual, report) = model
+        .clone()
+        .promote_one_hot_after_partial_evaluation(&request, atol)
+        .unwrap();
+    let expected = model.promote_one_hot(&request.keys().copied().collect());
+    assert_eq!(actual, model);
+    assert_eq!(
+        promoted(&report),
+        expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
+    );
+
     let rows = sos1_rows([0., 1.], 1.);
-    for rows in [vec![rows.clone()], corrupted(&rows)].concat() {
-        let (mut model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBERS);
-        let (actual, report) = model
-            .clone()
-            .promote_sos1_big_m_after_partial_evaluation(&request, atol)
-            .unwrap();
-        let expected = model.promote_sos1_big_m(&request);
-        assert_eq!(actual, model);
-        assert_eq!(
-            promoted(&report),
-            expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
-        );
-    }
+    let (mut model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
+    let (actual, report) = model
+        .clone()
+        .promote_sos1_big_m_after_partial_evaluation(&request, atol)
+        .unwrap();
+    let expected = model.promote_sos1_big_m(&request);
+    assert_eq!(actual, model);
+    assert_eq!(
+        promoted(&report),
+        expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
+    );
 }

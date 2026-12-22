@@ -22,8 +22,8 @@ pub enum PromotionOutcome<Id> {
     /// The formulation was promoted to special constraint `Id`, and its consumed
     /// regular rows moved to inactive constraints.
     Promoted(Id),
-    /// The request matched the active rows and fixed values, and what remains
-    /// needs no special constraint.
+    /// Given the fixed values, the row needs no special constraint. Claimed links
+    /// of unfixed members are not necessarily checked.
     NoPromotionNeeded,
     /// The active rows, variable domains, and fixed values — possibly including
     /// fixes derived from other entries in the same call — prove that the input
@@ -40,31 +40,29 @@ pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 impl Instance {
     /// Promote regular equality rows to OneHot constraints after [`crate::Evaluate::partial_evaluate`].
     ///
-    /// Unlike [`Self::promote_one_hot`], `request` supplies each row's original
-    /// binary members from before `partial_evaluate` substituted fixed variables out.
-    /// On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` leaves `x2 + x3 - 1 = 0` and
-    /// promotes `OneHot({x2, x3})`; fixing `x1 = 1` leaves `x2 + x3 = 0`, fixes
-    /// `x2 = 0` and `x3 = 0`, and reports [`PromotionOutcome::NoPromotionNeeded`].
+    /// Unlike [`Self::promote_one_hot`], `request` gives each row's pre-fixing binary
+    /// members. On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` promotes `OneHot({x2, x3})`;
+    /// fixing `x1 = 1` fixes `x2 = x3 = 0` and reports [`PromotionOutcome::NoPromotionNeeded`].
     ///
-    /// An entry that ordinary promotion would have accepted before the fixing is not
-    /// rejected, provided that fixed binaries are exactly 0 or 1 and the row's
-    /// coefficients exceed `atol` in magnitude.
+    /// An entry ordinary promotion would accept before fixing is not rejected if fixed
+    /// binaries are 0 or 1 and coefficients exceed `atol` in magnitude. Pass the `atol`
+    /// used in `partial_evaluate` and evaluation (`Infeasible` means no point is
+    /// feasible within `atol`); touching a fixed variable requires `atol < 0.5` (else
+    /// [`PromotionOutcome::Rejected`]). Without fixed variables this matches
+    /// [`Self::promote_one_hot`]; promoting a row with a coefficient within `atol` of
+    /// zero can drop tolerance-feasible points.
     ///
-    /// Pass the `atol` used in `partial_evaluate` and later evaluation
-    /// ([`PromotionOutcome::Infeasible`] certifies that no point is feasible within
-    /// `atol`). Any entry touching a fixed variable requires `atol < 0.5` (else
-    /// [`PromotionOutcome::Rejected`]). Without fixed variables the result matches
-    /// [`Self::promote_one_hot`]; as in ordinary promotion, promoting a row with a
-    /// coefficient within `atol` of zero can drop points feasible only within
-    /// tolerance. Further variables may be fixed whatever an entry's outcome,
-    /// because every fix follows from the active rows and fixed values alone.
+    /// Implied variables are fixed until the requested rows imply no more, whatever an
+    /// entry's outcome (fixes follow from active rows, domains, and fixed values).
+    /// Fixes also propagate through pre-existing special constraints; an existing SOS1
+    /// sets other members to exact zero, so fixes and `Infeasible` ignore points
+    /// holding such a member nonzero within `atol`.
     ///
     /// # Errors
     ///
-    /// An `Err` consumes `self`; it only occurs if applying derived fixes fails on
-    /// special constraints already in the instance before the call. An error that
-    /// downcasts to [`InfeasibleDetected`] certifies that the input instance has no
-    /// point feasible within `atol`; any other error says nothing about feasibility.
+    /// An `Err` consumes `self` and says nothing about feasibility; applying implied
+    /// fixes failed (e.g. on a special constraint or dependent variable outside
+    /// `request`).
     pub fn promote_one_hot_after_partial_evaluation(
         self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
@@ -175,7 +173,7 @@ impl Instance {
             return Ok(Some(()));
         }
         let row = self.linear_row(id, Equality::EqualToZero)?;
-        let live = self.unfixed_binaries(id, &row, members, atol)?;
+        let live = self.verify_unfixed_binary_support(id, &row, members, atol)?;
         let c = row.constant_term();
         let Some((_, scale)) = row.linear_terms().next() else {
             if !atol.approx_is_zero(c) {
@@ -204,7 +202,7 @@ impl Instance {
         crate::bail!("Unexpected OneHot constant in {id:?}")
     }
 
-    fn unfixed_binaries(
+    fn verify_unfixed_binary_support(
         &self,
         id: ConstraintID,
         row: &Linear,
@@ -229,8 +227,9 @@ impl Instance {
         Ok(live)
     }
 
-    // Returns `Ok(Some(reduced))` for ordinary promotion, `Ok(None)` if no special
-    // constraint is needed, and records implied variable fixings in `fixes`.
+    // If a selector is on, all others are off; a fixed member's link can force its
+    // selector on, and an off selector forces an integer member to zero via its
+    // links. Returns `Ok(Some(reduced))` to promote or `Ok(None)` otherwise; appends to `fixes`.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
@@ -247,7 +246,7 @@ impl Instance {
         }
         let row = self.linear_row(id, Equality::LessThanOrEqualToZero)?;
         let selectors: VariableIDSet = claims.iter().map(|(&x, &c)| selector_id(x, c)).collect();
-        let live = self.unfixed_binaries(id, &row, &selectors, atol)?;
+        let live = self.verify_unfixed_binary_support(id, &row, &selectors, atol)?;
         let c = row.constant_term();
         crate::ensure!(
             (c == -1.0 || c >= 0.0) && row.linear_terms().all(|(_, a)| a.into_inner() == 1.0),
@@ -256,10 +255,10 @@ impl Instance {
         if c > *atol {
             return Err(contradiction(id));
         }
-        let another_is_on = c >= 0.0;
+        let already_selected = c >= 0.0;
         let mut reduced = BTreeMap::new();
-        let mut forced = VariableIDSet::new();
-        let mut off_members = Vec::new();
+        let mut forced_on = VariableIDSet::new();
+        let mut zero_if_selector_off = Vec::new();
         for (&x, &claim) in claims {
             let y = selector_id(x, claim);
             if live.contains(&y) {
@@ -289,25 +288,25 @@ impl Instance {
                         return Err(contradiction(link));
                     }
                     if c > *atol {
-                        forced.insert(y);
+                        forced_on.insert(y);
                     }
                 }
             } else if fixed(y) != Some(1.0) && self.off_implies_zero(x, y, links, atol) {
-                off_members.push((x, y));
+                zero_if_selector_off.push((x, y));
             }
         }
-        let full = another_is_on || !forced.is_empty();
-        if full {
+        let selectors_determined = already_selected || !forced_on.is_empty();
+        if selectors_determined {
             for y in live {
-                self.fix(fixes, y, f64::from(forced.contains(&y)), atol)?;
+                self.fix(fixes, y, f64::from(forced_on.contains(&y)), atol)?;
             }
         }
-        for (x, y) in off_members {
-            if fixed(y) == Some(0.0) || (full && !forced.contains(&y)) {
+        for (x, y) in zero_if_selector_off {
+            if fixed(y) == Some(0.0) || (selectors_determined && !forced_on.contains(&y)) {
                 self.fix(fixes, x, 0.0, atol)?;
             }
         }
-        Ok((!full && !reduced.is_empty()).then_some(reduced))
+        Ok((!selectors_determined && !reduced.is_empty()).then_some(reduced))
     }
 
     // True when `y = 0`, the claimed links, and `x`'s domain force `x = 0`.
@@ -328,19 +327,19 @@ impl Instance {
         {
             return false;
         }
-        let mut positive = var.bound().upper() <= 0.0;
-        let mut negative = var.bound().lower() >= 0.0;
+        let mut never_positive = var.bound().upper() <= 0.0;
+        let mut never_negative = var.bound().lower() >= 0.0;
         for link in links.into_iter().flatten() {
             let Ok(row) = self.linear_row(link, Equality::LessThanOrEqualToZero) else {
                 continue;
             };
             if row.constant_term() == 0.0 && row.linear_terms().all(|(v, _)| v == x || v == y) {
                 let residual = coefficient(&row, x);
-                positive |= residual > *atol;
-                negative |= -residual > *atol;
+                never_positive |= residual > *atol;
+                never_negative |= -residual > *atol;
             }
         }
-        positive && negative
+        never_positive && never_negative
     }
 }
 
