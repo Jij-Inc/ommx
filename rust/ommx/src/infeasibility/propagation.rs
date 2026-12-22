@@ -14,11 +14,11 @@ const MAX_ROW_CHARS: usize = 160;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum PropagationDiagnostic {
-    /// Regular constraints requested for promotion to a special constraint
-    /// determine further variables.
+    /// The constraints of a promotion request determine further variables.
     #[non_exhaustive]
     PromotionRequest {
-        /// The requested constraint. For SOS1, the links claimed for it are used too.
+        /// The requested constraint. For SOS1, the link constraints claimed for it
+        /// may be used too.
         id: ConstraintID,
         premises: Box<[(VariableID, f64)]>,
         fixed: Box<[(VariableID, f64)]>,

@@ -35,14 +35,14 @@ pub enum PromotionOutcome<Id> {
     FixedVariablesResolveConstraint,
     /// The request contradicts the variables fixed so far or variable domains.
     ///
-    /// This holds for the instance as it is now. If fixed variables or an earlier
-    /// promotion changed it, a point that satisfies the original constraints only
-    /// within `atol` may still exist.
+    /// This holds for the instance as it is now. If earlier promotions changed it, a
+    /// point that satisfies the original constraints only within the tolerance may
+    /// still exist.
     #[non_exhaustive]
     Infeasible {
-        /// The contradicted constraint: the requested one, or a link claimed for it.
+        /// The contradicted constraint: the requested one, or a link constraint
+        /// claimed for it.
         constraint_id: ConstraintID,
-        /// Bounds in it count selectors that links force to 1 as 1.
         reason: InfeasibleDetected,
     },
     /// The constraints could not be verified to have the claimed form, and were
@@ -83,8 +83,9 @@ impl Instance {
     /// # Errors
     ///
     /// Fixing further variables after the promotion can reveal a contradiction. The
-    /// error then downcasts to [`InfeasibleDetected`], and to
-    /// [`InfeasibilityDerivation`] for the steps that led to it. The contradiction
+    /// error then downcasts to [`InfeasibleDetected`]. If the requests or propagation
+    /// implied any values, it also downcasts to [`InfeasibilityDerivation`], which
+    /// lists the steps that led to the contradiction. The contradiction
     /// holds for the promoted constraints and the variables fixed by then. As with
     /// [`Self::promote_one_hot`], promotion may exclude points that satisfy a
     /// constraint only within `atol`, so such a point may still exist. Any other
@@ -138,7 +139,9 @@ impl Instance {
     /// member is fixed may be fixed too.
     ///
     /// Infeasible requests, the fixing of further variables, `atol`, and errors
-    /// are handled as in [`Self::promote_one_hot_allowing_fixed_variables`].
+    /// are handled as in [`Self::promote_one_hot_allowing_fixed_variables`]. A bound
+    /// reported for an infeasible cardinality constraint counts each selector that
+    /// its links force to 1 as 1.
     pub fn promote_sos1_big_m_allowing_fixed_variables(
         mut self,
         request: &Sos1BigMPromotionRequest,
@@ -426,7 +429,7 @@ impl Instance {
                     let b = coefficient(&residual, y);
                     // When `y` is already fixed, `b` is 0 and `c` is the whole constant residual.
                     if c + b > *atol {
-                        return Err(positive_row(
+                        return Err(positive_inequality_contradiction(
                             link,
                             c + b,
                             c,
@@ -445,7 +448,13 @@ impl Instance {
         let min = c + forced_on.len() as f64;
         if min > *atol {
             let max = c + live.len() as f64;
-            return Err(positive_row(id, min, max, !live.is_empty(), atol)?);
+            return Err(positive_inequality_contradiction(
+                id,
+                min,
+                max,
+                !live.is_empty(),
+                atol,
+            )?);
         }
         let selectors_determined = already_selected || !forced_on.is_empty();
         if selectors_determined {
@@ -458,7 +467,7 @@ impl Instance {
         for (x, y, links) in zero_if_selector_off {
             if fixed(y) == Some(0.0) || (selectors_determined && !forced_on.contains_key(&y)) {
                 self.fix(fixes, x, 0.0, atol, || {
-                    self.link_excluding(x, links).unwrap_or(id)
+                    self.link_excluding_domain(x, links).unwrap_or(id)
                 })?;
             }
         }
@@ -558,7 +567,7 @@ impl Instance {
 
     // The link that excludes the domain of `x`, which does not contain 0, when the
     // selector is off.
-    fn link_excluding(
+    fn link_excluding_domain(
         &self,
         x: VariableID,
         links: [Option<ConstraintID>; 2],
@@ -610,8 +619,8 @@ fn contradiction(constraint_id: ConstraintID, reason: InfeasibleDetected) -> cra
     .into()
 }
 
-// The left-hand side of the inequality row `id` lies in `[min, max]`, and `min` is positive.
-fn positive_row(
+// The left-hand side of the inequality row `id` lies in `[min, max]`, and `min > atol`.
+fn positive_inequality_contradiction(
     id: ConstraintID,
     min: f64,
     max: f64,
