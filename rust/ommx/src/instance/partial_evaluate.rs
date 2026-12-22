@@ -167,14 +167,8 @@ impl Instance {
             return Ok(self);
         }
 
-        self.partial_evaluate_in_place(state, atol)?;
-        Ok(self)
-    }
-
-    /// Only run on a disposable instance. An error can leave collections moved out.
-    fn partial_evaluate_in_place(&mut self, state: &v1::State, atol: ATol) -> Result<()> {
-        let expanded = prepare_state(self, state, atol)?;
-        let propagation = Propagation::run(self, state, expanded, atol)?;
+        let expanded = prepare_state(&self, state, atol)?;
+        let propagation = Propagation::run(&mut self, state, expanded, atol)?;
 
         // Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
@@ -217,7 +211,7 @@ impl Instance {
         }
 
         if let Some((id, value)) = rejected {
-            return Err(propagation.variable_domain_error(self, id, value, atol));
+            return Err(propagation.variable_domain_error(&self, id, value, atol));
         }
         let normalized_state = self.normalize_constant_dependencies(dependent_assertions, atol)?;
 
@@ -230,7 +224,7 @@ impl Instance {
         let mut rows = std::mem::take(&mut self.constraint_collection);
         rows.substitute_active_rows(&normalized_state, atol, |id, original, residual| {
             checks.check(residual, atol, |reason| {
-                propagation.constraint_error(self, id, original, reason)
+                propagation.constraint_error(&self, id, original, reason)
             });
         })?;
         checks.finish()?;
@@ -248,7 +242,7 @@ impl Instance {
             }
         }
 
-        Ok(())
+        Ok(self)
     }
 
     fn normalize_constant_dependencies(

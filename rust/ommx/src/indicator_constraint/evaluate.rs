@@ -44,7 +44,7 @@ pub(crate) enum IndicatorPartialEvaluateOutcome {
 }
 
 impl IndicatorConstraint<Created> {
-    /// Instance uses the same outcome for atomic plans and propagation rounds.
+    /// Shared by standalone propagation and both Instance partial evaluation paths.
     /// The caller can retain the original body without cloning unchanged rows.
     pub(crate) fn plan_partial_evaluate(
         &self,
@@ -102,53 +102,22 @@ impl Propagate for IndicatorConstraint<Created> {
     type Transformed = Constraint<Created>;
 
     fn propagate(
-        mut self,
+        self,
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
-        let empty_state = crate::v1::State::default();
-
-        if let Some(&indicator_value) = state.entries.get(&self.indicator_variable.into_inner()) {
-            if indicator_is_on(
-                self.indicator_variable,
-                indicator_value,
-                self.trigger_value,
-                None,
-                atol,
-            )? {
-                // Indicator at trigger value → promote inner constraint to regular Constraint.
-                // Clone the function so self (going to inactive) retains its data.
-                let mut promoted_function = self.stage.function.clone();
-                promoted_function.partial_evaluate(state, atol)?;
-
-                // Provenance is added by the caller that has the original IndicatorConstraintID.
-                // NOTE: per-element constraint context is gone in v3; the caller is
-                // responsible for moving the IndicatorConstraint's context
-                // (looked up via the IndicatorConstraintCollection's
-                // ConstraintContextStore) into the regular ConstraintCollection's
-                // store under the new id at insertion time.
-                let new = Constraint {
-                    equality: self.equality,
-                    stage: CreatedData {
-                        function: promoted_function,
-                    },
-                };
-                Ok((
-                    PropagateOutcome::Transformed {
-                        original: self,
-                        new,
-                    },
-                    empty_state,
-                ))
-            } else {
-                // Indicator OFF → vacuously satisfied; the constraint is consumed.
-                Ok((PropagateOutcome::Consumed(self), empty_state))
+        let outcome = match self.plan_partial_evaluate(state, atol)? {
+            IndicatorPartialEvaluateOutcome::Unchanged => PropagateOutcome::Active(self),
+            IndicatorPartialEvaluateOutcome::ReplaceBody(row) => PropagateOutcome::Active(row),
+            IndicatorPartialEvaluateOutcome::Deactivate => PropagateOutcome::Consumed(self),
+            IndicatorPartialEvaluateOutcome::PromoteToRegular(new) => {
+                PropagateOutcome::Transformed {
+                    original: self,
+                    new,
+                }
             }
-        } else {
-            // Indicator variable not in state — partial-evaluate inner function in-place
-            self.stage.function.partial_evaluate(state, atol)?;
-            Ok((PropagateOutcome::Active(self), empty_state))
-        }
+        };
+        Ok((outcome, crate::v1::State::default()))
     }
 }
 
@@ -600,6 +569,20 @@ mod tests {
     }
 
     #[test]
+    fn propagate_unrelated_fixing_preserves_the_active_indicator() {
+        let row = IndicatorConstraint::new(
+            VariableID::from(10),
+            Equality::EqualToZero,
+            Function::from(linear!(1)),
+            crate::IndicatorTriggerValue::Zero,
+        );
+        let state = crate::v1::State::from_iter([(2, 1.0)]);
+        let (outcome, additional) = row.clone().propagate(&state, ATol::default()).unwrap();
+        assert!(matches!(outcome, PropagateOutcome::Active(active) if active == row));
+        assert!(additional.entries.is_empty());
+    }
+
+    #[test]
     fn test_propagate_indicator_not_fixed_partial_evaluates_function() {
         let ic = IndicatorConstraint::new(
             VariableID::from(10),
@@ -640,7 +623,8 @@ mod tests {
                 let ids = new.function().required_ids();
                 assert!(!ids.contains(&VariableID::from(1))); // substituted
                 assert!(ids.contains(&VariableID::from(2))); // still free
-                                                             // Original ic still has unmodified function (was cloned for promotion)
+
+                // The original indicator keeps its unmodified body.
                 assert!(original
                     .stage
                     .function

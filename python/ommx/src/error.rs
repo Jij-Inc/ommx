@@ -558,7 +558,7 @@ fn infeasibility_derivation_to_pyerr(
     message.push_str("\nCall exception.explain() for the full diagnostic.");
     with_diagnostic_attributes(InfeasibleDetected::new_err(message), |value| {
         value.setattr(
-            "_propagation_trace",
+            "_full_diagnostic",
             Py::new(value.py(), PropagationTrace(trace.clone()))?,
         )
     })

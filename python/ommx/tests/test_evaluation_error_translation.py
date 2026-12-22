@@ -386,9 +386,9 @@ def test_propagation_traceback_keeps_the_start_and_end_of_a_chain(steps: int) ->
     del instance
     assert not hasattr(exc, "_full_explanation")
     if steps > 10:
-        assert not isinstance(getattr(exc, "_propagation_trace"), str)
+        assert not isinstance(getattr(exc, "_full_diagnostic"), str)
     else:
-        assert not hasattr(exc, "_propagation_trace")
+        assert not hasattr(exc, "_full_diagnostic")
     full = exc.explain()
     assert exc.explain() == full
     assert pickle.loads(pickle.dumps(exc)).explain() == full
@@ -523,6 +523,8 @@ def test_wide_conflict_keeps_the_reason_and_explains_the_entire_row(
     del instance
     full = exc.explain()
     assert "ConstraintID(9)" in summary
+    assert not hasattr(exc, "_propagation_trace")
+    assert isinstance(getattr(exc, "_full_diagnostic"), str) == (not propagate)
     assert "chars)" in summary and "explain()" in summary
     assert "chars)" not in full
     assert "x100" not in summary.split("ConstraintID(9)")[-1]
