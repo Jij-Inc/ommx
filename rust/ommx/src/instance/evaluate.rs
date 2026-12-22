@@ -197,7 +197,6 @@ impl Propagation<'_> {
         Ok(())
     }
 
-    #[cold]
     fn history(&self) -> Option<Vec<PropagatedFixing>> {
         if self.journal.is_empty() {
             return None;
@@ -219,7 +218,6 @@ impl Propagation<'_> {
         Some(history)
     }
 
-    #[cold]
     fn domain_conflict(
         &self,
         id: VariableID,
@@ -236,7 +234,6 @@ impl Propagation<'_> {
         infeasibility_context(conflict.into(), id, Some(self), None)
     }
 
-    #[cold]
     fn constant_conflict(&self, id: ConstraintID, error: crate::Error) -> crate::Error {
         if let Some(source) = self.promoted.get(&id) {
             let original = self
@@ -269,7 +266,6 @@ struct PreparedStatePopulation<'a> {
 
 // A standalone row has no instance-local ID. Attach it to the mathematical
 // signal while preserving the original diagnostics for input and SDK errors.
-#[cold]
 fn infeasibility_context(
     error: crate::Error,
     id: impl std::fmt::Debug,
