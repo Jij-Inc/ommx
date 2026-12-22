@@ -1,4 +1,4 @@
-//! Promote OneHot and SOS1 Big-M formulations after [`crate::Evaluate::partial_evaluate`].
+//! Promotion of OneHot and SOS1 Big-M formulations whose variables may already be fixed.
 
 use super::{
     analysis::{decision_variable_usage_of_vars, SolverUseExcept},
@@ -18,25 +18,25 @@ type SelectorUsage = BTreeMap<VariableID, DecisionVariableUsageEntry>;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PromotionOutcome<Id> {
-    /// Promoted to special constraint `id`; consumed regular rows are
-    /// deactivated.
+    /// Promoted to a special constraint.
     Promoted {
-        /// The new special constraint; implied fixing may already have shrunk
-        /// or deactivated it.
+        /// The new special constraint. Fixing other variables may already have
+        /// removed some of its members or deactivated it.
         id: Id,
-        /// Human-readable reason (not for parsing) when an SOS1 selector
-        /// replaced its member (leaving links active), e.g. `"VariableID(11)
-        /// replaces VariableID(1) because VariableID(11) is also used in the
-        /// objective"`. `None` if promoted as claimed (always for OneHot).
+        /// Why SOS1 selectors were promoted in place of their members, for humans
+        /// to read; `None` if this did not happen. See
+        /// [`Instance::promote_sos1_big_m_after_partial_evaluation`].
         downgrade_reason: Option<String>,
     },
-    /// No special constraint needed; no rows are deactivated. For SOS1,
-    /// claimed links of unfixed members may go unchecked.
+    /// Fixed values already decide which member, if any, can be nonzero, so there
+    /// is nothing left to promote. Other variables of the request may have been
+    /// fixed as a result.
     NoPromotionNeeded,
-    /// The requested row, the rows claimed with it, variable domains, and
-    /// already-fixed values allow no point within `atol`.
+    /// The request contradicts fixed values or variable domains, so the instance
+    /// has no feasible point.
     Infeasible(InfeasibleDetected),
-    /// Claimed formulation could not be verified; no infeasibility is claimed.
+    /// The rows could not be verified to have the claimed form, and were not
+    /// promoted.
     Rejected(crate::Error),
 }
 
@@ -44,35 +44,32 @@ pub enum PromotionOutcome<Id> {
 pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 
 impl Instance {
-    /// Promote regular equality rows to OneHot constraints after
-    /// [`crate::Evaluate::partial_evaluate`].
+    /// Promote regular equality rows to OneHot constraints. Variables of the
+    /// requested rows may already be fixed.
     ///
-    /// Fix known values with `partial_evaluate` first, then call the promotion
-    /// methods (e.g. OneHot, then SOS1). `request` maps each row to its
-    /// pre-fixing binary members: on `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0`
-    /// promotes `OneHot({x2, x3})`, while fixing `x1 = 1` yields
-    /// [`PromotionOutcome::NoPromotionNeeded`] and fixes `x2 = 0, x3 = 0`.
-    /// Without fixed variables, a row is promoted as by [`Self::promote_one_hot`]
-    /// (claimed members are unchecked) and implies no fixes.
+    /// `request` maps each row to its binary members, including those that
+    /// [`crate::Evaluate::partial_evaluate`] has fixed and removed from the row.
+    /// On `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0` leads to `OneHot({x2, x3})`,
+    /// while fixing `x1 = 1` gives [`PromotionOutcome::NoPromotionNeeded`] and
+    /// fixes `x2` and `x3` to 0. If no member of a row is fixed, the row is
+    /// promoted as by [`Self::promote_one_hot`], without checking the members
+    /// in `request`.
     ///
     /// If a requested row contradicts already-fixed values or variable domains,
-    /// its outcome is [`PromotionOutcome::Infeasible`], and no implied value is
-    /// fixed, so that the report is not lost. Otherwise, variables whose values
-    /// follow from the requested rows may be fixed too. This may propagate to
-    /// other constraints, so a promoted constraint may already have fewer
-    /// members or be inactive.
+    /// its outcome is [`PromotionOutcome::Infeasible`], and no further variable
+    /// is fixed. Otherwise, variables whose values follow from the requested rows
+    /// may be fixed too. This may propagate to other constraints, so a promoted
+    /// constraint may already have fewer members or be inactive.
     ///
-    /// Consumes `self` (clone first to keep it). Returns `Err` if two rows
-    /// imply different values for one variable (downcasts to
-    /// [`InfeasibleDetected`]), or if fixing fails otherwise (e.g. conflicting
-    /// with a special constraint; this says nothing certain about feasibility
-    /// at present). `Ok` does not mean feasible: a violated constant row (such
-    /// as `1 = 0`) outside the requested rows can remain active.
+    /// Pass the same `atol` as to `partial_evaluate`. If it is 0.5 or more,
+    /// requests with fixed variables are [`PromotionOutcome::Rejected`].
     ///
-    /// Pass the `atol` used in `partial_evaluate` and evaluation; rows with
-    /// fixed variables need `atol < 0.5` (else [`PromotionOutcome::Rejected`]).
-    /// Promotion can drop points feasible only within tolerance (e.g. small
-    /// coefficients), so fixing can fail although such points exist.
+    /// # Errors
+    ///
+    /// An error that downcasts to [`InfeasibleDetected`] means that the instance
+    /// has no feasible point. Any other error leaves open whether it has one.
+    ///
+    /// # Examples
     ///
     /// ```rust
     /// use ommx::{
@@ -105,22 +102,18 @@ impl Instance {
         self.fix_implied(report, implied, atol)
     }
 
-    /// Promote SOS1 Big-M formulations to SOS1 constraints after
-    /// [`crate::Evaluate::partial_evaluate`].
+    /// Promote SOS1 Big-M formulations to SOS1 constraints. Variables of the
+    /// requested formulations may already be fixed.
     ///
-    /// Unlike [`Self::promote_sos1_big_m`], `request` may mention fixed members
-    /// or selectors. For [`crate::Sos1BigMSelectorClaim::Fresh`], a fixed
-    /// member or a selector also used outside the cardinality row and claimed
-    /// links makes the selector itself the SOS1 member, leaves its links
-    /// active, and sets `downgrade_reason` (whereas [`Self::promote_sos1_big_m`]
-    /// rejects a `Fresh` selector used elsewhere). Without fixed variables,
-    /// results match [`Self::promote_sos1_big_m`] except for this downgrade.
+    /// `request` has the same form as for [`Self::promote_sos1_big_m`], and
+    /// includes fixed members and selectors. When a formulation is promoted, a
+    /// [`Fresh`](crate::Sos1BigMSelectorClaim::Fresh) selector takes the place of
+    /// its member in the SOS1 constraint if the member is fixed or the selector
+    /// is also used outside the cardinality row and the links of that member.
+    /// The links then stay active, and `downgrade_reason` says why.
     ///
-    /// A request that needs two selectors on at once is
-    /// [`PromotionOutcome::Infeasible`].
-    ///
-    /// Shares the workflow, fixing, error semantics, and tolerance limits of
-    /// [`Self::promote_one_hot_after_partial_evaluation`].
+    /// Infeasible requests, the fixing of further variables, `atol`, and errors
+    /// are handled as in [`Self::promote_one_hot_after_partial_evaluation`].
     pub fn promote_sos1_big_m_after_partial_evaluation(
         mut self,
         request: &Sos1BigMPromotionRequest,
@@ -317,8 +310,7 @@ impl Instance {
 
     // If a selector is on, all others are off; a fixed member's link can force its
     // selector on, and an off selector forces a non-dependent integer or binary member
-    // to zero via its links. Returns `Ok(Some(reduced))` to promote or `Ok(None)`
-    // otherwise; appends to `fixes`.
+    // to zero via its links.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
