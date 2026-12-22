@@ -1,11 +1,12 @@
 //! A self-contained explanation of the rule applications preceding a conflict.
+use super::{domain_conflict, InfeasibleDetected, MAX_VALUES};
 use crate::{OneHotConstraintID, Sos1ConstraintID, VariableID};
 use std::{fmt, sync::Arc};
 
 const MAX_STEPS: usize = 10;
 const FIRST_STEPS: usize = 3;
 const LAST_STEPS: usize = 5;
-const MAX_VALUES: usize = 5;
+const MAX_ROW_CHARS: usize = 160;
 
 /// One application of a propagation rule. Premises are the values already
 /// known when the rule ran, including approximate zeros. Outputs are new
@@ -117,13 +118,31 @@ impl PropagationTrace {
         history: Box<[PropagationDiagnostic]>,
         location: String,
         original: Option<String>,
-        reason: String,
+        reason: &InfeasibleDetected,
     ) -> Self {
         let fixings = history.iter().map(|step| step.outputs().0.len()).sum();
-        let abbreviated = history.len() > MAX_STEPS
+        let mut abbreviated = history.len() > MAX_STEPS
+            || original
+                .as_ref()
+                .is_some_and(|row| row.chars().nth(MAX_ROW_CHARS).is_some())
             || history.iter().any(|step| {
                 step.premises().len() > MAX_VALUES || step.outputs().0.len() > MAX_VALUES
             });
+        let reason = match reason {
+            InfeasibleDetected::VariableDomain {
+                value,
+                variable,
+                atol,
+                ..
+            } if variable
+                .finite_domain()
+                .is_some_and(|domain| domain.values().len() > MAX_VALUES) =>
+            {
+                abbreviated = true;
+                domain_conflict(*value, variable, *atol, usize::MAX)
+            }
+            _ => reason.to_string(),
+        };
         Self {
             history,
             location,
@@ -139,7 +158,7 @@ impl PropagationTrace {
         &self.history
     }
 
-    /// Whether the standard display omits any steps or values.
+    /// Whether the standard display omits steps, values or part of the conflicting row.
     pub fn is_abbreviated(&self) -> bool {
         self.abbreviated
     }
@@ -183,7 +202,19 @@ impl fmt::Display for PropagationTrace {
         }
         write!(f, "\n  Conflict in {}", self.location)?;
         if let Some(row) = &self.original {
-            write!(f, "  {row}")?;
+            if let Some((end, _)) = shorten
+                .then(|| row.char_indices().nth(MAX_ROW_CHARS))
+                .flatten()
+            {
+                write!(
+                    f,
+                    "  {}... (+{} chars)",
+                    &row[..end],
+                    row[end..].chars().count()
+                )?;
+            } else {
+                write!(f, "  {row}")?;
+            }
         }
         Ok(())
     }

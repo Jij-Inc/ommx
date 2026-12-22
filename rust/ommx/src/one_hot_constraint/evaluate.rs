@@ -5,9 +5,22 @@ impl Propagate for OneHotConstraint<Created> {
     type Transformed = std::convert::Infallible;
 
     fn propagate(
+        self,
+        state: &crate::v1::State,
+        atol: ATol,
+    ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
+        self.propagate_recording_removals(state, atol, |_| {})
+    }
+}
+
+impl OneHotConstraint<Created> {
+    /// Instance propagation can revisit a reduced row. Report the exact zeros
+    /// removed here so a consuming caller can reconstruct an all-zero witness.
+    pub(crate) fn propagate_recording_removals(
         mut self,
         state: &crate::v1::State,
         atol: ATol,
+        mut removed: impl FnMut(VariableID),
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
         validate_atol(atol)?;
         let mut fixed_to_one = None;
@@ -62,7 +75,11 @@ impl Propagate for OneHotConstraint<Created> {
             Ok((PropagateOutcome::Consumed(self), additional))
         } else if unfixed.is_empty() {
             // All variables fixed to 0 → infeasible
-            Err(crate::InfeasibleDetected::OneHotAllZero { atol }.into())
+            Err(crate::InfeasibleDetected::OneHotAllZero {
+                members: self.variables,
+                atol,
+            }
+            .into())
         } else if unfixed.len() == 1 {
             // Unit propagation: exactly one unfixed variable → must be 1
             let var_id = *unfixed.iter().next().unwrap();
@@ -73,8 +90,14 @@ impl Propagate for OneHotConstraint<Created> {
             // Multiple unfixed variables remain — modify and stay active
             // Keep approximate zeros: their contributions still belong to this
             // constraint's violation. Only exact zeros can be eliminated.
-            self.variables
-                .retain(|id| state.entries.get(&id.into_inner()) != Some(&0.0));
+            self.variables.retain(|id| {
+                if state.entries.get(&id.into_inner()) == Some(&0.0) {
+                    removed(*id);
+                    false
+                } else {
+                    true
+                }
+            });
             Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
@@ -421,7 +444,8 @@ mod tests {
         let error = c.propagate(&state, ATol::default()).unwrap_err();
         assert!(matches!(
             error.downcast_ref::<crate::InfeasibleDetected>(),
-            Some(crate::InfeasibleDetected::OneHotAllZero { .. })
+            Some(crate::InfeasibleDetected::OneHotAllZero { members, .. })
+                if members == &VariableIDSet::from([1.into(), 2.into(), 3.into()])
         ));
     }
 

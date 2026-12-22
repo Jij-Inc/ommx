@@ -6,6 +6,7 @@ use crate::{
     InfeasibleDetected, Instance, OneHotConstraint, OneHotConstraintID, PropagationDiagnostic,
     PropagationTrace, Sos1Constraint, Sos1ConstraintID,
 };
+use itertools::Itertools;
 use std::collections::{BTreeMap, HashSet};
 
 /// Borrow the consumed rows just long enough to reconstruct the premises.
@@ -120,9 +121,18 @@ impl Propagation {
         replay: Replay<'_>,
         original: Option<String>,
     ) -> crate::Error {
-        if !error.is::<InfeasibleDetected>() {
+        let Some(reason) = error.downcast_ref::<InfeasibleDetected>() else {
             return error;
-        }
+        };
+        let original = match reason {
+            InfeasibleDetected::OneHotAllZero { members, .. } => Some(format!(
+                "OneHotConstraint({})",
+                members
+                    .iter()
+                    .format_with(", ", |id, f| f(&format_args!("x{id}")))
+            )),
+            _ => original,
+        };
         let heading = format!("Partial evaluation failed at {id:?}");
         if self.journal.is_empty() {
             return error.context(match original {
@@ -130,12 +140,8 @@ impl Propagation {
                 None => heading,
             });
         }
-        let trace = PropagationTrace::new(
-            replay.history(self),
-            format!("{id:?}"),
-            original,
-            format!("{error:#}"),
-        );
+        let trace =
+            PropagationTrace::new(replay.history(self), format!("{id:?}"), original, reason);
         error
             .context(InfeasibilityDerivation::Propagation {
                 trace: trace.into(),

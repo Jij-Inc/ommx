@@ -5397,7 +5397,7 @@ class InfeasibleDetected(builtins.RuntimeError):
     """
     def explain(self) -> str:
         r"""
-        Return the full diagnostic, including any omitted propagation steps and values. If nothing was omitted, return the exception message.
+        Return the full diagnostic, including omitted steps, constraint text and domain values. If nothing was omitted, return the exception message.
         """
 
 class InfeasibleOrUnboundedDetected(builtins.RuntimeError):
@@ -7457,8 +7457,11 @@ class Instance:
         Each numbered step groups the variables fixed together by one constraint.
         The traceback shows up to 10 steps. For longer traces it shows the first 3
         and the last 5, keeping their original numbers. Each side of `=>` shows
-        at most 5 variables. Omission counts indicate what was hidden. The final
-        conflict always remains visible.
+        at most 5 variables. The traceback also shortens long constraint rows
+        and shows at most 5 values of a finite domain. Omission counts indicate
+        what was hidden. The conflicting ID and reason always remain visible.
+        For an all-zero OneHot conflict, the full explanation lists every member
+        at the start of the call, including zeros removed during propagation.
 
         Call {meth}`~ommx.InfeasibleDetected.explain` for the complete
         explanation. Here the traceback summarizes six simultaneous fixings,

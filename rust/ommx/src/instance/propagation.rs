@@ -8,8 +8,8 @@ pub use trace::Replay;
 use super::{evaluate::values_are_consistent, Instance};
 use crate::{
     constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite, v1, ATol,
-    ConstraintID, IndicatorConstraintID, OneHotConstraintID, Propagate, PropagateOutcome, Result,
-    Sos1ConstraintID,
+    ConstraintID, IndicatorConstraintID, InfeasibleDetected, OneHotConstraintID, Propagate,
+    PropagateOutcome, Result, Sos1ConstraintID, VariableID,
 };
 use std::collections::BTreeMap;
 
@@ -53,6 +53,9 @@ impl Propagation {
             journal: Vec::new(),
         };
         let inactive_metadata = partial_evaluate_inactive_metadata();
+        // A borrowed call can recover the original row from its rollback source.
+        // A consuming call retains only IDs pruned from still-active OneHot rows.
+        let mut removed = BTreeMap::<OneHotConstraintID, Vec<VariableID>>::new();
 
         loop {
             let before = propagation.expanded.entries.len();
@@ -62,8 +65,23 @@ impl Propagation {
             instance.one_hot_constraint_collection =
                 one_hots.rewrite_active_rows_by_value(|id, one_hot, one_hot_rows| {
                     let (outcome, additional) = one_hot
-                        .propagate(&propagation.expanded, atol)
-                        .map_err(|e| {
+                        .propagate_recording_removals(&propagation.expanded, atol, |member| {
+                            if source.is_none() {
+                                removed.entry(id).or_default().push(member);
+                            }
+                        })
+                        .map_err(|mut e| {
+                            if let Some(InfeasibleDetected::OneHotAllZero { members, .. }) =
+                                e.downcast_mut()
+                            {
+                                if let Some(original) = source {
+                                    members.clone_from(
+                                        &original.active_one_hot_constraints()[&id].variables,
+                                    );
+                                } else if let Some(previous) = removed.remove(&id) {
+                                    members.extend(previous);
+                                }
+                            }
                             propagation.with_context(
                                 e,
                                 id,
@@ -78,6 +96,7 @@ impl Propagation {
                     Ok(match outcome {
                         PropagateOutcome::Active(one_hot) => ActiveRowRewrite::Active(one_hot),
                         PropagateOutcome::Consumed(one_hot) => {
+                            removed.remove(&id);
                             ActiveRowRewrite::Inactive(one_hot, inactive_metadata.clone())
                         }
                         PropagateOutcome::Transformed { new, .. } => match new {},

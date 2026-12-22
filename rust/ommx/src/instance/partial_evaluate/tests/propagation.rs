@@ -388,6 +388,54 @@ fn test_partial_evaluate_cascade_one_hot_sos1() {
 }
 
 #[test]
+fn all_zero_witness_includes_members_pruned_in_an_earlier_round() {
+    use crate::{InfeasibilityDerivation, InfeasibleDetected, OneHotConstraint, Sos1Constraint};
+
+    // OneHot drops x3 on the first pass. SOS1 then forces x1 and x2 to zero.
+    // x4 is also zero, but it never belonged to the failing OneHot row.
+    let members = VariableIDSet::from([1.into(), 2.into(), 3.into()]);
+    let source = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(Function::Zero)
+        .decision_variables(
+            (0..5)
+                .map(|i| (i.into(), DecisionVariable::binary()))
+                .collect(),
+        )
+        .active_constraints(BTreeMap::new())
+        .active_one_hot_constraints(BTreeMap::from([(
+            8.into(),
+            OneHotConstraint::new(members.clone()).unwrap(),
+        )]))
+        .active_sos1_constraints(BTreeMap::from([(
+            7.into(),
+            Sos1Constraint::new([0.into(), 1.into(), 2.into()].into()).unwrap(),
+        )]))
+        .build()
+        .unwrap();
+    let state = v1::State::from_iter([(0, 1.0), (3, 0.0), (4, 0.0)]);
+    let mut borrowed = source.clone();
+    let atol = ATol::default();
+    let errors = [
+        borrowed.partial_evaluate(&state, atol).unwrap_err(),
+        source.into_partial_evaluated(&state, atol).unwrap_err(),
+    ];
+    drop(borrowed);
+    drop(state);
+    for error in errors {
+        assert!(matches!(
+            error.downcast_ref::<InfeasibleDetected>(),
+            Some(InfeasibleDetected::OneHotAllZero { members: actual, .. }) if *actual == members
+        ));
+        let InfeasibilityDerivation::Propagation { trace } = error.downcast_ref().unwrap();
+        assert!(trace
+            .explain()
+            .contains("Conflict in OneHotConstraintID(8)  OneHotConstraint(x1, x2, x3)"));
+        assert_eq!(format!("{error:#}"), trace.explain());
+    }
+}
+
+#[test]
 fn same_family_failure_recovers_consumed_rows_before_the_collection_is_dropped() {
     use crate::{InfeasibilityDerivation, InfeasibleDetected, OneHotConstraint};
     // Both rows are rewritten in a single pass. When #8 fails, #7 has

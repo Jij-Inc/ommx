@@ -254,6 +254,8 @@ def test_one_hot_contradiction_identifies_the_row(value: float) -> None:
     ) as error:
         instance.partial_evaluate({1: value, 2: value})
     assert type(error.value) is ommx.InfeasibleDetected
+    if value == 0:
+        assert "OneHotConstraint(x1, x2)" in error.value.explain()
     assert instance.partial_evaluate({1: value}).evaluate({}).feasible
 
 
@@ -467,8 +469,94 @@ def test_propagation_traceback_before_one_hot_failure() -> None:
     assert "1. Sos1ConstraintID(7)  x0 = 1, x2 = 0  =>  x1 = 0, x3 = 0" in str(
         error.value
     )
-    assert "Conflict in OneHotConstraintID(8)" in str(error.value)
+    assert "Conflict in OneHotConstraintID(8)  OneHotConstraint(x1, x2, x3)" in str(
+        error.value
+    )
     assert error.value.explain() == str(error.value)
+
+
+@pytest.mark.parametrize("propagate", [False, True])
+@pytest.mark.parametrize("kind", ["regular", "indicator", "one_hot"])
+def test_wide_conflict_keeps_the_reason_and_explains_the_entire_row(
+    propagate: bool, kind: str
+) -> None:
+    xs = [ommx.DecisionVariable.binary(i) for i in range(1, 101)]
+    z = ommx.DecisionVariable.binary(0)
+    residual = ommx.Linear({x.id: 1 for x in xs}) - 1
+    instance = ommx.Instance.from_components(
+        decision_variables=[z, *xs],
+        sense=ommx.Sense.Minimize,
+        objective=0,
+        active_constraints={9: residual == 0} if kind == "regular" else {},
+        active_indicator_constraints={
+            9: ommx.IndicatorConstraint(
+                indicator_variable=z,
+                function=residual,
+                equality=ommx.Equality.EqualToZero,
+            )
+        }
+        if kind == "indicator"
+        else {},
+        active_one_hot_constraints={9: ommx.OneHotConstraint(variables=xs)}
+        if kind == "one_hot"
+        else {},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=[z, *xs[-2:]])}
+        if propagate
+        else {},
+    )
+    # Leave two members free so OneHot cannot select the last member
+    # before SOS1 runs. Only the final conflict needs abbreviation.
+    fixed = {x.id: 0 for x in (xs[:-2] if propagate else xs)}
+    with pytest.raises(ommx.InfeasibleDetected) as caught:
+        instance.partial_evaluate({0: 1, **fixed})
+    exc = caught.value
+    summary = str(exc)
+    exc.__traceback__ = None
+    del instance
+    full = exc.explain()
+    assert "ConstraintID(9)" in summary
+    assert "chars)" in summary and "explain()" in summary
+    assert "chars)" not in full
+    assert "x100" not in summary.split("ConstraintID(9)")[-1]
+    assert "x100" in full.split("ConstraintID(9)")[-1]
+    if kind == "one_hot":
+        assert "fixed to 0" in summary
+        assert (
+            "OneHotConstraint(" + ", ".join(f"x{i}" for i in range(1, 101)) + ")"
+            in full
+        )
+    else:
+        assert "constant residual -1" in summary
+        assert " + ".join(f"x{i}" for i in range(1, 101)) in full
+    assert pickle.loads(pickle.dumps(exc)).explain() == full
+
+
+@pytest.mark.parametrize("size", [5, 6, 1000])
+def test_finite_domain_traceback_bounds_the_list_only(size: int) -> None:
+    values = list(range(1, size + 1))
+    w = ommx.DecisionVariable.finite_domain(0, values)
+    z = ommx.DecisionVariable.binary(1)
+    instance = ommx.Instance.from_components(
+        decision_variables=[w, z],
+        sense=ommx.Sense.Minimize,
+        objective=0,
+        active_constraints={},
+        active_sos1_constraints={7: ommx.Sos1Constraint(variables=[w, z])},
+    )
+    with pytest.raises(ommx.InfeasibleDetected) as caught:
+        instance.partial_evaluate({1: 1}, atol=0.125)
+    exc = caught.value
+    summary = str(exc)
+    full = exc.explain()
+    assert "Conflict in VariableID(0): fixed value 0 is outside" in summary
+    assert "(atol=0.125)" in summary
+    assert "{" + ", ".join(map(str, values)) + "}" in full
+    if size == 5:
+        assert summary == full
+    else:
+        assert f"{{1, 2, 3, 4, 5, ... (+{size - 5} more)}}" in summary
+        assert "explain()" in summary and "..." not in full
+        assert pickle.loads(pickle.dumps(exc)).explain() == full
 
 
 def test_sos1_propagated_zero_has_the_same_effect_as_an_explicit_zero() -> None:

@@ -182,7 +182,7 @@ pyo3_stub_gen::inventory::submit! {
     pyo3_stub_gen::derive::gen_methods_from_python! { r#"
 class InfeasibleDetected:
     def explain(self) -> str:
-        """Return the full diagnostic, including any omitted propagation steps and values. If nothing was omitted, return the exception message."""
+        """Return the full diagnostic, including omitted steps, constraint text and domain values. If nothing was omitted, return the exception message."""
         ...
 "# }
 }
@@ -503,7 +503,27 @@ fn exact_integer_slack_unavailable_to_pyerr(
     ExactIntegerSlackError::new_err(message)
 }
 
-fn infeasible_detected_to_pyerr(_: &ommx::InfeasibleDetected, message: String) -> PyErr {
+fn infeasible_detected_to_pyerr(reason: &ommx::InfeasibleDetected, message: String) -> PyErr {
+    // A direct substitution has no propagation trace. Its complete row is
+    // already in the context. Keep the location and the entire final reason.
+    const MAX_CONTEXT_CHARS: usize = 208;
+    if matches!(
+        reason,
+        ommx::InfeasibleDetected::ConstantConstraint { .. }
+            | ommx::InfeasibleDetected::OneHotAllZero { .. }
+    ) {
+        if let Some(context) = message.strip_suffix(&format!(": {reason}")) {
+            if let Some((end, _)) = context.char_indices().nth(MAX_CONTEXT_CHARS) {
+                let summary = format!(
+                    "{}... (+{} chars): {reason}\nCall exception.explain() for the full diagnostic.",
+                    &context[..end], context[end..].chars().count()
+                );
+                return with_diagnostic_attributes(InfeasibleDetected::new_err(summary), |value| {
+                    value.setattr("_full_diagnostic", message)
+                });
+            }
+        }
+    }
     InfeasibleDetected::new_err(message)
 }
 
@@ -535,7 +555,7 @@ fn infeasibility_derivation_to_pyerr(
     if !trace.is_abbreviated() {
         return InfeasibleDetected::new_err(message);
     }
-    message.push_str("\nCall exception.explain() for the full propagation trace.");
+    message.push_str("\nCall exception.explain() for the full diagnostic.");
     with_diagnostic_attributes(InfeasibleDetected::new_err(message), |value| {
         value.setattr(
             "_propagation_trace",

@@ -7,7 +7,9 @@
 use itertools::Itertools;
 use thiserror::Error;
 
-use crate::{ATol, Bound, ConstraintID, DecisionVariable, Equality, VariableID};
+use crate::{ATol, Bound, ConstraintID, DecisionVariable, Equality, VariableID, VariableIDSet};
+
+const MAX_VALUES: usize = 5;
 
 mod propagation;
 pub use propagation::{InfeasibilityDerivation, PropagationDiagnostic, PropagationTrace};
@@ -74,7 +76,7 @@ pub enum InfeasibleDetected {
 
     /// A fixed value is outside the variable's domain at this tolerance.
     #[non_exhaustive]
-    #[error("fixed value {value} is outside {} (atol={})", describe_domain(.variable), .atol.into_inner())]
+    #[error("{}", domain_conflict(*.value, .variable, *.atol, MAX_VALUES))]
     VariableDomain {
         id: VariableID,
         value: f64,
@@ -110,7 +112,12 @@ pub enum InfeasibleDetected {
     /// No member of a OneHot row can still be selected.
     #[non_exhaustive]
     #[error("All variables in one-hot constraint are fixed to 0 (atol={})", .atol.into_inner())]
-    OneHotAllZero { atol: ATol },
+    OneHotAllZero {
+        /// Members at the start of this call, including any zeros removed
+        /// in earlier rounds of instance propagation.
+        members: VariableIDSet,
+        atol: ATol,
+    },
 
     /// Substitution leaves a constant residual outside the allowed tolerance.
     #[non_exhaustive]
@@ -126,12 +133,22 @@ pub enum InfeasibleDetected {
     },
 }
 
-fn describe_domain(variable: &DecisionVariable) -> String {
-    if let Some(domain) = variable.finite_domain() {
-        format!("{{{}}}", domain.values().iter().join(", "))
+fn domain_conflict(value: f64, variable: &DecisionVariable, atol: ATol, limit: usize) -> String {
+    let domain = if let Some(domain) = variable.finite_domain() {
+        let values = domain.values();
+        let shown = values.iter().take(limit).join(", ");
+        if values.len() > limit {
+            format!("{{{shown}, ... (+{} more)}}", values.len() - limit)
+        } else {
+            format!("{{{shown}}}")
+        }
     } else {
         variable.bound().to_string()
-    }
+    };
+    format!(
+        "fixed value {value} is outside {domain} (atol={})",
+        atol.into_inner()
+    )
 }
 
 impl InfeasibleDetected {

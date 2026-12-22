@@ -49,9 +49,13 @@ returns the typed error directly):
   the `trace` on its `Propagation` variant. Each entry in
   [`trace.history()`](crate::PropagationTrace::history) represents one rule
   application. It records the constraint ID, the previously known values,
-  and the variables fixed together. The history can include steps unrelated
+  and the variables fixed together. For an all-zero OneHot conflict,
+  [`OneHotAllZero::members`](crate::InfeasibleDetected::OneHotAllZero)
+  identifies every member at the start of the call, including zeros removed
+  in earlier rounds. The history can include steps unrelated
   to the final contradiction. For more than ten steps, the display shows
-  the first three and last five. Each side of a step shows up to five values.
+  the first three and last five. Each side of a step and a finite domain
+  show up to five values. Long rows in the trace show the first 160 characters.
   [`trace.explain()`](crate::PropagationTrace::explain) renders all steps and
   the final conflict on demand, even after the original instance is dropped.
   Successful partial evaluation leaves feasibility open. The reason enum and its payloads are
