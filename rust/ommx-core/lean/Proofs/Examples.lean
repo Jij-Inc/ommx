@@ -24,6 +24,16 @@ jointly satisfiable on concrete instances and produce non-trivial results:
 4. **Example 4 (`ex4_*`)**: Concrete instantiation of
    `coreTransform_to_ommxProof_transform` onto `OMMXProof.Instance 2` via
    ordinary coordinate packing `fun x i => x (ids i)` (resolving M5).
+5. **Example 5 (`ex5_*`)**: Concrete One-Hot instance with **non-empty
+   `fixed_values`** (`v0 = 1`), where `reify_and_promote_one_hot` derives
+   `v1 = 0`, updates `fixed_values` to `[(0, 1), (1, 0)]`, returns
+   `.Determined`, preserves `WellFormed`, and instantiates
+   `plan_reify_one_hot_view_sound` with a strictly stronger `HostFeasible`
+   predicate (`hrelax` non-trivial).
+6. **Example 6 (`ex6_*`)**: Concrete One-Hot instance with **non-empty
+   `fixed_values`** (`v0 = 1, v1 = 1`) and remaining row `v2 + 1 = 0`, where
+   `reify_and_promote_one_hot` returns `.Infeasible 0#u64` and instantiates
+   `reify_promote_one_hot_infeasible_honest` to certify `∀ x, ¬ FullFeasible`.
 -/
 
 namespace OmmxCore.Proofs.Examples
@@ -41,6 +51,13 @@ private theorem two_le_usize_cMax : (2 : Nat) ≤ UScalar.cMax .Usize := by
   decide
 
 private theorem usize_ofNat_two : UScalar.ofNat 2 two_le_usize_cMax = (2#usize : Std.Usize) := by
+  apply UScalar.eq_of_val_eq
+  simp [UScalar.ofNat]
+
+private theorem one_le_usize_cMax : (1 : Nat) ≤ UScalar.cMax .Usize := by
+  decide
+
+private theorem usize_ofNat_one : UScalar.ofNat 1 one_le_usize_cMax = (1#usize : Std.Usize) := by
   apply UScalar.eq_of_val_eq
   simp [UScalar.ofNat]
 
@@ -1919,5 +1936,881 @@ theorem ex4_ommxProof_transform_bridge :
   exact ⟨_, rfl, hbridge.1 htr_red, hbridge.2.1 htr_rel,
     hbridge.2.2.1 htr_sobj htr_rel, hbridge.2.2.2.1 htr_tobj htr_red,
     hbridge.2.2.2.2.1 htr_srt htr_rel, hbridge.2.2.2.2.2 htr_trt htr_red⟩
+
+/-! ## Example 5: Non-Empty `fixed_values`, Derived Fix (`Determined`), and Non-Trivial `hrelax` -/
+
+/-- Partially evaluated one-hot instance: `v0 = 1` already in `fixed_values`,
+remaining row `v1 = 0` (`EqualToZero`), objective `2 * v1`. -/
+def ex5Inst : instance.Instance ℚ :=
+  { sense := .Minimize
+    objective := lin [(1#u64, 2)] (by decide) 0
+    decision_variables := ⟨[(0#u64, dvB), (1#u64, dvB)], by decide⟩
+    fixed_values := ⟨[(0#u64, 1)], by decide⟩
+    dependencies := ⟨[], by decide⟩
+    constraints := ⟨[(0#u64, ⟨.EqualToZero, lin [(1#u64, 1)] (by decide) 0⟩)], by decide⟩
+    indicator_constraints := ⟨[], by decide⟩
+    one_hot_constraints := ⟨[], by decide⟩
+    sos1_constraints := ⟨[], by decide⟩
+    next_constraint_id := some 1#u64 }
+
+def ex5After : instance.Instance ℚ :=
+  { ex5Inst with
+    objective := lin [] (by decide) 0
+    fixed_values := ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩
+    constraints := ⟨[(0#u64, ⟨.EqualToZero, lin [] (by decide) 0⟩)], by decide⟩ }
+
+def ex5Report : collections.OrderedMap id.ConstraintID
+    (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError ℚ)) :=
+  ⟨[(0#u64, .Determined)], by decide⟩
+
+private theorem ex5_hostInvariants : HostInvariants ex5Inst := by
+  refine
+    { obj_vars := by intro p hp; simp [ex5Inst, lin] at hp; subst hp; simp [ex5Inst]
+      fv_vars := by intro p hp; simp [ex5Inst] at hp; subst hp; simp [ex5Inst]
+      deps_wf := by intro _ h; cases h
+      cons_vars := by
+        intro p hp t ht
+        simp [ex5Inst] at hp; subst hp
+        simp [lin] at ht; subst ht; simp [ex5Inst]
+      ind_vars := by intro _ h; cases h
+      oh_vars := by intro _ h; cases h
+      sos1_vars := by intro _ h; cases h
+      obj_unfixed := by
+        intro p hp v hq
+        simp [ex5Inst, lin] at hp; subst hp
+        simp [ex5Inst] at hq
+      cons_unfixed := by
+        intro p hp t ht v hq
+        simp [ex5Inst] at hp; subst hp
+        simp [lin] at ht; subst ht
+        simp [ex5Inst] at hq
+      ind_unfixed := by intro _ h; cases h
+      oh_unfixed := by intro _ h; cases h
+      sos1_unfixed := by intro _ h; cases h
+      obj_nodep := by intro _ _ _ h; cases h
+      cons_nodep := by intro _ _ _ _ _ h; cases h
+      ind_nodep := by intro _ h; cases h
+      oh_nodep := by intro _ h; cases h
+      sos1_nodep := by intro _ h; cases h
+      disj_ind_cons := by intro _ h; cases h
+      disj_oh_cons := by intro _ h; cases h
+      disj_oh_ind := by intro _ h; cases h
+      disj_sos1_cons := by intro _ h; cases h
+      disj_sos1_ind := by intro _ h; cases h
+      disj_sos1_oh := by intro _ h; cases h
+      next_id_bound := by
+        intro nxt hnxt
+        simp [ex5Inst] at hnxt; subst hnxt
+        refine ⟨?_, (by intro _ h; cases h), (by intro _ h; cases h), (by intro _ h; cases h)⟩
+        intro p hp; simp [ex5Inst] at hp; subst hp; decide }
+
+theorem ex5_wellFormed : WellFormed ex5Inst := by
+  refine ⟨?_, ?_, ?_, (by intro _ h; cases h), (by intro _ h; cases h), (by intro _ h; cases h),
+    hostInvariants_to_from_full_parts ex5_hostInvariants, ?_⟩
+  · intro p hp; simp [ex5Inst, lin] at hp; subst hp; norm_num
+  · intro p hp; simp [ex5Inst, dvB] at hp; rcases hp with rfl | rfl <;> simp [ValidBound]
+  · intro p hp; simp [ex5Inst] at hp; subst hp
+    intro t ht; simp [lin] at ht; subst ht; norm_num
+  · intro p hp dv hdv
+    simp [ex5Inst] at hp; subst hp
+    simp [ex5Inst] at hdv; subst hdv
+    simp [dvB, DomainHolds, BoundHolds]
+
+theorem ex5_feasible_and_fixed_nonempty :
+    ex5Inst.fixed_values.entries ≠ [] ∧ ∃ x : Assignment, FullFeasible ex5Inst x := by
+  refine ⟨by simp [ex5Inst], fun v => if v = 0#u64 then 1 else 0, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro p hp; simp [ex5Inst] at hp
+    rcases hp with rfl | rfl <;> simp [dvB, DomainHolds, BoundHolds]
+  · intro p hp; simp [ex5Inst] at hp; subst hp; rfl
+  · intro _ h; cases h
+  · intro p hp; simp [ex5Inst] at hp; subst hp
+    simp [ConstraintHolds, EqualityHolds, evalLinear, lin]
+  · intro _ h; cases h
+  · intro _ h; cases h
+  · intro _ h; cases h
+
+private theorem usize_zero_sat_add_one :
+    core.num.Usize.saturating_add 0#usize 1#usize = 1#usize := by
+  have h1le : (1 : Nat) ≤ Usize.max := by
+    have h := (1#usize : Std.Usize).hBounds
+    have h1 : (1#usize : Std.Usize).val = 1 := by simp
+    rw [h1] at h; simp only [Usize.max, Usize.numBits]; omega
+  apply UScalar.eq_of_val_eq
+  simp only [core.num.Usize.saturating_add, UScalar.saturating_add]
+  have h0 : (0#usize : Std.Usize).val = 0 := by simp
+  have h1 : (1#usize : Std.Usize).val = 1 := by simp
+  have hmin : min (UScalar.max UScalarTy.Usize) 1 = 1 := by
+    simp only [UScalar.max, Usize.max, Usize.numBits] at h1le ⊢; omega
+  simp only [h0, h1, show (0 : Nat) + 1 = 1 by rfl, hmin]
+  have hlt := (1#usize : Std.Usize).hBounds
+  rw [h1] at hlt
+  simp only [UScalar.val, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt hlt
+
+private theorem usize_one_sat_add_one :
+    core.num.Usize.saturating_add 1#usize 1#usize = 2#usize := by
+  have h2le : (2 : Nat) ≤ Usize.max := by
+    have h := (2#usize : Std.Usize).hBounds
+    have h2 : (2#usize : Std.Usize).val = 2 := by simp
+    rw [h2] at h; simp only [Usize.max, Usize.numBits]; omega
+  apply UScalar.eq_of_val_eq
+  simp only [core.num.Usize.saturating_add, UScalar.saturating_add]
+  have h1 : (1#usize : Std.Usize).val = 1 := by simp
+  have h2 : (2#usize : Std.Usize).val = 2 := by simp
+  have hmin : min (UScalar.max UScalarTy.Usize) 2 = 2 := by
+    simp only [UScalar.max, Usize.max, Usize.numBits] at h2le ⊢; omega
+  simp only [h1, h2, show (1 : Nat) + 1 = 2 by rfl, hmin]
+  have hlt := (2#usize : Std.Usize).hBounds
+  rw [h2] at hlt
+  simp only [UScalar.val, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt hlt
+
+private theorem usize_two_sat_add_one :
+    core.num.Usize.saturating_add 2#usize 1#usize = 3#usize := by
+  have h3le : (3 : Nat) ≤ Usize.max := by
+    have h := (3#usize : Std.Usize).hBounds
+    have h3 : (3#usize : Std.Usize).val = 3 := by simp
+    rw [h3] at h; simp only [Usize.max, Usize.numBits]; omega
+  apply UScalar.eq_of_val_eq
+  simp only [core.num.Usize.saturating_add, UScalar.saturating_add]
+  have h2 : (2#usize : Std.Usize).val = 2 := by simp
+  have h1 : (1#usize : Std.Usize).val = 1 := by simp
+  have h3 : (3#usize : Std.Usize).val = 3 := by simp
+  have hmin : min (UScalar.max UScalarTy.Usize) 3 = 3 := by
+    simp only [UScalar.max, Usize.max, Usize.numBits] at h3le ⊢; omega
+  simp only [h2, h1, h3, show (2 : Nat) + 1 = 3 by rfl, hmin]
+  have hlt := (3#usize : Std.Usize).hBounds
+  rw [h3] at hlt
+  simp only [UScalar.val, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt hlt
+
+private theorem ex5_plan_eval :
+    promotion.plan_reify_and_promote_one_hot ratScalar
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+      ex5Inst ex1Req exactTol =
+      ok (.Ok {
+        outcomes := ⟨[(0#u64, .LeftRegular)], by decide⟩
+        promotions := alloc.vec.Vec.new _
+        derived_fixes := ⟨[(1#u64, 0)], by decide⟩ }) := by
+  unfold promotion.plan_reify_and_promote_one_hot
+  have hrow : promotion.reify_one_hot_row ratScalar
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+      ex5Inst 0#u64 ⟨[0#u64, 1#u64], by decide⟩ exactTol =
+      ok (.LeftRegular ⟨[(1#u64, 0)], by decide⟩) := by
+    unfold promotion.reify_one_hot_row
+    have hany : promotion.any_member_fixed ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex5Inst ⟨[0#u64, 1#u64], by decide⟩ = ok true := by
+      unfold promotion.any_member_fixed collections.OrderedSet.iter
+      simp only [bind_ok]
+      unfold promotion.any_member_fixed_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, ex5Inst, mapLookup,
+        ratScalar, ratClone, core.option.Option.is_some, Option.isSome, ↓reduceIte]
+    rw [hany, bind_ok, if_pos rfl]
+    have hrr : (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).regular_row
+        ex5Inst 0#u64 = ok (.Linear ⟨.EqualToZero, lin [(1#u64, 1)] (by decide) 0⟩) := by
+      have h := (instance_view_consistent ex5Inst).2.2.2.1 0#u64
+      simpa [ex5Inst, mapLookup] using h
+    rw [hrr, bind_ok]
+    unfold constraint.Constraint.impl.equality constraint.Constraint.impl.function
+    simp only [core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
+      constraint.Equality.Insts.CoreCmpPartialEqEquality.eq,
+      constraint.Equality.read_discriminant, decide_true, bind_ok, Bind.bind,
+      not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+    have hcard : promotion.check_cardinality ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex5Inst 0#u64 (lin [(1#u64, 1)] (by decide) 0) ⟨[0#u64, 1#u64], by decide⟩ exactTol =
+        ok (.Ok (⟨[1#u64], by decide⟩, 1#usize)) := by
+      unfold promotion.check_cardinality tolerance.Tolerance.impl.eps
+      simp only [exactTol, ratScalar, bind_ok,
+        show (0 : ℚ) + 0 < 1 by norm_num, decide_true, ↓reduceIte]
+      unfold promotion.scan_cardinality_members collections.OrderedSet.new
+        collections.OrderedSet.iter
+      simp only [bind_ok]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, ex5Inst, mapLookup,
+        decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+        decision_variable.Kind.Insts.CoreCloneClone.clone,
+        bound.Bound.Insts.CoreCloneClone.clone,
+        decision_variable.DecisionVariable.impl.kind,
+        decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+        decision_variable.Kind.read_discriminant, dvB, ratClone,
+        show (1 : ℚ) ≠ 0 by norm_num, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte,
+        usize_zero_sat_add_one, lift]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, mapLookup,
+        show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+        show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+        decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+        decision_variable.Kind.Insts.CoreCloneClone.clone,
+        bound.Bound.Insts.CoreCloneClone.clone,
+        decision_variable.DecisionVariable.impl.kind,
+        decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+        decision_variable.Kind.read_discriminant,
+        collections.OrderedSet.insert, setInsertList,
+        decide_true, ↓reduceIte]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch,
+        linear.Linear.impl.terms, promotion.terms_keys_eq_set,
+        collections.OrderedMap.iter, collections.OrderedSet.iter, lin]
+      unfold promotion.terms_keys_eq_set_loop collections.MapIter.next collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, Bind.bind, uncurry_apply_pair,
+        core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
+        id.VariableID.Insts.CoreCmpPartialEqVariableID.eq, decide_true,
+        not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+      unfold promotion.terms_keys_eq_set_loop collections.MapIter.next collections.SetIter.next
+      simp only [bind_ok, uncurry_apply_pair, ↓reduceIte]
+    rw [hcard, bind_ok]
+    unfold linear.Linear.constant_term linear.Linear.impl.terms collections.OrderedMap.iter
+      collections.MapIter.next coefficient.Coefficient.value
+      promotion.check_common_coeff promotion.check_common_coeff_loop
+    simp only [lin, variableID_from_raw, ratScalar, ratClone, bind_ok, uncurry_apply_pair,
+      decide_true, decide_false, Bool.false_eq_true, ↓reduceIte,
+      show ¬ ((0 : ℚ) = -(1 : ℚ)) by norm_num,
+      tolerance.Tolerance.approx_is_zero, tolerance.Tolerance.approx_eq, exactTol,
+      show (1 : ℚ) - 0 = 1 by norm_num, show |(1 : ℚ)| = 1 by norm_num,
+      show ¬ ((1 : ℚ) ≤ 0) by norm_num]
+    unfold collections.OrderedMap.iter collections.MapIter.next coefficient.Coefficient.value
+    simp only [variableID_from_raw, bind_ok, uncurry_apply_pair, decide_true, ↓reduceIte]
+    unfold promotion.check_common_coeff_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair, ↓reduceIte]
+    unfold promotion.stage_zeros_for_live collections.OrderedMap.new collections.OrderedSet.iter
+    simp only [bind_ok]
+    unfold promotion.stage_zeros_for_live_loop collections.SetIter.next
+    simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+      instance.Instance.Insts.Ommx_corePromotionPromotionView,
+      instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+      collections.OrderedMap.get, variableID_raw_id, ex5Inst, mapLookup,
+      show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+      show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+      ↓reduceIte,
+      decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+      decision_variable.Kind.Insts.CoreCloneClone.clone,
+      bound.Bound.Insts.CoreCloneClone.clone, dvB]
+    have hchk : decision_variable.DecisionVariable.check_value_consistency ratScalar dvB 0 exactTol =
+        ok true :=
+      check_value_consistency_of_domain (by simp [dvB, DomainHolds, BoundHolds])
+    dsimp only [ratScalar, ratClone, dvB, exactTol] at hchk
+    rw [hchk, bind_ok, if_pos rfl]
+    unfold collections.OrderedMap.insert
+    simp only [variableID_raw_id, mapInsertList, bind_ok, uncurry_apply_pair]
+    unfold promotion.stage_zeros_for_live_loop collections.SetIter.next
+    simp only [bind_ok, uncurry_apply_pair]
+  have hreq : promotion.reify_one_hot_requests ratScalar
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+      ex5Inst ex1Req exactTol =
+      ok (⟨[], by decide⟩, ⟨[(0#u64, .LeftRegular)], by decide⟩,
+        alloc.vec.Vec.from [(0#u64, ⟨[(1#u64, 0)], by decide⟩)] (by simpa using one_le_usize_max)) := by
+    unfold promotion.reify_one_hot_requests collections.OrderedSet.new collections.OrderedMap.new
+      collections.OrderedMap.iter
+    simp only [bind_ok]
+    unfold promotion.reify_one_hot_requests_loop collections.MapIter.next
+    simp only [ex1Req, constraintID_from_raw, bind_ok, uncurry_apply_pair]
+    rw [hrow, bind_ok]
+    unfold collections.OrderedMap.insert collections.OrderedMap.is_empty
+    simp only [constraintID_raw_id, mapInsertList, List.isEmpty, Bool.false_eq_true, ↓reduceIte,
+      bind_ok, uncurry_apply_pair, vec_push_singleton]
+    unfold promotion.reify_one_hot_requests_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair]
+  rw [hreq, bind_ok]; simp only [uncurry_apply_pair]
+  have hnat : promotion.plan_promote_one_hot ratScalar
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+      ex5Inst ⟨[], by decide⟩ = ok ⟨[], by decide⟩ := by
+    unfold promotion.plan_promote_one_hot promotion.check_one_hot_candidates
+      collections.OrderedMap.new collections.OrderedSet.iter
+    simp only [bind_ok]
+    unfold promotion.check_one_hot_candidates_loop collections.SetIter.next
+    simp only [bind_ok, uncurry_apply_pair,
+      instance.Instance.Insts.Ommx_corePromotionPromotionView,
+      instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id,
+      ex5Inst, advance_next_id_check_zero, ↓reduceIte]
+    unfold promotion.allocate_one_hot_ids collections.OrderedMap.new collections.OrderedMap.iter
+    simp only [bind_ok]
+    unfold promotion.allocate_one_hot_ids_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair]
+  rw [hnat, bind_ok]
+  unfold promotion.fold_native_one_hot_plan collections.OrderedMap.iter
+  simp only [bind_ok]
+  unfold promotion.fold_native_one_hot_plan_loop collections.MapIter.next
+  simp only [bind_ok, uncurry_apply_pair]
+  unfold promotion.merge_derived_fixes collections.OrderedMap.new
+  simp only [bind_ok]
+  unfold promotion.merge_derived_fixes_loop
+  let v5 : alloc.vec.Vec (id.ConstraintID × collections.OrderedMap id.VariableID ℚ) :=
+    alloc.vec.Vec.from [(0#u64, ⟨[(1#u64, 0)], by decide⟩)] (by simpa using one_le_usize_max)
+  have hv5_val : v5.val = [(0#u64, ⟨[(1#u64, 0)], by decide⟩)] := rfl
+  have hlt01 : (0#usize : Std.Usize) < alloc.vec.Vec.len v5 := by
+    rw [UScalar.lt_equiv]; simp [hv5_val]
+  rw [show alloc.vec.Vec.from [(0#u64, (⟨[(1#u64, (0 : ℚ))], by decide⟩ : collections.OrderedMap id.VariableID ℚ))]
+      (by simpa using one_le_usize_max) = v5 from rfl]
+  rw [if_pos hlt01]
+  rw [vec_index_eq_ok v5 0#usize (by simp [hv5_val]), bind_ok]
+  have hget0 : v5.val[(0#usize : Std.Usize).val]'(by simp [hv5_val]) =
+      (0#u64, ⟨[(1#u64, 0)], by decide⟩) := by simp [hv5_val]
+  rw [hget0]
+  simp only [uncurry_apply_pair]
+  have hrej : promotion.is_outcome_rejected
+      (⟨[(0#u64, promotion.ReifiedPromotion.LeftRegular)], by decide⟩ :
+        collections.OrderedMap id.ConstraintID
+          (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError ℚ)))
+      0#u64 = ok false := by
+    unfold promotion.is_outcome_rejected collections.OrderedMap.get
+    simp [constraintID_raw_id, mapLookup]
+  rw [hrej, bind_ok]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  unfold promotion.merge_one_local_map collections.OrderedMap.iter
+  simp only [bind_ok]
+  unfold promotion.merge_one_local_map_loop collections.MapIter.next
+  simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+    instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+    collections.OrderedMap.get, variableID_raw_id, ex5Inst, mapLookup,
+    show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+    show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+    ↓reduceIte,
+    decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+    decision_variable.Kind.Insts.CoreCloneClone.clone,
+    bound.Bound.Insts.CoreCloneClone.clone, dvB, ratScalar, ratClone]
+  have hchk0 : decision_variable.DecisionVariable.check_value_consistency ratScalar dvB 0 exactTol =
+      ok true :=
+    check_value_consistency_of_domain (by simp [dvB, DomainHolds, BoundHolds])
+  dsimp only [ratScalar, ratClone, dvB] at hchk0
+  rw [hchk0, bind_ok, if_pos rfl]
+  unfold promotion.check_derived_fix_conflict collections.OrderedMap.get
+  simp only [variableID_raw_id, mapLookup, bind_ok, core.result.Result.Insts.CoreOpsTry.branch,
+    collections.OrderedMap.insert, mapInsertList, uncurry_apply_pair]
+  unfold promotion.merge_one_local_map_loop collections.MapIter.next
+  simp only [bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch,
+    usize_zero_add_one]
+  unfold promotion.merge_derived_fixes_loop
+  rw [if_neg (by rw [UScalar.lt_equiv]; simp [hv5_val])]
+  simp only [bind_ok]
+
+/-- Concrete witness with non-empty `fixed_values` (`v0 = 1`), derived fix
+(`v1 = 0`), `.Determined` upgrade, `WellFormed` preservation, and a strictly
+stronger `HostFeasible` predicate (`x 99 = 42`) instantiating
+`Spec.plan_reify_one_hot_view_sound`. -/
+theorem ex5_reify_derived_fix_determined_and_host_sound :
+    instance.Instance.reify_and_promote_one_hot ratScalar ex5Inst ex1Req exactTol =
+      ok (.Ok (ex5After, ex5Report)) ∧
+    (1#u64, (0 : ℚ)) ∈ ex5After.fixed_values.entries ∧
+    WellFormed ex5After ∧
+    (∀ x : Assignment, (FullFeasible ex5Inst x ∧ x 99#u64 = 42) → x 1#u64 = 0) := by
+  have hreify : instance.Instance.reify_and_promote_one_hot ratScalar ex5Inst ex1Req exactTol =
+      ok (.Ok (ex5After, ex5Report)) := by
+    unfold instance.Instance.reify_and_promote_one_hot
+    rw [ex5_plan_eval, bind_ok]
+    dsimp only
+    unfold instance.plan_has_sub_tol_source instance.plan_has_sub_tol_source_loop
+    rw [if_neg (by rw [UScalar.lt_equiv]; simp [Slice.len, alloc.vec.Vec.deref, alloc.vec.Vec.new])]
+    simp only [bind_ok]
+    unfold instance.commit_one_hot_promotions instance.commit_one_hot_promotions_loop
+    rw [if_neg (by rw [UScalar.lt_equiv]; simp [Slice.len, alloc.vec.Vec.deref, alloc.vec.Vec.new])]
+    simp only [bind_ok, uncurry_apply_pair]
+    unfold collections.OrderedMap.is_empty
+    simp only [List.isEmpty, Bool.false_eq_true, ↓reduceIte, bind_ok]
+    have happly : instance.Instance.apply_derived_fixes ratScalar ex5Inst
+        ⟨[(1#u64, 0)], by decide⟩ exactTol false = ok (.Ok ex5After) := by
+      unfold instance.Instance.apply_derived_fixes
+      have hval : instance.validate_incoming_fixes ratScalar ex5Inst.decision_variables
+          ex5Inst.fixed_values ⟨[(1#u64, 0)], by decide⟩ exactTol = ok (.Ok ()) := by
+        unfold instance.validate_incoming_fixes collections.OrderedMap.iter
+        simp only [bind_ok]
+        unfold instance.validate_incoming_fixes_loop collections.MapIter.next
+          instance.is_variable_value_consistent collections.OrderedMap.get
+        simp only [variableID_from_raw, variableID_raw_id, ex5Inst, mapLookup, bind_ok,
+          uncurry_apply_pair,
+          show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+          show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+          check_value_consistency_of_domain
+            (by simp [dvB, DomainHolds, BoundHolds] : DomainHolds dvB 0), ↓reduceIte]
+        unfold instance.validate_incoming_fixes_loop collections.MapIter.next
+        simp only [bind_ok, uncurry_apply_pair]
+      rw [hval, bind_ok]
+      have hlen : collections.OrderedMap.len id.VariableID.Insts.Ommx_coreIdIdKey
+          ex5Inst.decision_variables = ok 2#usize := by
+        unfold collections.OrderedMap.len
+        simp only [ex5Inst, show ([(0#u64, dvB), (1#u64, dvB)] : List _).length = 2 by rfl,
+          two_le_usize_cMax, ↓reduceDIte, usize_ofNat_two]
+      rw [hlen, bind_ok]
+      simp only [usize_two_sat_add_one, lift, bind_ok]
+      rw [orderedMap_clone_eq_ok id.VariableID.Insts.CoreCloneClone ratScalar.corecloneCloneInst
+        (fun _ => rfl), bind_ok]
+      have hfp : instance.propagate_fixed_point ratScalar
+          { one_hots := ex5Inst.one_hot_constraints
+            sos1s := ex5Inst.sos1_constraints
+            indicators := ex5Inst.indicator_constraints
+            constraints := ex5Inst.constraints
+            next_id := ex5Inst.next_constraint_id
+            expanded := ⟨[(1#u64, 0)], by decide⟩ } exactTol false 3#usize =
+          ok (.Ok {
+            one_hots := ex5Inst.one_hot_constraints
+            sos1s := ex5Inst.sos1_constraints
+            indicators := ex5Inst.indicator_constraints
+            constraints := ex5Inst.constraints
+            next_id := ex5Inst.next_constraint_id
+            expanded := ⟨[(1#u64, 0)], by decide⟩ }) := by
+        unfold instance.propagate_fixed_point instance.propagate_fixed_point_loop
+        rw [if_pos (by decide)]
+        unfold instance.propagate_one_hot_pass collections.OrderedMap.new collections.OrderedMap.iter
+          instance.propagate_one_hot_pass_loop collections.MapIter.next
+        simp only [ex5Inst, bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch]
+        unfold instance.propagate_sos1_pass collections.OrderedMap.new collections.OrderedMap.iter
+          instance.propagate_sos1_pass_loop collections.MapIter.next
+        simp only [bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch]
+        unfold instance.propagate_indicators_pass collections.OrderedMap.new collections.OrderedMap.iter
+          instance.propagate_indicators_pass_loop collections.MapIter.next
+        simp only [bind_ok, uncurry_apply_pair,
+          Bool.false_eq_true, ↓reduceIte]
+      rw [hfp, bind_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      have hcom : instance.commit_expanded_fixed_values ratScalar ex5Inst.decision_variables
+          ex5Inst.fixed_values ⟨[(1#u64, 0)], by decide⟩ exactTol false =
+          ok (.Ok ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩) := by
+        unfold instance.commit_expanded_fixed_values collections.OrderedMap.iter
+        simp only [bind_ok]
+        unfold instance.commit_expanded_fixed_values_loop collections.MapIter.next
+          collections.OrderedMap.get
+        simp only [variableID_from_raw, variableID_raw_id, ex5Inst, mapLookup, bind_ok,
+          uncurry_apply_pair,
+          show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+          show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+          ↓reduceIte]
+        rw [check_value_consistency_of_domain
+            (by simp [dvB, DomainHolds, BoundHolds] : DomainHolds dvB 0), bind_ok]
+        simp only [↓reduceIte, collections.OrderedMap.insert, variableID_raw_id, mapInsertList,
+          ratScalar, ratClone, bind_ok, uncurry_apply_pair,
+          show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+          show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide]
+        unfold instance.check_existing_expanded collections.OrderedMap.get
+        simp only [variableID_raw_id, mapLookup, bind_ok, ↓reduceIte,
+          show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+          show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide]
+        unfold instance.commit_expanded_fixed_values_loop collections.MapIter.next
+        simp only [bind_ok, uncurry_apply_pair]
+      rw [hcom, bind_ok]
+      simp only [bind_ok]
+      have hnorm : instance.normalize_constant_dependencies ratScalar ex5Inst.decision_variables
+          ex5Inst.dependencies ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩ exactTol =
+          ok (.Ok (⟨[], by decide⟩, ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩)) := by
+        unfold instance.normalize_constant_dependencies collections.OrderedMap.new
+          collections.OrderedMap.iter
+        simp only [bind_ok]
+        unfold instance.normalize_constant_dependencies_loop collections.MapIter.next
+        simp only [ex5Inst, bind_ok, uncurry_apply_pair]
+      rw [hnorm, bind_ok]
+      simp only [bind_ok, uncurry_apply_pair]
+      have hpe_obj : linear.Linear.partial_evaluate ratScalar ex5Inst.objective
+          ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩ = ok (.Ok (lin [] (by decide) 0)) := by
+        unfold linear.Linear.partial_evaluate linear.partial_evaluate_terms
+          collections.OrderedMap.new collections.OrderedMap.iter
+        simp only [ex5Inst, lin, ratScalar, ratClone, bind_ok]
+        unfold linear.partial_evaluate_terms_loop collections.MapIter.next collections.OrderedMap.get
+          coefficient.Coefficient.value
+        simp only [variableID_from_raw, variableID_raw_id, mapLookup,
+          bind_ok, uncurry_apply_pair,
+          show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+          show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+          show (2 : ℚ) * 0 = 0 by norm_num, show (0 : ℚ) + 0 = 0 by norm_num, ↓reduceIte]
+        unfold linear.partial_evaluate_terms_loop collections.MapIter.next
+        simp only [bind_ok, uncurry_apply_pair]
+      rw [hpe_obj, bind_ok]
+      dsimp only
+      have hpe_cons : instance.partial_evaluate_constraints ratScalar ex5Inst.constraints
+          ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩ =
+          ok (.Ok ⟨[(0#u64, ⟨.EqualToZero, lin [] (by decide) 0⟩)], by decide⟩) := by
+        unfold instance.partial_evaluate_constraints collections.OrderedMap.new
+          collections.OrderedMap.iter
+        simp only [bind_ok]
+        unfold instance.partial_evaluate_constraints_loop collections.MapIter.next
+          constraint.Constraint.impl.function constraint.Constraint.impl.equality
+          constraint.Constraint.new
+        simp only [ex5Inst, constraintID_from_raw, bind_ok, uncurry_apply_pair]
+        have hpe1 : linear.Linear.partial_evaluate ratScalar (lin [(1#u64, 1)] (by decide) 0)
+            ⟨[(0#u64, 1), (1#u64, 0)], by decide⟩ = ok (.Ok (lin [] (by decide) 0)) := by
+          unfold linear.Linear.partial_evaluate linear.partial_evaluate_terms
+            collections.OrderedMap.new collections.OrderedMap.iter
+          simp only [lin, ratScalar, ratClone, bind_ok]
+          unfold linear.partial_evaluate_terms_loop collections.MapIter.next collections.OrderedMap.get
+            coefficient.Coefficient.value
+          simp only [variableID_from_raw, variableID_raw_id, mapLookup,
+            bind_ok, uncurry_apply_pair,
+            show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+            show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+            show (1 : ℚ) * 0 = 0 by norm_num, show (0 : ℚ) + 0 = 0 by norm_num, ↓reduceIte]
+          unfold linear.partial_evaluate_terms_loop collections.MapIter.next
+          simp only [bind_ok, uncurry_apply_pair]
+        rw [hpe1, bind_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+          collections.OrderedMap.insert, constraintID_raw_id, mapInsertList, uncurry_apply_pair]
+        unfold instance.partial_evaluate_constraints_loop collections.MapIter.next
+        simp only [bind_ok, uncurry_apply_pair]
+      rw [hpe_cons, bind_ok]
+      dsimp only
+      have hlin : ∀ f, instance.check_linear_unfixed ratScalar (lin [] (by decide) 0) f = ok (.Ok ()) := by
+        intro f
+        unfold instance.check_linear_unfixed instance.check_linear_unfixed_loop
+        simp only [lin, linear.Linear.impl.terms, collections.OrderedMap.iter,
+          collections.MapIter.next, bind_ok, uncurry_apply_pair]
+      unfold instance.check_no_fixed_active
+      simp only [hlin, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      unfold instance.check_constraints_unfixed instance.check_constraints_unfixed_loop
+      simp only [collections.OrderedMap.iter, collections.MapIter.next, constraintID_from_raw,
+        constraint.Constraint.impl.function, hlin, bind_ok, uncurry_apply_pair,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      unfold instance.check_constraints_unfixed_loop
+      simp only [collections.MapIter.next, bind_ok, uncurry_apply_pair]
+      unfold instance.check_indicators_unfixed instance.check_indicators_unfixed_loop
+        instance.check_one_hots_unfixed instance.check_one_hots_unfixed_loop
+        instance.check_sos1s_unfixed instance.check_sos1s_unfixed_loop
+      simp only [ex5Inst, collections.OrderedMap.iter, collections.MapIter.next, bind_ok,
+        uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, ex5After]
+    rw [happly, bind_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    have hdet : promotion.is_one_hot_determined ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex5After ⟨[0#u64, 1#u64], by decide⟩ = ok true := by
+      unfold promotion.is_one_hot_determined collections.OrderedSet.iter
+      simp only [bind_ok]
+      unfold promotion.is_one_hot_determined_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, ex5After, mapLookup,
+        ratScalar, ratClone, core.option.Option.is_none, Option.isNone,
+        Bool.false_eq_true, ↓reduceIte]
+      unfold promotion.is_one_hot_determined_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, mapLookup,
+        show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+        show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+        core.option.Option.is_none, Option.isNone, Bool.false_eq_true, ↓reduceIte]
+      unfold promotion.is_one_hot_determined_loop collections.SetIter.next
+      simp only [bind_ok, uncurry_apply_pair]
+    unfold instance.upgrade_determined_outcomes collections.OrderedMap.new
+      collections.OrderedMap.iter
+    simp only [bind_ok]
+    unfold instance.upgrade_determined_outcomes_loop collections.MapIter.next
+      collections.OrderedMap.get
+    simp only [constraintID_from_raw, constraintID_raw_id, ex1Req, mapLookup, ↓reduceIte,
+      bind_ok, uncurry_apply_pair]
+    rw [hdet, bind_ok]
+    simp only [↓reduceIte, collections.OrderedMap.insert, constraintID_raw_id, mapInsertList,
+      bind_ok, uncurry_apply_pair]
+    unfold instance.upgrade_determined_outcomes_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair, ex5Report]
+  have hwf_after := Spec.reify_promote_one_hot_preserves_wellFormed ex5_wellFormed ex1Req hreify
+  have hhost := Spec.plan_reify_one_hot_view_sound
+    (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar) ex5Inst ex5Inst
+    (fun x => FullFeasible ex5Inst x ∧ x 99#u64 = 42) (fun _ h => h.1)
+    (instance_view_consistent ex5Inst) ex5_wellFormed ex1Req ex5_plan_eval
+  exact ⟨hreify, by simp [ex5After], hwf_after,
+    fun x hx => hhost.2.1 (1#u64, 0) (by simp) x hx⟩
+
+/-! ## Example 6: Non-Empty `fixed_values` Returning `Infeasible` -/
+
+/-- Partially evaluated one-hot instance with two variables fixed to `1`
+(`v0 = 1, v1 = 1` in `fixed_values`) and remaining row `v2 + 1 = 0`. -/
+def ex6Inst : instance.Instance ℚ :=
+  { sense := .Minimize
+    objective := lin [(2#u64, 1)] (by decide) 0
+    decision_variables := ⟨[(0#u64, dvB), (1#u64, dvB), (2#u64, dvB)], by decide⟩
+    fixed_values := ⟨[(0#u64, 1), (1#u64, 1)], by decide⟩
+    dependencies := ⟨[], by decide⟩
+    constraints := ⟨[(0#u64, ⟨.EqualToZero, lin [(2#u64, 1)] (by decide) 1⟩)], by decide⟩
+    indicator_constraints := ⟨[], by decide⟩
+    one_hot_constraints := ⟨[], by decide⟩
+    sos1_constraints := ⟨[], by decide⟩
+    next_constraint_id := some 1#u64 }
+
+def ex6Req : collections.OrderedMap id.ConstraintID (collections.OrderedSet id.VariableID) :=
+  ⟨[(0#u64, ⟨[0#u64, 1#u64, 2#u64], by decide⟩)], by decide⟩
+
+def ex6Report : collections.OrderedMap id.ConstraintID
+    (promotion.ReifiedPromotion id.OneHotConstraintID (promotion.OneHotReifyError ℚ)) :=
+  ⟨[(0#u64, .Infeasible 0#u64)], by decide⟩
+
+private theorem ex6_hostInvariants : HostInvariants ex6Inst := by
+  refine
+    { obj_vars := by intro p hp; simp [ex6Inst, lin] at hp; subst hp; simp [ex6Inst]
+      fv_vars := by intro p hp; simp [ex6Inst] at hp; rcases hp with rfl | rfl <;> simp [ex6Inst]
+      deps_wf := by intro _ h; cases h
+      cons_vars := by
+        intro p hp t ht
+        simp [ex6Inst] at hp; subst hp
+        simp [lin] at ht; subst ht; simp [ex6Inst]
+      ind_vars := by intro _ h; cases h
+      oh_vars := by intro _ h; cases h
+      sos1_vars := by intro _ h; cases h
+      obj_unfixed := by
+        intro p hp v hq
+        simp [ex6Inst, lin] at hp; subst hp
+        simp [ex6Inst] at hq
+      cons_unfixed := by
+        intro p hp t ht v hq
+        simp [ex6Inst] at hp; subst hp
+        simp [lin] at ht; subst ht
+        simp [ex6Inst] at hq
+      ind_unfixed := by intro _ h; cases h
+      oh_unfixed := by intro _ h; cases h
+      sos1_unfixed := by intro _ h; cases h
+      obj_nodep := by intro _ _ _ h; cases h
+      cons_nodep := by intro _ _ _ _ _ h; cases h
+      ind_nodep := by intro _ h; cases h
+      oh_nodep := by intro _ h; cases h
+      sos1_nodep := by intro _ h; cases h
+      disj_ind_cons := by intro _ h; cases h
+      disj_oh_cons := by intro _ h; cases h
+      disj_oh_ind := by intro _ h; cases h
+      disj_sos1_cons := by intro _ h; cases h
+      disj_sos1_ind := by intro _ h; cases h
+      disj_sos1_oh := by intro _ h; cases h
+      next_id_bound := by
+        intro nxt hnxt
+        simp [ex6Inst] at hnxt; subst hnxt
+        refine ⟨?_, (by intro _ h; cases h), (by intro _ h; cases h), (by intro _ h; cases h)⟩
+        intro p hp; simp [ex6Inst] at hp; subst hp; decide }
+
+theorem ex6_wellFormed : WellFormed ex6Inst := by
+  refine ⟨?_, ?_, ?_, (by intro _ h; cases h), (by intro _ h; cases h), (by intro _ h; cases h),
+    hostInvariants_to_from_full_parts ex6_hostInvariants, ?_⟩
+  · intro p hp; simp [ex6Inst, lin] at hp; subst hp; norm_num
+  · intro p hp; simp [ex6Inst, dvB] at hp
+    rcases hp with rfl | rfl | rfl <;> simp [ValidBound]
+  · intro p hp; simp [ex6Inst] at hp; subst hp
+    intro t ht; simp [lin] at ht; subst ht; norm_num
+  · intro p hp dv hdv
+    simp [ex6Inst] at hp
+    rcases hp with rfl | rfl <;> (simp [ex6Inst] at hdv; subst hdv; simp [dvB, DomainHolds, BoundHolds])
+
+private theorem usize_one_add_one : (1#usize : Std.Usize) + 1#usize = ok 2#usize := by
+  have h2le : (2 : Nat) ≤ Usize.max := by
+    have h := (2#usize : Std.Usize).hBounds
+    have h2 : (2#usize : Std.Usize).val = 2 := by simp
+    rw [h2] at h; simp only [Usize.max, Usize.numBits]; omega
+  rcases usize_add_one_eq_ok 1#usize (by simp : (1#usize).val < 2) h2le with ⟨i2, heq, hval⟩
+  have hi2 : i2 = 2#usize := UScalar.eq_of_val_eq (by simpa using hval)
+  rwa [hi2] at heq
+
+/-- Concrete witness with non-empty `fixed_values` (`v0 = 1, v1 = 1`) where
+`reify_and_promote_one_hot` returns per-request `.Infeasible 0#u64` and
+instantiates `Spec.reify_promote_one_hot_infeasible_honest`. -/
+theorem ex6_reify_infeasible_and_honest :
+    ex6Inst.fixed_values.entries ≠ [] ∧
+    instance.Instance.reify_and_promote_one_hot ratScalar ex6Inst ex6Req exactTol =
+      ok (.Ok (ex6Inst, ex6Report)) ∧
+    (∀ x : Assignment, ¬ FullFeasible ex6Inst x) := by
+  have hrow : promotion.reify_one_hot_row ratScalar
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+      ex6Inst 0#u64 ⟨[0#u64, 1#u64, 2#u64], by decide⟩ exactTol =
+      ok (.Infeasible 0#u64) := by
+    unfold promotion.reify_one_hot_row
+    have hany : promotion.any_member_fixed ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex6Inst ⟨[0#u64, 1#u64, 2#u64], by decide⟩ = ok true := by
+      unfold promotion.any_member_fixed collections.OrderedSet.iter
+      simp only [bind_ok]
+      unfold promotion.any_member_fixed_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, ex6Inst, mapLookup,
+        ratScalar, ratClone, core.option.Option.is_some, Option.isSome, ↓reduceIte]
+    rw [hany, bind_ok, if_pos rfl]
+    have hrr : (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar).regular_row
+        ex6Inst 0#u64 = ok (.Linear ⟨.EqualToZero, lin [(2#u64, 1)] (by decide) 1⟩) := by
+      have h := (instance_view_consistent ex6Inst).2.2.2.1 0#u64
+      simpa [ex6Inst, mapLookup] using h
+    rw [hrr, bind_ok]
+    unfold constraint.Constraint.impl.equality constraint.Constraint.impl.function
+    simp only [core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
+      constraint.Equality.Insts.CoreCmpPartialEqEquality.eq,
+      constraint.Equality.read_discriminant, decide_true, bind_ok, Bind.bind,
+      not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+    have hcard : promotion.check_cardinality ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex6Inst 0#u64 (lin [(2#u64, 1)] (by decide) 1) ⟨[0#u64, 1#u64, 2#u64], by decide⟩ exactTol =
+        ok (.Ok (⟨[2#u64], by decide⟩, 2#usize)) := by
+      unfold promotion.check_cardinality tolerance.Tolerance.impl.eps
+      simp only [exactTol, ratScalar, bind_ok,
+        show (0 : ℚ) + 0 < 1 by norm_num, decide_true, ↓reduceIte]
+      unfold promotion.scan_cardinality_members collections.OrderedSet.new
+        collections.OrderedSet.iter
+      simp only [bind_ok]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, ex6Inst, mapLookup,
+        decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+        decision_variable.Kind.Insts.CoreCloneClone.clone,
+        bound.Bound.Insts.CoreCloneClone.clone,
+        decision_variable.DecisionVariable.impl.kind,
+        decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+        decision_variable.Kind.read_discriminant, dvB, ratClone,
+        show (1 : ℚ) ≠ 0 by norm_num, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte,
+        usize_zero_sat_add_one, lift]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, mapLookup,
+        show (0#u64 : Std.U64) ≠ 1#u64 by decide,
+        show ¬ ((1#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+        decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+        decision_variable.Kind.Insts.CoreCloneClone.clone,
+        bound.Bound.Insts.CoreCloneClone.clone,
+        decision_variable.DecisionVariable.impl.kind,
+        decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+        decision_variable.Kind.read_discriminant,
+        show (1 : ℚ) ≠ 0 by norm_num, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte,
+        usize_one_sat_add_one, lift]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.decision_variable,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.fixed_value,
+        collections.OrderedMap.get, variableID_raw_id, mapLookup,
+        show (0#u64 : Std.U64) ≠ 2#u64 by decide, show (1#u64 : Std.U64) ≠ 2#u64 by decide,
+        show ¬ ((2#u64 : Std.U64).val < (0#u64 : Std.U64).val) by decide,
+        show ¬ ((2#u64 : Std.U64).val < (1#u64 : Std.U64).val) by decide,
+        decision_variable.DecisionVariable.Insts.CoreCloneClone.clone,
+        decision_variable.Kind.Insts.CoreCloneClone.clone,
+        bound.Bound.Insts.CoreCloneClone.clone,
+        decision_variable.DecisionVariable.impl.kind,
+        decision_variable.Kind.Insts.CoreCmpPartialEqKind.eq,
+        decision_variable.Kind.read_discriminant,
+        collections.OrderedSet.insert, setInsertList,
+        decide_true, ↓reduceIte]
+      unfold promotion.scan_cardinality_members_loop collections.SetIter.next
+      simp only [bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch,
+        linear.Linear.impl.terms, promotion.terms_keys_eq_set,
+        collections.OrderedMap.iter, collections.OrderedSet.iter, lin]
+      unfold promotion.terms_keys_eq_set_loop collections.MapIter.next collections.SetIter.next
+      simp only [variableID_from_raw, bind_ok, Bind.bind, uncurry_apply_pair,
+        core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
+        id.VariableID.Insts.CoreCmpPartialEqVariableID.eq, decide_true,
+        not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+      unfold promotion.terms_keys_eq_set_loop collections.MapIter.next collections.SetIter.next
+      simp only [bind_ok, uncurry_apply_pair, ↓reduceIte]
+    rw [hcard, bind_ok]
+    unfold linear.Linear.constant_term linear.Linear.impl.terms collections.OrderedMap.iter
+      collections.MapIter.next coefficient.Coefficient.value
+      promotion.check_common_coeff promotion.check_common_coeff_loop
+      collections.OrderedSet.len
+    simp only [lin, variableID_from_raw, ratScalar, ratClone, bind_ok, uncurry_apply_pair,
+      decide_false, Bool.false_eq_true, ↓reduceIte,
+      show ¬ ((1 : ℚ) = -(1 : ℚ)) by norm_num,
+      show (2#usize : Std.Usize) ≠ 1#usize by decide,
+      show ([2#u64] : List Std.U64).length = 1 by rfl]
+    have hms : promotion.may_satisfy_binary_sum ratScalar 1 1 1#usize exactTol = ok false := by
+      unfold promotion.may_satisfy_binary_sum tolerance.Tolerance.approx_is_zero
+        tolerance.Tolerance.approx_eq
+      simp only [exactTol, ratScalar, bind_ok,
+        show (1 : ℚ) - 0 = 1 by norm_num, show |(1 : ℚ)| = 1 by norm_num,
+        show ¬ ((1 : ℚ) ≤ 0) by norm_num, decide_false, Bool.false_eq_true, ↓reduceIte]
+      unfold promotion.may_satisfy_binary_sum_loop tolerance.Tolerance.impl.eps
+      simp only [ratClone, bind_ok, show -(0 : ℚ) = 0 by norm_num]
+      unfold promotion.may_satisfy_binary_sum_loop_loop
+      rw [if_pos (by rw [UScalar.lt_equiv]; simp)]
+      simp only [bind_ok,
+        show (0 : ℚ) + 1 = 1 by norm_num, show (1 : ℚ) + 1 = 2 by norm_num,
+        promotion.min_scalar, promotion.max_scalar, decide_true, ↓reduceIte,
+        show (2 : ℚ) ≤ 2 by norm_num, tolerance.Tolerance.impl.eps,
+        show ¬ ((2 : ℚ) ≤ 0) by norm_num, decide_false, Bool.false_eq_true, usize_zero_add_one]
+      unfold promotion.may_satisfy_binary_sum_loop_loop
+      rw [if_neg (by rw [UScalar.lt_equiv]; simp)]
+    unfold collections.OrderedMap.iter collections.MapIter.next coefficient.Coefficient.value
+    simp only [variableID_from_raw, bind_ok, uncurry_apply_pair, decide_true, ↓reduceIte]
+    unfold promotion.check_common_coeff_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair, ↓reduceIte]
+    rw [dif_pos (one_le_usize_cMax), bind_ok, usize_ofNat_one]
+    dsimp only [ratScalar, ratClone] at hms
+    rw [hms, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+  have hplan : promotion.plan_reify_and_promote_one_hot ratScalar
+      (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+      ex6Inst ex6Req exactTol =
+      ok (.Ok {
+        outcomes := ex6Report
+        promotions := alloc.vec.Vec.new _
+        derived_fixes := ⟨[], by decide⟩ }) := by
+    unfold promotion.plan_reify_and_promote_one_hot
+    have hreq : promotion.reify_one_hot_requests ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex6Inst ex6Req exactTol =
+        ok (⟨[], by decide⟩, ex6Report, alloc.vec.Vec.new _) := by
+      unfold promotion.reify_one_hot_requests collections.OrderedSet.new collections.OrderedMap.new
+        collections.OrderedMap.iter
+      simp only [bind_ok]
+      unfold promotion.reify_one_hot_requests_loop collections.MapIter.next
+      simp only [ex6Req, constraintID_from_raw, bind_ok, uncurry_apply_pair]
+      rw [hrow, bind_ok]
+      unfold collections.OrderedMap.insert
+      simp only [constraintID_raw_id, mapInsertList, bind_ok, uncurry_apply_pair]
+      unfold promotion.reify_one_hot_requests_loop collections.MapIter.next
+      simp only [bind_ok, uncurry_apply_pair, ex6Report]
+    rw [hreq, bind_ok]; simp only [uncurry_apply_pair]
+    have hnat : promotion.plan_promote_one_hot ratScalar
+        (instance.Instance.Insts.Ommx_corePromotionPromotionView ratScalar)
+        ex6Inst ⟨[], by decide⟩ = ok ⟨[], by decide⟩ := by
+      unfold promotion.plan_promote_one_hot promotion.check_one_hot_candidates
+        collections.OrderedMap.new collections.OrderedSet.iter
+      simp only [bind_ok]
+      unfold promotion.check_one_hot_candidates_loop collections.SetIter.next
+      simp only [bind_ok, uncurry_apply_pair,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView,
+        instance.Instance.Insts.Ommx_corePromotionPromotionView.next_constraint_id,
+        ex6Inst, advance_next_id_check_zero, ↓reduceIte]
+      unfold promotion.allocate_one_hot_ids collections.OrderedMap.new collections.OrderedMap.iter
+      simp only [bind_ok]
+      unfold promotion.allocate_one_hot_ids_loop collections.MapIter.next
+      simp only [bind_ok, uncurry_apply_pair]
+    rw [hnat, bind_ok]
+    unfold promotion.fold_native_one_hot_plan collections.OrderedMap.iter
+    simp only [bind_ok]
+    unfold promotion.fold_native_one_hot_plan_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair]
+    unfold promotion.merge_derived_fixes collections.OrderedMap.new
+    simp only [bind_ok]
+    unfold promotion.merge_derived_fixes_loop
+    rw [if_neg (by rw [UScalar.lt_equiv]; simp [alloc.vec.Vec.len, alloc.vec.Vec.new])]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  have hreify : instance.Instance.reify_and_promote_one_hot ratScalar ex6Inst ex6Req exactTol =
+      ok (.Ok (ex6Inst, ex6Report)) := by
+    unfold instance.Instance.reify_and_promote_one_hot
+    rw [hplan, bind_ok]
+    dsimp only
+    unfold instance.plan_has_sub_tol_source instance.plan_has_sub_tol_source_loop
+    rw [if_neg (by rw [UScalar.lt_equiv]; simp [Slice.len, alloc.vec.Vec.deref, alloc.vec.Vec.new])]
+    simp only [bind_ok]
+    unfold instance.commit_one_hot_promotions instance.commit_one_hot_promotions_loop
+    rw [if_neg (by rw [UScalar.lt_equiv]; simp [Slice.len, alloc.vec.Vec.deref, alloc.vec.Vec.new])]
+    simp only [bind_ok, uncurry_apply_pair]
+    unfold collections.OrderedMap.is_empty
+    simp only [List.isEmpty, ↓reduceIte, bind_ok]
+    unfold instance.upgrade_determined_outcomes collections.OrderedMap.new
+      collections.OrderedMap.iter
+    simp only [bind_ok]
+    unfold instance.upgrade_determined_outcomes_loop collections.MapIter.next
+    simp only [ex6Report, constraintID_from_raw, bind_ok, uncurry_apply_pair,
+      promotion.ReifiedPromotion.Insts.CoreCloneClone.clone,
+      id.ConstraintID.Insts.CoreCloneClone.clone,
+      collections.OrderedMap.insert, constraintID_raw_id, mapInsertList]
+    unfold instance.upgrade_determined_outcomes_loop collections.MapIter.next
+    simp only [bind_ok, uncurry_apply_pair]
+  have hhonest := (Spec.reify_promote_one_hot_infeasible_honest ex6_wellFormed ex6Req).1
+    ex6Inst ex6Report 0#u64 0#u64 hreify (by simp [ex6Report])
+  exact ⟨by simp [ex6Inst], hreify, hhonest.1⟩
 
 end OmmxCore.Proofs.Examples

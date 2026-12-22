@@ -136,7 +136,12 @@ private def expectedExampleTheorems : List Name :=
     `OmmxCore.Proofs.Examples.ex3_host_reports_nonbinary_dependent,
     `OmmxCore.Proofs.Examples.ex3_wellFormed,
     `OmmxCore.Proofs.Examples.ex3_plan_and_view_sound,
-    `OmmxCore.Proofs.Examples.ex4_ommxProof_transform_bridge ]
+    `OmmxCore.Proofs.Examples.ex4_ommxProof_transform_bridge,
+    `OmmxCore.Proofs.Examples.ex5_wellFormed,
+    `OmmxCore.Proofs.Examples.ex5_feasible_and_fixed_nonempty,
+    `OmmxCore.Proofs.Examples.ex5_reify_derived_fix_determined_and_host_sound,
+    `OmmxCore.Proofs.Examples.ex6_wellFormed,
+    `OmmxCore.Proofs.Examples.ex6_reify_infeasible_and_honest ]
 
 private def auditExamplesAxioms (env : Environment) : CommandElabM Unit := do
   let some exIdx := env.getModuleIdx? `Proofs.Examples
