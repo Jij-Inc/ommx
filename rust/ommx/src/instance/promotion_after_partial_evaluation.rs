@@ -1,8 +1,8 @@
 //! Promote OneHot and SOS1 Big-M formulations after [`crate::Evaluate::partial_evaluate`].
 
 use super::{
-    sos1_promotion::{linked_selector, selector_id},
-    Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
+    analysis::{decision_variable_usage_of_vars, SolverUseExcept},
+    DecisionVariableUsageEntry, Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
     ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
@@ -12,6 +12,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 type Claims = BTreeMap<VariableID, Claim>;
 type ImpliedFixedValues = BTreeMap<VariableID, f64>;
+type SelectorUsage = BTreeMap<VariableID, DecisionVariableUsageEntry>;
 
 /// Outcome for one requested constraint in [`PromotionReport`].
 ///
@@ -21,13 +22,21 @@ type ImpliedFixedValues = BTreeMap<VariableID, f64>;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PromotionOutcome<Id> {
-    /// Promoted to special constraint `id`; consumed regular rows moved to
-    /// inactive constraints.
+    /// Promoted to special constraint `id`; consumed regular rows are
+    /// deactivated.
     Promoted {
         /// The new special constraint.
         id: Id,
         /// See [`Self::implied_fixed_values`].
         implied_fixed_values: BTreeMap<VariableID, f64>,
+        /// Human-readable text (not for parsing) when an SOS1 promotion is
+        /// weaker than claimed: names each selector that replaced a member
+        /// (leaving that member's links active) and why, e.g. `"VariableID(11)
+        /// replaces VariableID(1) because VariableID(11) is also used in the
+        /// objective"`. Callers can use it to spot extra uses whose removal
+        /// would allow a stronger promotion. `None` if promoted as claimed;
+        /// always `None` for OneHot.
+        downgrade_reason: Option<String>,
     },
     /// No special constraint needed; no rows are deactivated. For SOS1,
     /// claimed links of unfixed members are not necessarily checked.
@@ -135,13 +144,21 @@ impl Instance {
     /// [`crate::Evaluate::partial_evaluate`].
     ///
     /// Unlike [`Self::promote_sos1_big_m`], `request` may mention fixed members
-    /// or selectors; entries without fixed variables match
-    /// [`Self::promote_sos1_big_m`] with no implied fixes. Links of fixed
-    /// members or selectors stay active. When a selector is fixed or forced to
-    /// zero, an unfixed, non-dependent integer or binary member is implied
-    /// `0.0` only when a claimed link helps force it (domain `{0}` alone is not
-    /// reported; continuous members stay under their links). Needing two
-    /// selectors on at once yields [`PromotionOutcome::Infeasible`].
+    /// or selectors. For [`crate::Sos1BigMSelectorClaim::Fresh`], if the member
+    /// is fixed or the selector is also used outside the cardinality row and
+    /// claimed links, the selector itself becomes the SOS1 member, the claimed
+    /// links stay active, and `downgrade_reason` on
+    /// [`PromotionOutcome::Promoted`] explains why (ordinary
+    /// [`Self::promote_sos1_big_m`] rejects a `Fresh` selector used elsewhere).
+    /// Without fixed variables, results match [`Self::promote_sos1_big_m`] with
+    /// no implied fixes, except that such claims are promoted instead of
+    /// rejected.
+    ///
+    /// Links of fixed selectors also stay active. When a selector is fixed or
+    /// forced to zero, an unfixed, non-dependent integer or binary member is
+    /// implied `0.0` only when a claimed link helps force it (domain `{0}`
+    /// alone is not reported; continuous members stay under their links).
+    /// Needing two selectors on at once yields [`PromotionOutcome::Infeasible`].
     ///
     /// Shares the evaluation model, workflow, and tolerance limits of
     /// [`Self::promote_one_hot_after_partial_evaluation`].
@@ -150,28 +167,41 @@ impl Instance {
         request: &Sos1BigMPromotionRequest,
         atol: ATol,
     ) -> PromotionReport<Sos1ConstraintID> {
-        self.promote_reduced(request, atol, Self::reduce_sos1, |model, rows| {
-            model.promote_sos1_big_m(&rows)
-        })
+        let selectors = request.values().flatten();
+        let selectors = selectors.filter_map(|(_, &claim)| linked_selector(claim));
+        let selectors = selectors.map(|(selector, _)| selector).collect();
+        let usage = decision_variable_usage_of_vars(self, &selectors);
+        self.promote_reduced(
+            request,
+            atol,
+            |model, id, claims, atol, fixes| model.reduce_sos1(id, claims, &usage, atol, fixes),
+            |model, rows| model.promote_sos1_big_m(&rows),
+        )
     }
 
     fn promote_reduced<R, T, Id>(
         &mut self,
         request: &BTreeMap<ConstraintID, R>,
         atol: ATol,
-        reduce: impl Fn(&Self, ConstraintID, &R, ATol, &mut ImpliedFixedValues) -> Result<Option<T>>,
+        reduce: impl Fn(
+            &Self,
+            ConstraintID,
+            &R,
+            ATol,
+            &mut ImpliedFixedValues,
+        ) -> Result<Option<Reduced<T>>>,
         promote: impl FnOnce(&mut Self, BTreeMap<ConstraintID, T>) -> BTreeMap<ConstraintID, Result<Id>>,
     ) -> PromotionReport<Id> {
         use PromotionOutcome::*;
         let mut report = BTreeMap::new();
         let mut pending = BTreeMap::new();
-        let mut pending_values = BTreeMap::new();
+        let mut pending_details = BTreeMap::new();
         for (&id, original) in request {
             let mut implied_fixed_values = ImpliedFixedValues::new();
             let outcome = match reduce(self, id, original, atol, &mut implied_fixed_values) {
                 Ok(Some(reduced)) => {
-                    pending.insert(id, reduced);
-                    pending_values.insert(id, implied_fixed_values);
+                    pending.insert(id, reduced.request);
+                    pending_details.insert(id, (implied_fixed_values, reduced.downgrade_reason));
                     continue;
                 }
                 Ok(None) => NoPromotionNeeded {
@@ -185,12 +215,13 @@ impl Instance {
             report.insert(id, outcome);
         }
         for (row, result) in promote(self, pending) {
-            let implied_fixed_values = pending_values
+            let (implied_fixed_values, downgrade_reason) = pending_details
                 .remove(&row)
                 .expect("only pending rows are promoted");
             let promoted = |id| Promoted {
                 id,
                 implied_fixed_values,
+                downgrade_reason,
             };
             report.insert(row, result.map_or_else(Rejected, promoted));
         }
@@ -224,7 +255,7 @@ impl Instance {
         Ok(())
     }
 
-    // Returns `Ok(Some(()))` if the row should go to ordinary promotion, `Ok(None)`
+    // Returns `Ok(Some(_))` if the row should go to ordinary promotion, `Ok(None)`
     // if no special constraint is needed, and records implied variable fixings in `fixes`.
     fn reduce_one_hot(
         &self,
@@ -232,10 +263,10 @@ impl Instance {
         members: &VariableIDSet,
         atol: ATol,
         fixes: &mut ImpliedFixedValues,
-    ) -> Result<Option<()>> {
+    ) -> Result<Option<Reduced<()>>> {
         let fixed = self.fixed_decision_variable_values();
         if !members.iter().any(|v| fixed.contains_key(v)) {
-            return Ok(Some(()));
+            return Ok(Some(Reduced::as_claimed(())));
         }
         let row = self.linear_row(id, Equality::EqualToZero)?;
         let live = self.verify_unfixed_binary_support(id, &row, members, atol)?;
@@ -253,7 +284,7 @@ impl Instance {
         );
         let exactly_one = c == -a;
         if exactly_one && live.len() > 1 {
-            return Ok(Some(()));
+            return Ok(Some(Reduced::as_claimed(())));
         }
         if !atol.approx_is_zero(a) && (exactly_one || c == 0.0) {
             for v in live {
@@ -300,15 +331,16 @@ impl Instance {
         &self,
         id: ConstraintID,
         claims: &Claims,
+        usage: &SelectorUsage,
         atol: ATol,
         fixes: &mut ImpliedFixedValues,
-    ) -> Result<Option<Claims>> {
+    ) -> Result<Option<Reduced<Claims>>> {
         let fixed = |v| self.fixed_decision_variable_value(v);
         if !claims
             .iter()
             .any(|(&x, &claim)| fixed(x).is_some() || fixed(selector_id(x, claim)).is_some())
         {
-            return Ok(Some(claims.clone()));
+            return Ok(Some(self.replace_members(id, claims, usage)));
         }
         let row = self.linear_row(id, Equality::LessThanOrEqualToZero)?;
         let selectors: VariableIDSet = claims.iter().map(|(&x, &c)| selector_id(x, c)).collect();
@@ -319,18 +351,13 @@ impl Instance {
             "Unexpected SOS1 cardinality row at {id:?}"
         );
         let already_selected = c >= 0.0;
-        let mut reduced = BTreeMap::new();
+        let mut remaining = Claims::new();
         let mut forced_on = VariableIDSet::new();
         let mut zero_if_selector_off = Vec::new();
         for (&x, &claim) in claims {
             let y = selector_id(x, claim);
             if live.contains(&y) {
-                let (key, role) = if fixed(x).is_some() {
-                    (y, Claim::Reused)
-                } else {
-                    (x, claim)
-                };
-                reduced.insert(key, role);
+                remaining.insert(x, claim);
             }
             let Some((_, links)) = linked_selector(claim) else {
                 continue;
@@ -372,7 +399,47 @@ impl Instance {
                 self.fix(fixes, x, 0.0, atol)?;
             }
         }
-        Ok((!selectors_determined && !reduced.is_empty()).then_some(reduced))
+        Ok((!selectors_determined && !remaining.is_empty())
+            .then(|| self.replace_members(id, &remaining, usage)))
+    }
+
+    // For each `Fresh` claim whose member is fixed or whose selector has active
+    // uses outside the cardinality row and claimed links, claim the selector
+    // itself as a `Reused` member and record why in `downgrade_reason`.
+    fn replace_members(
+        &self,
+        row: ConstraintID,
+        claims: &Claims,
+        usage: &SelectorUsage,
+    ) -> Reduced<Claims> {
+        let mut request = Claims::new();
+        let mut reasons = Vec::new();
+        for (&x, &claim) in claims {
+            let cause = linked_selector(claim).and_then(|(y, [upper, lower])| {
+                if self.fixed_decision_variable_value(x).is_some() {
+                    return Some((y, format!("{x:?} is fixed")));
+                }
+                let own_rows = SolverUseExcept {
+                    regular_constraints: [Some(row), upper, lower].into_iter().flatten().collect(),
+                    ..Default::default()
+                };
+                let usage = usage.get(&y).filter(|u| u.is_active_except(&own_rows))?;
+                Some((
+                    y,
+                    format!("{y:?} is also used in {}", uses(usage, &own_rows)),
+                ))
+            });
+            if let Some((y, cause)) = cause {
+                reasons.push(format!("{y:?} replaces {x:?} because {cause}"));
+                request.insert(y, Claim::Reused);
+            } else {
+                request.insert(x, claim);
+            }
+        }
+        Reduced {
+            request,
+            downgrade_reason: (!reasons.is_empty()).then(|| reasons.join("; ")),
+        }
     }
 
     // True when `y = 0` and a claimed link (together with `x`'s domain) force
@@ -411,6 +478,60 @@ impl Instance {
             }
         }
         never_positive && never_negative
+    }
+}
+
+struct Reduced<T> {
+    request: T,
+    downgrade_reason: Option<String>,
+}
+
+impl<T> Reduced<T> {
+    fn as_claimed(request: T) -> Self {
+        Self {
+            request,
+            downgrade_reason: None,
+        }
+    }
+}
+
+fn linked_selector(claim: Claim) -> Option<(VariableID, [Option<ConstraintID>; 2])> {
+    match claim {
+        Claim::Reused => None,
+        Claim::Fresh {
+            selector,
+            upper_link,
+            lower_link,
+        } => Some((selector, [upper_link, lower_link])),
+    }
+}
+
+fn selector_id(member: VariableID, claim: Claim) -> VariableID {
+    linked_selector(claim).map_or(member, |(selector, _)| selector)
+}
+
+// Formats up to three active uses outside `own_rows.regular_constraints`, plus
+// `" and N more"` if any remain.
+fn uses(usage: &DecisionVariableUsageEntry, own_rows: &SolverUseExcept) -> String {
+    fn debug<'a, T: std::fmt::Debug + 'a>(
+        ids: impl Iterator<Item = &'a T> + 'a,
+    ) -> impl Iterator<Item = String> + 'a {
+        ids.map(|id| format!("{id:?}"))
+    }
+    let own = &own_rows.regular_constraints;
+    let objective = usage
+        .used_in_objective()
+        .then(|| "the objective".to_string());
+    let mut uses = objective
+        .into_iter()
+        .chain(debug(usage.used_in_regular_constraints().difference(own)))
+        .chain(debug(usage.used_in_indicator_constraints().iter()))
+        .chain(debug(usage.used_in_one_hot_constraints().iter()))
+        .chain(debug(usage.used_in_sos1_constraints().iter()));
+    let shown: Vec<_> = uses.by_ref().take(3).collect();
+    match uses.count() {
+        0 => shown.join(", "),
+        more => format!("{} and {more} more", shown.join(", ")),
     }
 }
 

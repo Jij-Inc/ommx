@@ -63,44 +63,6 @@ pub enum Sos1BigMSelectorClaim {
         /// `-member - M * selector <= 0`, when required.
         lower_link: Option<ConstraintID>,
     },
-    /// A separate binary selector treated as [`Self::Fresh`] when private to this
-    /// member's claimed rows, or used directly as the SOS1 member otherwise.
-    ///
-    /// - If `selector` is not active outside the cardinality row and this member's
-    ///   claimed link rows, promotion behaves as [`Self::Fresh`].
-    /// - Otherwise, `selector` becomes a binary SOS1 member as in [`Self::Reused`],
-    ///   and its claimed link rows stay active without being checked.
-    FreshOrSelectorIfUsedElsewhere {
-        /// Same as [`Self::Fresh`].
-        selector: VariableID,
-        /// Same as [`Self::Fresh`].
-        upper_link: Option<ConstraintID>,
-        /// Same as [`Self::Fresh`].
-        lower_link: Option<ConstraintID>,
-    },
-}
-
-pub(super) fn linked_selector(
-    claim: Sos1BigMSelectorClaim,
-) -> Option<(VariableID, [Option<ConstraintID>; 2])> {
-    use Sos1BigMSelectorClaim::*;
-    match claim {
-        Reused => None,
-        Fresh {
-            selector,
-            upper_link,
-            lower_link,
-        }
-        | FreshOrSelectorIfUsedElsewhere {
-            selector,
-            upper_link,
-            lower_link,
-        } => Some((selector, [upper_link, lower_link])),
-    }
-}
-
-pub(super) fn selector_id(member: VariableID, claim: Sos1BigMSelectorClaim) -> VariableID {
-    linked_selector(claim).map_or(member, |(selector, _)| selector)
 }
 
 /// Untrusted stable-ID request for a batch of SOS1 Big-M promotions.
@@ -400,7 +362,10 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
             let selectors = request
                 .values()
                 .flat_map(BTreeMap::values)
-                .filter_map(|&claim| linked_selector(claim).map(|(selector, _)| selector))
+                .filter_map(|claim| match claim {
+                    Sos1BigMSelectorClaim::Fresh { selector, .. } => Some(*selector),
+                    Sos1BigMSelectorClaim::Reused => None,
+                })
                 .collect();
             decision_variable_usage_of_vars(instance, &selectors)
         });
@@ -1208,46 +1173,9 @@ impl Instance {
     fn build_sos1_big_m_promotion_candidate(
         &self,
         cardinality_constraint: ConstraintID,
-        claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
         selector_usage: &BTreeMap<VariableID, DecisionVariableUsageEntry>,
     ) -> crate::Result<Sos1BigMPromotionCandidate> {
-        let mut resolved = BTreeMap::new();
-        for (&member, &claim) in claims {
-            let (key, role) = match claim {
-                Sos1BigMSelectorClaim::FreshOrSelectorIfUsedElsewhere {
-                    selector,
-                    upper_link,
-                    lower_link,
-                } => {
-                    let own_rows = SolverUseExcept {
-                        regular_constraints: [Some(cardinality_constraint), upper_link, lower_link]
-                            .into_iter()
-                            .flatten()
-                            .collect(),
-                        ..Default::default()
-                    };
-                    let used_elsewhere = selector_usage
-                        .get(&selector)
-                        .is_some_and(|usage| usage.is_active_except(&own_rows));
-                    if used_elsewhere {
-                        (selector, Sos1BigMSelectorClaim::Reused)
-                    } else {
-                        let fresh = Sos1BigMSelectorClaim::Fresh {
-                            selector,
-                            upper_link,
-                            lower_link,
-                        };
-                        (member, fresh)
-                    }
-                }
-                _ => (member, claim),
-            };
-            crate::ensure!(
-                resolved.insert(key, role).is_none(),
-                "Duplicate resolved SOS1 member {key:?}"
-            );
-        }
-        let selector_claims = &resolved;
         if selector_claims.is_empty() {
             crate::bail!("SOS1 Big-M promotion request must contain at least one member");
         }
@@ -1295,8 +1223,8 @@ impl Instance {
             }
 
             let is_binary = variable.kind() == Kind::Binary;
-            match linked_selector(claim) {
-                None => {
+            match claim {
+                Sos1BigMSelectorClaim::Reused => {
                     if !is_binary {
                         crate::bail!(
                             { ?member, kind = ?variable.kind(), ?bound },
@@ -1304,7 +1232,11 @@ impl Instance {
                         );
                     }
                 }
-                Some((selector, [upper_link, lower_link])) => {
+                Sos1BigMSelectorClaim::Fresh {
+                    selector,
+                    upper_link,
+                    lower_link,
+                } => {
                     if variable.kind() == Kind::Binary {
                         crate::bail!(
                             { ?member, ?bound },
@@ -1369,9 +1301,10 @@ impl Instance {
                 "SOS1 cardinality constraint is also claimed as a member link"
             );
         }
-        let selector_ids = selector_claims
-            .iter()
-            .map(|(&member, &claim)| selector_id(member, claim));
+        let selector_ids = selector_claims.iter().map(|(&member, claim)| match claim {
+            Sos1BigMSelectorClaim::Reused => member,
+            Sos1BigMSelectorClaim::Fresh { selector, .. } => *selector,
+        });
         let expected_cardinality = canonical_sos1_big_m_cardinality(selector_ids)?;
         self.ensure_exact_sos1_formulation_row(
             cardinality_constraint,

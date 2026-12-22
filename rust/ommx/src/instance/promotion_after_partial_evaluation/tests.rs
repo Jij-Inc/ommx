@@ -278,12 +278,10 @@ fn sos1(
         rows,
         Constraint::less_than_or_equal_to_zero,
     );
-    let linked = |selector: u64, upper_link: u64, lower_link: Option<u64>| {
-        Claim::FreshOrSelectorIfUsedElsewhere {
-            selector: selector.into(),
-            upper_link: Some(upper_link.into()),
-            lower_link: lower_link.map(Into::into),
-        }
+    let linked = |selector: u64, upper_link: u64, lower_link: Option<u64>| Claim::Fresh {
+        selector: selector.into(),
+        upper_link: Some(upper_link.into()),
+        lower_link: lower_link.map(Into::into),
     };
     let lower_link = |id| (bound[0] < 0.).then_some(id);
     let first = [
@@ -370,7 +368,7 @@ fn fixes_implied_by_both_promotions_can_be_applied_together() {
 /// Member 1 of the first row is the selector of member 2 in the second row.
 #[test]
 fn a_member_can_be_the_selector_of_another_member() {
-    let linked = |selector: u64, link: Option<u64>| Claim::FreshOrSelectorIfUsedElsewhere {
+    let linked = |selector: u64, link: Option<u64>| Claim::Fresh {
         selector: selector.into(),
         upper_link: link.map(Into::into),
         lower_link: None,
@@ -439,6 +437,27 @@ fn an_entry_reports_what_its_own_rows_imply() {
     assert!(matches!(entry, Promoted { .. }), "{report:?}");
     assert_eq!(entry.implied_fixed_values(), Some(&[(1.into(), 0.)].into()));
 
+    // Fixed member 2 is replaced by selector 12; using selector 11 in the
+    // objective also downgrades member 1 to selector 11.
+    let reason = |model: Instance| {
+        let model = fix(model, &[(2, 0.)]);
+        let report = model
+            .clone()
+            .promote_sos1_big_m_after_partial_evaluation(&request, atol);
+        match &report[&100.into()] {
+            Promoted {
+                downgrade_reason, ..
+            } => downgrade_reason.clone().unwrap(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let fixed = "VariableID(12) replaces VariableID(2) because VariableID(2) is fixed";
+    assert_eq!(reason(model.clone()), fixed);
+    let mut shared = model.clone();
+    shared.set_objective(linear(&[(11, 1.)], 0.)).unwrap();
+    let used = "VariableID(11) replaces VariableID(1) because VariableID(11) is also used in the objective";
+    assert_eq!(reason(shared), format!("{used}; {fixed}"));
+
     // Members 1 and 2 need both selectors of the first row.
     let report =
         fix(model, &[(1, 1.), (2, 1.)]).promote_sos1_big_m_after_partial_evaluation(&request, atol);
@@ -452,10 +471,12 @@ fn without_ids<Id>(
         let entry = match entry {
             Promoted {
                 implied_fixed_values,
+                downgrade_reason,
                 ..
             } => Promoted {
                 id: (),
                 implied_fixed_values,
+                downgrade_reason,
             },
             NoPromotionNeeded {
                 implied_fixed_values,
@@ -498,23 +519,13 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
         expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
     );
 
+    // With selectors private to their claimed rows, SOS1 matches ordinary promotion too.
     let rows = sos1_rows([0., 1.], 1.);
     let (mut model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
     let mut actual = model.clone();
     let report = actual.promote_sos1_big_m_after_partial_evaluation(&request, atol);
     assert_eq!(implied_fixed_values(&report).count(), 0);
-    // The selectors are private to their formulations.
-    let mut fresh = request.clone();
-    for claim in fresh.values_mut().flat_map(BTreeMap::values_mut) {
-        if let Some((selector, [upper_link, lower_link])) = linked_selector(*claim) {
-            *claim = Claim::Fresh {
-                selector,
-                upper_link,
-                lower_link,
-            };
-        }
-    }
-    let expected = model.promote_sos1_big_m(&fresh);
+    let expected = model.promote_sos1_big_m(&request);
     assert_eq!(actual, model);
     assert_eq!(
         promoted(&report),
