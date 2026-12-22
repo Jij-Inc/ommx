@@ -14,10 +14,7 @@ type Claims = BTreeMap<VariableID, Claim>;
 type ImpliedFixedValues = BTreeMap<VariableID, f64>;
 type SelectorUsage = BTreeMap<VariableID, DecisionVariableUsageEntry>;
 
-/// Outcome for one requested constraint in [`PromotionReport`].
-///
-/// Each entry is judged alone against the input instance before implied values
-/// are fixed.
+/// Outcome of the promotion request for one constraint.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PromotionOutcome<Id> {
@@ -36,14 +33,14 @@ pub enum PromotionOutcome<Id> {
     /// No special constraint needed; no rows are deactivated. For SOS1,
     /// claimed links of unfixed members may go unchecked.
     NoPromotionNeeded,
-    /// Own active rows, domains, and already-fixed values allow no point within
-    /// `atol`.
+    /// The requested row, the rows claimed with it, variable domains, and
+    /// already-fixed values allow no point within `atol`.
     Infeasible(InfeasibleDetected),
     /// Claimed formulation could not be verified; no infeasibility is claimed.
     Rejected(crate::Error),
 }
 
-/// Per-constraint outcomes returned by post-partial-evaluation promotion.
+/// The outcome for each requested constraint.
 pub type PromotionReport<Id> = BTreeMap<ConstraintID, PromotionOutcome<Id>>;
 
 impl Instance {
@@ -55,14 +52,13 @@ impl Instance {
     /// pre-fixing binary members: on `x1 + x2 + x3 - 1 = 0`, fixing `x1 = 0`
     /// promotes `OneHot({x2, x3})`, while fixing `x1 = 1` yields
     /// [`PromotionOutcome::NoPromotionNeeded`] and fixes `x2 = 0, x3 = 0`.
-    /// Without fixed variables, an entry delegates to [`Self::promote_one_hot`]
-    /// (claimed members are unchecked) with no implied fixes.
+    /// Without fixed variables, a row is promoted as by [`Self::promote_one_hot`]
+    /// (claimed members are unchecked) and implies no fixes.
     ///
-    /// Each requested row is judged alone against the input instance and
-    /// promoted; contradictions between already-fixed values and one row's own
-    /// rows and domains yield [`PromotionOutcome::Infeasible`]. If any entry is
-    /// `Infeasible`, implied fixing is skipped so the report is not lost.
-    /// Otherwise, implied values are fixed in one [`Self::into_partial_evaluated`]
+    /// If a requested row contradicts already-fixed values or variable domains,
+    /// its outcome is [`PromotionOutcome::Infeasible`], and no implied value is
+    /// fixed, so that the report is not lost. Otherwise, the values that the
+    /// requested rows imply are fixed in one [`Self::into_partial_evaluated`]
     /// call, which also propagates through special constraints (and may shrink
     /// or deactivate a promoted constraint).
     ///
@@ -73,7 +69,7 @@ impl Instance {
     /// at present). `Ok` does not mean feasible: a violated constant row (such
     /// as `1 = 0`) outside the requested rows can remain active.
     ///
-    /// Pass the `atol` used in `partial_evaluate` and evaluation; entries with
+    /// Pass the `atol` used in `partial_evaluate` and evaluation; rows with
     /// fixed variables need `atol < 0.5` (else [`PromotionOutcome::Rejected`]).
     /// Promotion can drop points feasible only within tolerance (e.g. small
     /// coefficients), so fixing can fail although such points exist.
@@ -148,7 +144,7 @@ impl Instance {
         self.fix_implied(report, implied, atol)
     }
 
-    // Promote without fixing any variable, and return the values that each entry implies.
+    // Promote without fixing any variable, and return the values that each requested row implies.
     fn promote_reduced<R, T, Id>(
         &mut self,
         request: &BTreeMap<ConstraintID, R>,
@@ -462,7 +458,7 @@ impl Instance {
         let mut never_positive = var.bound().upper() <= 0.0;
         let mut never_negative = var.bound().lower() >= 0.0;
         if never_positive && never_negative {
-            // Domain is already `{0}`, so no link here needs `x`; another entry
+            // Domain is already `{0}`, so no link here needs `x`; another requested row
             // may promote `x` to a dependent fresh selector, which `partial_evaluate` rejects.
             return false;
         }
