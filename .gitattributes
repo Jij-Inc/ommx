@@ -3,6 +3,7 @@ rust/ommx/src/ommx.v2.rs linguist-generated=true
 python/ommx/**/*_pb2.py* linguist-generated=true
 requirements.txt linguist-generated=true
 lean/lake-manifest.json linguist-generated=true
+rust/ommx-core/lean/lake-manifest.json linguist-generated=true
 
 **/*.ipynb linguist-vendored
 
@@ -16,3 +17,7 @@ lean/lake-manifest.json linguist-generated=true
 python/ommx/ommx/_ommx_rust/__init__.pyi linguist-generated=true
 python/ommx/ommx/v1/__init__.py linguist-generated=true
 docs/api/** linguist-generated=true
+
+# Aeneas output. The *External.lean files next to it are handwritten and need review.
+rust/ommx-core/lean/Extracted/Funs.lean linguist-generated=true
+rust/ommx-core/lean/Extracted/Types.lean linguist-generated=true
