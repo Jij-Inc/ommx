@@ -15,17 +15,14 @@
 //! proves that every aggregate storage effect must succeed, so applying it
 //! never clones the [`Instance`] and cannot return a recoverable error.
 
-use super::{
-    promotion_view::{format_one_hot_promotion_error, from_core_var_set, OmmxPromotionView},
-    Instance,
-};
+use super::Instance;
 use crate::{
-    ConstraintContext, ConstraintID, InactiveConstraintMetadata, OneHotConstraint,
-    OneHotConstraintID,
+    Coefficient, ConstraintContext, ConstraintID, Equality, InactiveConstraintMetadata, Kind,
+    LinearMonomial, OneHotConstraint, OneHotConstraintID, VariableID, VariableIDSet,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) const PROMOTION_REASON: &str = "promoted validated one-hot equality";
+const PROMOTION_REASON: &str = "promoted validated one-hot equality";
 const TARGET_ID_PARAMETER: &str = "one_hot_constraint_id";
 
 /// Stable regular-constraint IDs requested for one best-effort promotion batch.
@@ -156,35 +153,59 @@ pub struct OneHotPromotionPlan<'a> {
 
 impl<'a> OneHotPromotionPlan<'a> {
     fn new(instance: &'a mut Instance, request: &OneHotPromotionRequest) -> Self {
-        let core_request = ommx_core::OrderedSet::from_raw_btreeset(
-            request.iter().map(|id| id.into_inner()).collect(),
-        );
-        let core_plans =
-            ommx_core::plan_promote_one_hot(&OmmxPromotionView::new(instance), &core_request);
-        let plans = core_plans
-            .as_raw_btreemap()
+        let checked: BTreeMap<_, _> = request
             .iter()
-            .map(|(&raw_id, result)| {
-                let source_constraint_id = ConstraintID::from(raw_id);
-                let plan = match result {
-                    Ok(planned) => {
-                        let variables = from_core_var_set(planned.one_hot_constraint.variables());
-                        let one_hot_constraint = OneHotConstraint::new(variables)
-                            .expect("validated ommx-core OneHotConstraint is non-empty");
-                        let context = instance
-                            .constraint_collection
-                            .context()
-                            .collect_for(source_constraint_id);
-                        Ok(PlannedOneHot {
-                            one_hot_constraint_id: OneHotConstraintID::from(
-                                planned.one_hot_constraint_id.into_inner(),
-                            ),
-                            one_hot_constraint,
-                            context,
-                        })
+            .copied()
+            .map(|source_constraint_id| {
+                (
+                    source_constraint_id,
+                    instance.build_one_hot_promotion_candidate(source_constraint_id),
+                )
+            })
+            .collect();
+
+        let promotion_count = checked.values().filter(|result| result.is_ok()).count();
+        if let Err(error) = instance.ensure_constraint_id_capacity(promotion_count) {
+            let message = error.to_string();
+            let plans = checked
+                .into_iter()
+                .map(|(source_constraint_id, result)| {
+                    let plan = match result {
+                        Ok(_) => Err(crate::error!(
+                            { ?source_constraint_id, promotion_count },
+                            "Cannot allocate OneHot constraint IDs for the compatible promotion batch: {message}"
+                        )),
+                        Err(error) => Err(error),
+                    };
+                    (source_constraint_id, plan)
+                })
+                .collect();
+            return Self { instance, plans };
+        }
+
+        let first_id = (promotion_count > 0).then(|| {
+            instance
+                .next_constraint_number()
+                .expect("batch ID capacity was validated")
+        });
+        let mut offset = 0_u64;
+        let plans = checked
+            .into_iter()
+            .map(|(source_constraint_id, result)| {
+                let plan = result.map(|(one_hot_constraint, context)| {
+                    let one_hot_constraint_id = OneHotConstraintID::from(
+                        first_id
+                            .expect("a non-empty compatible batch has a first OneHot ID")
+                            .checked_add(offset)
+                            .expect("batch ID capacity was validated before allocation"),
+                    );
+                    offset += 1;
+                    PlannedOneHot {
+                        one_hot_constraint_id,
+                        one_hot_constraint,
+                        context,
                     }
-                    Err(err) => Err(format_one_hot_promotion_error(err.clone())),
-                };
+                });
                 (source_constraint_id, plan)
             })
             .collect();
@@ -398,48 +419,98 @@ impl Instance {
         self.plan_promote_one_hot(request).apply()
     }
 
-    /// Commit pre-validated [`ommx_core::PlannedOneHot`] rows onto `self`,
-    /// preserving constraint context and inactive promotion metadata.
-    pub(super) fn commit_core_one_hot_promotions(
-        &mut self,
-        promotions: &[ommx_core::PlannedOneHot],
-    ) {
-        if promotions.is_empty() {
-            return;
-        }
-        let mut contexts = Vec::with_capacity(promotions.len());
-        let mut inactive_metadata = BTreeMap::new();
-        for planned in promotions {
-            let source_id = ConstraintID::from(planned.source_constraint_id.into_inner());
-            let target_id = OneHotConstraintID::from(planned.one_hot_constraint_id.into_inner());
-            contexts.push((
-                target_id,
-                OneHotConstraint::new(from_core_var_set(planned.one_hot_constraint.variables()))
-                    .expect("validated ommx-core OneHotConstraint is non-empty"),
-                self.constraint_collection.context().collect_for(source_id),
-            ));
-            inactive_metadata.insert(
-                source_id,
-                InactiveConstraintMetadata {
-                    skip_feasibility_check: false,
-                    reason: PROMOTION_REASON.to_string(),
-                    parameters: [(
-                        TARGET_ID_PARAMETER.to_string(),
-                        target_id.into_inner().to_string(),
-                    )]
-                    .into_iter()
-                    .collect(),
-                },
+    fn build_one_hot_promotion_candidate(
+        &self,
+        source_constraint_id: ConstraintID,
+    ) -> crate::Result<(OneHotConstraint, ConstraintContext)> {
+        let source = self
+            .constraint_collection
+            .active()
+            .get(&source_constraint_id)
+            .ok_or_else(|| {
+                crate::error!(
+                    { ?source_constraint_id },
+                    "Active regular constraint {:?} was not found",
+                    source_constraint_id
+                )
+            })?;
+        if source.equality != Equality::EqualToZero {
+            crate::bail!(
+                { ?source_constraint_id },
+                "Regular constraint {:?} is not an equality-to-zero constraint",
+                source_constraint_id
             );
         }
-        self.constraint_collection
-            .move_active_rows_to_inactive_with_reasons(inactive_metadata)
-            .expect("source rows were validated by ommx-core planner");
-        for (target_id, constraint, context) in contexts {
-            self.one_hot_constraint_collection
-                .insert_active_with_context(target_id, constraint, context)
-                .expect("target IDs and members were validated by ommx-core planner");
+
+        let linear = source.function().as_linear().ok_or_else(|| {
+            crate::error!(
+                { ?source_constraint_id },
+                "Regular constraint {:?} is not exactly linear",
+                source_constraint_id
+            )
+        })?;
+        let coefficients: BTreeMap<VariableID, Coefficient> = linear.linear_terms().collect();
+        let support: VariableIDSet = coefficients.keys().copied().collect();
+        if support.is_empty() {
+            crate::bail!(
+                { ?source_constraint_id },
+                "Regular constraint {source_constraint_id:?} has no one-hot members"
+            );
         }
+
+        for &variable_id in &support {
+            let variable = self.decision_variables.get(&variable_id).ok_or_else(|| {
+                crate::error!(
+                    { ?variable_id },
+                    "One-hot promotion member {variable_id:?} is not a decision variable"
+                )
+            })?;
+            if variable.kind() != Kind::Binary {
+                crate::bail!(
+                    { ?variable_id, kind = ?variable.kind() },
+                    "One-hot promotion member {variable_id:?} must be binary"
+                );
+            }
+        }
+
+        let common_coefficient = coefficients
+            .values()
+            .next()
+            .copied()
+            .expect("non-empty verified support has a coefficient");
+        if coefficients
+            .values()
+            .any(|&coefficient| coefficient != common_coefficient)
+        {
+            crate::bail!(
+                { ?source_constraint_id },
+                "Regular constraint {:?} does not use one common coefficient for all one-hot members",
+                source_constraint_id
+            );
+        }
+
+        let constant = linear.get(&LinearMonomial::Constant);
+        if constant != Some(-common_coefficient) {
+            crate::bail!(
+                {
+                    ?source_constraint_id,
+                    ?constant,
+                    expected = ?(-common_coefficient)
+                },
+                "Regular constraint {:?} has constant coefficient {constant:?}, expected {:?}",
+                source_constraint_id,
+                -common_coefficient
+            );
+        }
+
+        let one_hot_constraint = OneHotConstraint::new(support)
+            .expect("candidate support was checked as non-empty before construction");
+        let context = self
+            .constraint_collection
+            .context()
+            .collect_for(source_constraint_id);
+
+        Ok((one_hot_constraint, context))
     }
 }
 
@@ -447,8 +518,8 @@ impl Instance {
 mod tests {
     use super::*;
     use crate::{
-        coeff, linear, quadratic, Coefficient, Constraint, ConstraintContext, DecisionVariable,
-        Function, Linear, LinearMonomial, ModelingLabel, Sense, VariableID, VariableIDSet,
+        coeff, linear, quadratic, Constraint, ConstraintContext, DecisionVariable, Function,
+        Linear, ModelingLabel, Sense,
     };
 
     fn variables(ids: impl IntoIterator<Item = u64>) -> VariableIDSet {

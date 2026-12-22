@@ -59,10 +59,7 @@ impl Sos1BigMSelectorClaim {
     pub fn selector(&self) -> Option<u64> {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
-            ommx::Sos1BigMSelectorClaim::Fresh { selector, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { selector, .. } => {
-                Some(selector.into_inner())
-            }
+            ommx::Sos1BigMSelectorClaim::Fresh { selector, .. } => Some(selector.into_inner()),
         }
     }
 
@@ -71,10 +68,7 @@ impl Sos1BigMSelectorClaim {
     pub fn upper_link(&self) -> Option<crate::ConstraintID> {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
-            ommx::Sos1BigMSelectorClaim::Fresh { upper_link, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { upper_link, .. } => {
-                upper_link.map(Into::into)
-            }
+            ommx::Sos1BigMSelectorClaim::Fresh { upper_link, .. } => upper_link.map(Into::into),
         }
     }
 
@@ -83,10 +77,7 @@ impl Sos1BigMSelectorClaim {
     pub fn lower_link(&self) -> Option<crate::ConstraintID> {
         match self.inner {
             ommx::Sos1BigMSelectorClaim::Reused => None,
-            ommx::Sos1BigMSelectorClaim::Fresh { lower_link, .. }
-            | ommx::Sos1BigMSelectorClaim::FreshIfIsolated { lower_link, .. } => {
-                lower_link.map(Into::into)
-            }
+            ommx::Sos1BigMSelectorClaim::Fresh { lower_link, .. } => lower_link.map(Into::into),
         }
     }
 }

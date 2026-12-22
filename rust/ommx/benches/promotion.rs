@@ -3,14 +3,14 @@
 //!
 //! Purpose/regression: detect regressions that introduce whole-instance or
 //! fixed-table copying, repeated `DecisionVariableUsage` construction, or
-//! per-term linear conversion overhead in `reify_and_promote_one_hot` and
-//! `reify_and_promote_sos1_big_m`.
+//! per-term linear conversion overhead in `promote_one_hot_allowing_fixed_variables` and
+//! `promote_sos1_big_m_allowing_fixed_variables`.
 //! Boundary: Rust SDK `Instance` promotion and reification public APIs. Fixtures
 //! are built once outside the timed loop (`iter_batched` clones the instance per
-//! iteration for consuming `reify_and_promote_*` methods; planning benchmarks
+//! iteration for consuming `promote_*_allowing_fixed_variables` methods; planning benchmarks
 //! borrow `&mut Instance` without cloning).
 //! Input: deterministic fixed instances with 20,000 decision variables, 15,000
-//! fixed variables, and 100 One-Hot or SOS1 Big-M formulations (`FreshIfIsolated`
+//! fixed variables, and 100 One-Hot or SOS1 Big-M formulations (`Fresh`
 //! untouched, touched with derived-fix propagation, and read-only planning).
 //! Cost model: O(|request|) for untouched/touched One-Hot and empty-pending SOS1
 //! (no `DecisionVariableUsage` scan); at most one `DecisionVariableUsage` build
@@ -133,7 +133,7 @@ fn build_sos1_fixture(touch_every_other: bool) -> (Instance, Sos1BigMPromotionRe
 
             claims.insert(
                 x_id,
-                Sos1BigMSelectorClaim::FreshIfIsolated {
+                Sos1BigMSelectorClaim::Fresh {
                     selector: y_id,
                     upper_link: Some(u_cid),
                     lower_link: Some(l_cid),
@@ -185,9 +185,12 @@ fn promotion_benchmarks(c: &mut Criterion) {
             || oh_untouched.clone(),
             |inst| {
                 let res = inst
-                    .reify_and_promote_one_hot(black_box(&oh_untouched_req), black_box(atol))
+                    .promote_one_hot_allowing_fixed_variables(
+                        black_box(&oh_untouched_req),
+                        black_box(atol),
+                    )
                     .unwrap();
-                black_box(res.1.len())
+                black_box(res.1.outcomes.len())
             },
             BatchSize::SmallInput,
         );
@@ -198,9 +201,12 @@ fn promotion_benchmarks(c: &mut Criterion) {
             || oh_touched.clone(),
             |inst| {
                 let res = inst
-                    .reify_and_promote_one_hot(black_box(&oh_touched_req), black_box(atol))
+                    .promote_one_hot_allowing_fixed_variables(
+                        black_box(&oh_touched_req),
+                        black_box(atol),
+                    )
                     .unwrap();
-                black_box(res.1.len())
+                black_box(res.1.outcomes.len())
             },
             BatchSize::SmallInput,
         );
@@ -218,9 +224,12 @@ fn promotion_benchmarks(c: &mut Criterion) {
             || sos1_untouched.clone(),
             |inst| {
                 let res = inst
-                    .reify_and_promote_sos1_big_m(black_box(&sos1_untouched_req), black_box(atol))
+                    .promote_sos1_big_m_allowing_fixed_variables(
+                        black_box(&sos1_untouched_req),
+                        black_box(atol),
+                    )
                     .unwrap();
-                black_box(res.1.len())
+                black_box(res.1.outcomes.len())
             },
             BatchSize::SmallInput,
         );
@@ -231,9 +240,12 @@ fn promotion_benchmarks(c: &mut Criterion) {
             || sos1_touched.clone(),
             |inst| {
                 let res = inst
-                    .reify_and_promote_sos1_big_m(black_box(&sos1_touched_req), black_box(atol))
+                    .promote_sos1_big_m_allowing_fixed_variables(
+                        black_box(&sos1_touched_req),
+                        black_box(atol),
+                    )
                     .unwrap();
-                black_box(res.1.len())
+                black_box(res.1.outcomes.len())
             },
             BatchSize::SmallInput,
         );

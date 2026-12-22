@@ -1,5 +1,18 @@
 use super::*;
+use crate::EvaluatedConstraintBehavior;
 use crate::{ATol, Evaluate, Propagate, PropagateOutcome, VariableIDSet};
+
+fn ensure_sos1_value_is_finite(var_id: VariableID, value: f64) -> crate::Result<()> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        crate::bail!(
+            "Variable {:?} in SOS1 constraint must be finite (value={})",
+            var_id,
+            value
+        );
+    }
+}
 
 impl Propagate for Sos1Constraint<Created> {
     type Transformed = std::convert::Infallible;
@@ -9,87 +22,60 @@ impl Propagate for Sos1Constraint<Created> {
         state: &crate::v1::State,
         atol: ATol,
     ) -> crate::Result<(PropagateOutcome<Self>, crate::v1::State)> {
-        // Project `state` onto `self.variables` in O(|self.variables|).
-        let mut core_state = ommx_core::OrderedMap::new();
-        for &var_id in &self.variables {
-            if let Some(&value) = state.entries.get(&var_id.into_inner()) {
-                core_state.insert(ommx_core::VariableID::new(var_id.into_inner()), value);
-            }
-        }
-        // Zero-allocation fast path when no member of this SOS1 is in `state`
-        // (must run before finite-tolerance conversion so untouched SOS1 rows
-        // succeed under `ATol = +inf`).
-        if core_state.is_empty() {
-            return Ok((PropagateOutcome::Active(self), crate::v1::State::default()));
-        }
-        // Under `ATol = +inf`, every finite member value is approximately zero,
-        // so fixed finite members shrink (or consume) the SOS1 without conflict.
-        let Ok(core_tol) = ommx_core::Tolerance::new_positive(*atol) else {
-            let mut unfixed = BTreeSet::new();
-            for &var_id in &self.variables {
-                if let Some(&value) = state.entries.get(&var_id.into_inner()) {
-                    if !value.is_finite() {
-                        crate::bail!(
-                            "Variable {:?} in SOS1 constraint must be finite (value={})",
-                            var_id,
-                            value
-                        );
-                    }
-                } else {
-                    unfixed.insert(var_id);
-                }
-            }
-            return if unfixed.is_empty() {
-                Ok((
-                    PropagateOutcome::Consumed(self),
-                    crate::v1::State::default(),
-                ))
-            } else {
-                self.variables = unfixed;
-                Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
-            };
-        };
-        let core_vars = ommx_core::OrderedSet::from_raw_btreeset(
-            self.variables.iter().map(|v| v.into_inner()).collect(),
-        );
-        let core_sos = ommx_core::Sos1Constraint::new(core_vars)
-            .expect("valid ommx::Sos1Constraint is non-empty");
+        let mut fixed_nonzero: Option<VariableID> = None;
+        let mut unfixed = BTreeSet::new();
+        let mut fixed_deviation = 0.0_f64;
 
-        match core_sos.propagate(&core_state, &core_tol) {
-            Ok((outcome, additional)) => {
-                let extra = crate::v1::State::from_iter(additional.into_raw_btreemap());
-                match outcome {
-                    ommx_core::Sos1PropagateOutcome::Active(rem) => {
-                        self.variables = rem
-                            .variables()
-                            .as_raw_btreeset()
-                            .iter()
-                            .map(|&raw| VariableID::from(raw))
-                            .collect();
-                        Ok((PropagateOutcome::Active(self), extra))
-                    }
-                    ommx_core::Sos1PropagateOutcome::Consumed(_) => {
-                        Ok((PropagateOutcome::Consumed(self), extra))
-                    }
+        for &var_id in &self.variables {
+            let Some(&value) = state.entries.get(&var_id.into_inner()) else {
+                unfixed.insert(var_id);
+                continue;
+            };
+
+            ensure_sos1_value_is_finite(var_id, value)?;
+            if atol.approx_is_zero(value) {
+                fixed_deviation = fixed_deviation.max(value.abs());
+            } else {
+                // Variable is non-zero
+                if let Some(first) = fixed_nonzero {
+                    crate::bail!(
+                        "Multiple variables fixed to non-zero in SOS1 constraint: {:?} and {:?}",
+                        first,
+                        var_id
+                    );
                 }
+                fixed_nonzero = Some(var_id);
             }
-            Err(ommx_core::Sos1PropagateError::MultipleNonzero(first, second)) => {
-                crate::bail!(crate::infeasibility::PropagationConflict(format!(
-                    "Multiple variables fixed to non-zero in SOS1 constraint: {:?} and {:?}",
-                    VariableID::from(first.into_inner()),
-                    VariableID::from(second.into_inner())
-                )));
+        }
+
+        if fixed_nonzero.is_some() {
+            crate::ensure!(
+                crate::constraint_type::violation_is_feasible(fixed_deviation, atol),
+                "Fixed SOS1 values exceed the constraint tolerance: violation={fixed_deviation}"
+            );
+            // One variable is non-zero → constraint satisfied, fix remaining unfixed to 0
+            let mut additional = crate::v1::State::default();
+            for var_id in &unfixed {
+                additional.entries.insert(var_id.into_inner(), 0.0);
             }
-            Err(ommx_core::Sos1PropagateError::NonFiniteValue(var_id, value)) => {
-                crate::bail!(
-                    "Variable {:?} in SOS1 constraint must be finite (value={})",
-                    VariableID::from(var_id.into_inner()),
-                    value
-                );
-            }
-            Err(other) => {
-                crate::bail!("SOS1 propagation failed: {other:?}");
-            }
+            Ok((PropagateOutcome::Consumed(self), additional))
+        } else if unfixed.is_empty() {
+            let evaluated = self.evaluate(state, atol)?;
+            crate::ensure!(
+                evaluated.is_feasible(atol),
+                "Fixed SOS1 values exceed the constraint tolerance: violation={}",
+                evaluated.violation()
+            );
+            Ok((
+                PropagateOutcome::Consumed(self),
+                crate::v1::State::default(),
+            ))
+        } else {
+            // SOS1 feasibility counts members with |value| > atol. Removing the
+            // fixed members here preserves that count, even for a singleton
+            // remainder, though the second-largest magnitude can change.
+            self.variables = unfixed;
+            Ok((PropagateOutcome::Active(self), crate::v1::State::default()))
         }
     }
 }
@@ -469,96 +455,5 @@ mod tests {
             _ => panic!("Expected Active"),
         }
         assert!(additional.entries.is_empty());
-    }
-
-    #[test]
-    fn test_propagate_and_partial_evaluate_infinite_atol() {
-        let inf_atol = ATol::new(f64::INFINITY).unwrap();
-
-        // Untouched SOS1 under ATol = +inf stays active without error.
-        let c = make_sos1(1, &[1, 2]);
-        let (outcome, additional) = c
-            .clone()
-            .propagate(&crate::v1::State::from(HashMap::from([(9, 1.0)])), inf_atol)
-            .unwrap();
-        assert!(matches!(outcome, PropagateOutcome::Active(rem) if rem.variables.len() == 2));
-        assert!(additional.entries.is_empty());
-
-        // Touched SOS1 with finite values under ATol = +inf treats finite values as ~0.
-        let (outcome, additional) = c
-            .clone()
-            .propagate(&crate::v1::State::from(HashMap::from([(1, 3.0)])), inf_atol)
-            .unwrap();
-        match outcome {
-            PropagateOutcome::Active(rem) => {
-                assert_eq!(rem.variables, BTreeSet::from([VariableID::from(2)]));
-            }
-            _ => panic!("Expected Active"),
-        }
-        assert!(additional.entries.is_empty());
-
-        let (outcome, additional) = c
-            .clone()
-            .propagate(
-                &crate::v1::State::from(HashMap::from([(1, 3.0), (2, 4.0)])),
-                inf_atol,
-            )
-            .unwrap();
-        assert!(matches!(outcome, PropagateOutcome::Consumed(_)));
-        assert!(additional.entries.is_empty());
-
-        // Touched SOS1 with non-finite value still errors.
-        let err = c
-            .propagate(
-                &crate::v1::State::from(HashMap::from([(1, f64::NAN)])),
-                inf_atol,
-            )
-            .unwrap_err();
-        assert!(err.to_string().contains("must be finite"));
-
-        // Instance::partial_evaluate with ATol = +inf succeeds with an active untouched SOS1.
-        let vars = BTreeMap::from([
-            (
-                VariableID::from(1),
-                crate::DecisionVariable::new(
-                    crate::Kind::Integer,
-                    crate::Bound::new(0.0, 3.0).unwrap(),
-                    ATol::default(),
-                )
-                .unwrap(),
-            ),
-            (
-                VariableID::from(2),
-                crate::DecisionVariable::new(
-                    crate::Kind::Integer,
-                    crate::Bound::new(0.0, 3.0).unwrap(),
-                    ATol::default(),
-                )
-                .unwrap(),
-            ),
-            (
-                VariableID::from(9),
-                crate::DecisionVariable::new(
-                    crate::Kind::Continuous,
-                    crate::Bound::new(0.0, 5.0).unwrap(),
-                    ATol::default(),
-                )
-                .unwrap(),
-            ),
-        ]);
-        let mut inst = crate::Instance::builder()
-            .sense(crate::Sense::Minimize)
-            .objective(crate::Function::Zero)
-            .decision_variables(vars)
-            .active_constraints(BTreeMap::new())
-            .active_sos1_constraints(BTreeMap::from([(
-                crate::Sos1ConstraintID::from(50),
-                make_sos1(50, &[1, 2]),
-            )]))
-            .build()
-            .unwrap();
-        inst.partial_evaluate(&crate::v1::State::from(HashMap::from([(9, 1.0)])), inf_atol)
-            .unwrap();
-        assert_eq!(inst.active_sos1_constraints().len(), 1);
     }
 }

@@ -191,9 +191,6 @@ impl Instance {
                 );
             }
             if bound.lower() > 0.0 || bound.upper() < 0.0 {
-                // TODO: This rejection (and the narrowed `[1, 1]` binary rejection above)
-                // may be lifted in a future change; the SOS1 Big-M soundness theorem does
-                // not depend on `0 ∈ [l_i, u_i]`.
                 bail!(
                     "Cannot convert SOS1 constraint {id:?} with Big-M: variable {var_id:?} bound {bound:?} excludes 0"
                 );
