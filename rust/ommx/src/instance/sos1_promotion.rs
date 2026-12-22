@@ -30,7 +30,7 @@
 //! or mutates first and rolls back later.
 
 use super::{
-    analysis::{decision_variable_usage_of, SolverUseExcept},
+    analysis::{decision_variable_usage_of_vars, SolverUseExcept},
     DecisionVariableUsageEntry, Instance,
 };
 use crate::{
@@ -402,7 +402,7 @@ impl<'a> Sos1BigMPromotionPlan<'a> {
                 .flat_map(BTreeMap::values)
                 .filter_map(|&claim| linked_selector(claim).map(|(selector, _)| selector))
                 .collect();
-            decision_variable_usage_of(instance, &selectors)
+            decision_variable_usage_of_vars(instance, &selectors)
         });
         let mut candidates = request
             .iter()
@@ -2355,7 +2355,7 @@ mod tests {
                 .build_sos1_big_m_promotion_candidate(
                     cardinality_row_id(),
                     &request[&cardinality_row_id()],
-                    &decision_variable_usage_of(&instance, &[selector_id()].into()),
+                    &decision_variable_usage_of_vars(&instance, &[selector_id()].into()),
                 )
                 .unwrap()
         };

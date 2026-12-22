@@ -401,7 +401,7 @@ fn collect_decision_variable_usage(
 
 /// Collect active-formulation uses for `ids`. Variables with no active use
 /// are omitted.
-pub fn decision_variable_usage_of(
+pub(super) fn decision_variable_usage_of_vars(
     instance: &Instance,
     ids: &VariableIDSet,
 ) -> BTreeMap<VariableID, DecisionVariableUsageEntry> {
@@ -762,9 +762,13 @@ mod tests {
         assert!(active_decision_variable_ids_except(&instance, &all_roots).is_empty());
 
         let queried: VariableIDSet = [0, 2, 3, 5, 6, 100].map(VariableID::from).into();
-        let mut expected = usage.by_active_variable().clone();
-        expected.retain(|id, _| queried.contains(id));
-        let queried_usage = decision_variable_usage_of(&instance, &queried);
+        let expected = usage
+            .by_active_variable()
+            .clone()
+            .into_iter()
+            .filter(|(id, _)| queried.contains(id))
+            .collect();
+        let queried_usage = decision_variable_usage_of_vars(&instance, &queried);
         assert_eq!(queried_usage, expected);
         for except in [&SolverUseExcept::default(), &all_constraints, &all_roots] {
             let active = active_decision_variable_ids_except(&instance, except);
