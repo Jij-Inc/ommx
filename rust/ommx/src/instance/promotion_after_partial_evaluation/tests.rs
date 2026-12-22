@@ -114,6 +114,12 @@ fn check<Id: std::fmt::Debug>(
             assert_eq!(infeasible, expected.is_empty(), "{context}");
             let rejected = |entry| matches!(entry, &Rejected(_));
             assert!(!report.values().any(rejected), "{context}");
+            for (id, entry) in &report {
+                if matches!(entry, NoPromotionNeeded) {
+                    let row = &after.active_constraints()[id];
+                    assert!(row.function().required_ids().is_empty(), "{context}");
+                }
+            }
             // A promoted constraint can imply more together with the domains.
             if report.values().any(|entry| matches!(entry, Promoted(_))) {
                 continue;
