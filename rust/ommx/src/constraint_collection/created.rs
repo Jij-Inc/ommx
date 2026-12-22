@@ -301,9 +301,16 @@ impl<T: ConstraintType> ConstraintCollection<T> {
     /// performed on a root-level rollback copy. Since the closure consumes each
     /// row, an error consumes this collection rather than returning a partially
     /// rewritten value.
+    ///
+    /// The callback can inspect earlier inactive rows to explain a failure
+    /// before the collection is dropped, including rows consumed in this pass.
     pub(crate) fn rewrite_active_rows_by_value(
         self,
-        mut rewrite: impl FnMut(T::ID, T::Created) -> crate::Result<ActiveRowRewrite<T::Created>>,
+        mut rewrite: impl FnMut(
+            T::ID,
+            T::Created,
+            &BTreeMap<T::ID, (T::Created, InactiveConstraintMetadata)>,
+        ) -> crate::Result<ActiveRowRewrite<T::Created>>,
     ) -> crate::Result<Self> {
         let Self {
             active,
@@ -313,7 +320,7 @@ impl<T: ConstraintType> ConstraintCollection<T> {
         let mut rewritten_active = BTreeMap::new();
 
         for (id, row) in active {
-            match rewrite(id, row)? {
+            match rewrite(id, row, &inactive)? {
                 ActiveRowRewrite::Active(row) => {
                     rewritten_active.insert(id, row);
                 }

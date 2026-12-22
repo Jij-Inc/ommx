@@ -1,5 +1,6 @@
 from ommx import ConstraintID, IndicatorConstraintID
 import math
+import pickle
 import sys
 import traceback
 
@@ -370,7 +371,17 @@ def test_propagation_traceback_keeps_the_start_and_end_of_a_chain(steps: int) ->
 
     exc = caught.value
     summary = "".join(traceback.format_exception_only(type(exc), exc))
+    # The exception must explain itself without the caller's frame or model.
+    exc.__traceback__ = None
+    del instance
+    assert not hasattr(exc, "_full_explanation")
+    if steps > 10:
+        assert not isinstance(getattr(exc, "_propagation_trace"), str)
+    else:
+        assert not hasattr(exc, "_propagation_trace")
     full = exc.explain()
+    assert exc.explain() == full
+    assert pickle.loads(pickle.dumps(exc)).explain() == full
     lines = [
         f"  {i + 1}. OneHotConstraintID({i})  x{i} = {1 - i % 2}  =>  x{i + 1} = {i % 2}"
         for i in range(steps)

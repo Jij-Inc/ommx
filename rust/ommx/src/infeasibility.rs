@@ -7,57 +7,10 @@
 use itertools::Itertools;
 use thiserror::Error;
 
-use crate::{
-    ATol, Bound, ConstraintID, DecisionVariable, Equality, IndicatorConstraintID,
-    OneHotConstraintID, Sos1ConstraintID, VariableID,
-};
+use crate::{ATol, Bound, ConstraintID, DecisionVariable, Equality, VariableID};
 
-/// The constraint whose propagation fixed a variable. New rules may be added.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum PropagationReason {
-    OneHot(OneHotConstraintID),
-    Sos1(Sos1ConstraintID),
-    Indicator(IndicatorConstraintID),
-}
-
-/// One additional variable fixing made during instance partial evaluation.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct PropagatedFixing {
-    pub variable_id: VariableID,
-    pub value: f64,
-    pub reason: PropagationReason,
-}
-
-/// How additional facts were derived before an infeasibility was detected.
-///
-/// Downcast the same [`crate::Error`] to [`InfeasibleDetected`] for the actual
-/// contradiction. Direct substitution needs no derivation.
-#[derive(Debug)]
-#[non_exhaustive]
-pub enum InfeasibilityDerivation {
-    /// Instance partial evaluation fixed additional variables before detecting
-    /// the contradiction.
-    #[non_exhaustive]
-    Propagation {
-        /// New fixings in propagation order, excluding the supplied state.
-        /// Simultaneous fixings are ordered by variable ID. This is an execution
-        /// history and may include fixings unrelated to the contradiction.
-        history: Vec<PropagatedFixing>,
-        /// The full diagnostic when the displayed propagation trace omits
-        /// steps or variables. Otherwise the error message is already complete.
-        full_explanation: Option<String>,
-    },
-}
-
-impl std::fmt::Display for InfeasibilityDerivation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Propagation { .. } => f.write_str("Propagation"),
-        }
-    }
-}
+mod propagation;
+pub use propagation::{InfeasibilityDerivation, PropagationDiagnostic, PropagationTrace};
 
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///

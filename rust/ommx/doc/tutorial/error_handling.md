@@ -42,12 +42,14 @@ returns the typed error directly):
   value directly fails input validation with [`DecisionVariableError`](crate::DecisionVariableError).
   If propagation fixed additional variables, downcast the same error to
   [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect
-  its `Propagation` history. Each entry records the variable ID,
-  its fixed value, and the constraint that supplied it. The history can
-  include fixings unrelated to the final contradiction. For more than ten
-  steps, the display shows the first three and last five. Each step
-  shows at most five values on each side. The `history` remains complete. For the full text, use
-  `full_explanation` when present and `format!("{error:#}")` otherwise.
+  the `trace` on its `Propagation` variant. Each entry in
+  [`trace.history()`](crate::PropagationTrace::history) represents one rule
+  application. It records the constraint ID, the previously known values,
+  and the variables fixed together. The history can include steps unrelated
+  to the final contradiction. For more than ten steps, the display shows
+  the first three and last five. Each side of a step shows up to five values.
+  [`trace.explain()`](crate::PropagationTrace::explain) renders all steps and
+  the final conflict on demand, even after the original instance is dropped.
   Successful partial evaluation leaves feasibility open. The reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.

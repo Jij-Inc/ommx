@@ -1,5 +1,5 @@
 use super::*;
-use crate::{PropagatedFixing, PropagationReason};
+use crate::PropagationDiagnostic;
 
 // === Unit propagation integration tests ===
 
@@ -91,7 +91,7 @@ fn sos1_with_member(member: DecisionVariable) -> Instance {
 
 #[test]
 fn propagated_zero_outside_domain_reports_conflict_and_preserves_instance() {
-    use crate::{InfeasibilityDerivation, InfeasibleDetected, PropagationReason};
+    use crate::{InfeasibilityDerivation, InfeasibleDetected};
 
     let atol = ATol::new(0.125).unwrap();
     let outside = (*atol).next_up();
@@ -117,15 +117,20 @@ fn propagated_zero_outside_domain_reports_conflict_and_preserves_instance() {
                 ),
                 "{error:#}"
             );
-            let Some(InfeasibilityDerivation::Propagation { history, .. }) =
+            let Some(InfeasibilityDerivation::Propagation { trace }) =
                 error.downcast_ref::<InfeasibilityDerivation>()
             else {
                 panic!("missing propagation history: {error:#}");
             };
-            assert_eq!(history.len(), 1);
-            assert_eq!(history[0].variable_id, 1.into());
-            assert_eq!(history[0].value, 0.0);
-            assert_eq!(history[0].reason, PropagationReason::Sos1(7.into()));
+            assert_eq!(
+                trace.history(),
+                &[PropagationDiagnostic::Sos1 {
+                    id: 7.into(),
+                    premises: Box::new([(2.into(), 1.0)]),
+                    fixed_to_zero: Box::new([1.into()]),
+                }]
+            );
+            assert_eq!(trace.explain(), format!("{error:#}"));
         }
     }
 }
@@ -207,16 +212,16 @@ fn test_partial_evaluate_rolls_back_changes_before_later_propagation_failure() {
         error.downcast_ref::<crate::InfeasibleDetected>(),
         Some(crate::InfeasibleDetected::Sos1MultipleNonzero { .. })
     ));
-    let crate::InfeasibilityDerivation::Propagation { history, .. } = error
+    let crate::InfeasibilityDerivation::Propagation { trace } = error
         .downcast_ref::<crate::InfeasibilityDerivation>()
         .unwrap();
     assert!(error.to_string().contains("Sos1ConstraintID(1)"));
     assert_eq!(
-        history.as_slice(),
-        &[PropagatedFixing {
-            variable_id: 2.into(),
-            value: 1.0,
-            reason: PropagationReason::OneHot(1.into()),
+        trace.history(),
+        &[PropagationDiagnostic::OneHotLastRemaining {
+            id: 1.into(),
+            premises: Box::new([(1.into(), 0.0)]),
+            fixed_to_one: 2.into(),
         }]
     );
 
@@ -380,4 +385,104 @@ fn test_partial_evaluate_cascade_one_hot_sos1() {
     let remaining_sos1 = sos1_active.values().next().unwrap();
     assert_eq!(remaining_sos1.variables.len(), 1);
     assert!(remaining_sos1.variables.contains(&VariableID::from(3)));
+}
+
+#[test]
+fn same_family_failure_recovers_consumed_rows_before_the_collection_is_dropped() {
+    use crate::{InfeasibilityDerivation, InfeasibleDetected, OneHotConstraint};
+    // Both rows are rewritten in a single pass. When #8 fails, #7 has
+    // already moved to the local inactive map inside the rewrite.
+    let instance = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(Function::Zero)
+        .decision_variables(
+            (0..4)
+                .map(|i| (i.into(), DecisionVariable::binary()))
+                .collect(),
+        )
+        .active_constraints(BTreeMap::new())
+        .active_one_hot_constraints(BTreeMap::from([
+            (
+                7.into(),
+                OneHotConstraint::new([0.into(), 1.into(), 2.into()].into()).unwrap(),
+            ),
+            (
+                8.into(),
+                OneHotConstraint::new([2.into(), 3.into()].into()).unwrap(),
+            ),
+        ]))
+        .build()
+        .unwrap();
+    let atol = ATol::new(0.125).unwrap();
+    let state = v1::State::from_iter([(0, 0.9375), (3, 0.0)]);
+    let mut borrowed = instance.clone();
+    let errors = [
+        borrowed.partial_evaluate(&state, atol).unwrap_err(),
+        instance.into_partial_evaluated(&state, atol).unwrap_err(),
+    ];
+    drop(borrowed);
+    drop(state);
+    for error in errors {
+        assert!(matches!(
+            error.downcast_ref::<InfeasibleDetected>(),
+            Some(InfeasibleDetected::OneHotAllZero { .. })
+        ));
+        let InfeasibilityDerivation::Propagation { trace } = error.downcast_ref().unwrap();
+        assert_eq!(
+            trace.history(),
+            &[PropagationDiagnostic::OneHotSelected {
+                id: 7.into(),
+                premises: Box::new([(0.into(), 1.0)]),
+                fixed_to_zero: Box::new([1.into(), 2.into()]),
+            }]
+        );
+        assert_eq!(trace.explain(), format!("{error:#}"));
+        assert!(trace
+            .explain()
+            .contains("OneHotConstraintID(7)  x0 = 1  =>  x1 = 0, x2 = 0"));
+    }
+}
+
+#[test]
+fn wide_sos1_keeps_actual_premises_and_groups_only_new_fixings() {
+    use crate::{InfeasibilityDerivation, Sos1Constraint};
+    let instance = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(Function::Zero)
+        .decision_variables(
+            (0..10)
+                .map(|i| (i.into(), DecisionVariable::continuous()))
+                .collect(),
+        )
+        .active_constraints(BTreeMap::from([(
+            9.into(),
+            Constraint::equal_to_zero((linear!(8) + coeff!(-1.0)).unwrap().into()),
+        )]))
+        .active_sos1_constraints(BTreeMap::from([(
+            7.into(),
+            Sos1Constraint::new((0..10).map(Into::into).collect()).unwrap(),
+        )]))
+        .build()
+        .unwrap();
+    let state = v1::State::from_iter([(0, -2.5), (2, 0.125)]);
+    let atol = ATol::new(0.125).unwrap();
+    for error in [
+        instance.clone().partial_evaluate(&state, atol).unwrap_err(),
+        instance.into_partial_evaluated(&state, atol).unwrap_err(),
+    ] {
+        let InfeasibilityDerivation::Propagation { trace } = error.downcast_ref().unwrap();
+        assert!(trace.is_abbreviated());
+        assert_eq!(
+            trace.history(),
+            &[PropagationDiagnostic::Sos1 {
+                id: 7.into(),
+                premises: Box::new([(0.into(), -2.5), (2.into(), 0.125)]),
+                fixed_to_zero: [1, 3, 4, 5, 6, 7, 8, 9].map(VariableID::from).into(),
+            }]
+        );
+        assert!(format!("{error:#}").contains("... (+3 more)"));
+        let trace = trace.clone();
+        drop(error);
+        assert!(trace.explain().contains("x0 = -2.5, x2 = 0.125  =>  x1 = 0, x3 = 0, x4 = 0, x5 = 0, x6 = 0, x7 = 0, x8 = 0, x9 = 0"));
+    }
 }

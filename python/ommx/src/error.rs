@@ -507,20 +507,40 @@ fn infeasible_detected_to_pyerr(_: &ommx::InfeasibleDetected, message: String) -
     InfeasibleDetected::new_err(message)
 }
 
+// Private to the exception. Keep only the owned Rust evidence and render the
+// complete trace on demand, after all model and state borrows have ended.
+#[pyclass(frozen, name = "_PropagationTrace", module = "ommx._ommx_rust")]
+struct PropagationTrace(std::sync::Arc<ommx::PropagationTrace>);
+
+#[pymethods]
+impl PropagationTrace {
+    fn __str__(&self) -> String {
+        self.0.explain()
+    }
+
+    // A pickled exception needs only the text, not a public Python type for
+    // the Rust diagnostic. The normal exception path never serializes it.
+    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, pyo3::types::PyType>, (String,)) {
+        (py.get_type::<pyo3::types::PyString>(), (self.0.explain(),))
+    }
+}
+
 fn infeasibility_derivation_to_pyerr(
     error: &ommx::InfeasibilityDerivation,
     mut message: String,
 ) -> PyErr {
-    let ommx::InfeasibilityDerivation::Propagation {
-        full_explanation: Some(full),
-        ..
-    } = error
-    else {
+    let ommx::InfeasibilityDerivation::Propagation { trace, .. } = error else {
         return InfeasibleDetected::new_err(message);
     };
+    if !trace.is_abbreviated() {
+        return InfeasibleDetected::new_err(message);
+    }
     message.push_str("\nCall exception.explain() for the full propagation trace.");
     with_diagnostic_attributes(InfeasibleDetected::new_err(message), |value| {
-        value.setattr("_full_explanation", full)
+        value.setattr(
+            "_propagation_trace",
+            Py::new(value.py(), PropagationTrace(trace.clone()))?,
+        )
     })
 }
 

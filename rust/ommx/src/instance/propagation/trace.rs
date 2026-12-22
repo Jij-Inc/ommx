@@ -1,13 +1,95 @@
-//! Render propagation only after a contradiction. Limits apply to the display,
-//! never to the history or to the final conflicting constraint.
-use super::{PropagatedFixing, Propagation, PropagationReason, VariableID};
-use crate::{ConstraintID, InfeasibleDetected, Instance};
-use std::fmt::Write;
+//! Reconstruct evidence only on failure. During a consuming rewrite the
+//! current family's inactive rows still live inside the collection callback.
+use super::{Propagation, PropagationStep};
+use crate::{
+    v1::State, ConstraintID, InactiveConstraintMetadata, InfeasibilityDerivation,
+    InfeasibleDetected, Instance, OneHotConstraint, OneHotConstraintID, PropagationDiagnostic,
+    PropagationTrace, Sos1Constraint, Sos1ConstraintID,
+};
+use std::collections::{BTreeMap, HashSet};
 
-const MAX_STEPS: usize = 10;
-const FIRST_STEPS: usize = 3;
-const LAST_STEPS: usize = 5;
-const MAX_VALUES: usize = 5;
+/// Borrow the consumed rows just long enough to reconstruct the premises.
+/// When a rollback source exists it also contains any members removed by
+/// earlier rounds of simplification.
+pub struct Replay<'a> {
+    pub supplied: &'a State,
+    pub source: Option<&'a Instance>,
+    pub one_hot: &'a BTreeMap<OneHotConstraintID, (OneHotConstraint, InactiveConstraintMetadata)>,
+    pub sos1: &'a BTreeMap<Sos1ConstraintID, (Sos1Constraint, InactiveConstraintMetadata)>,
+}
+
+impl<'a> Replay<'a> {
+    pub fn new(instance: &'a Instance, supplied: &'a State, source: Option<&'a Instance>) -> Self {
+        Self {
+            supplied,
+            source,
+            one_hot: instance.inactive_one_hot_constraints(),
+            sos1: instance.inactive_sos1_constraints(),
+        }
+    }
+
+    fn history(&self, propagation: &Propagation) -> Box<[PropagationDiagnostic]> {
+        // A fixing is inserted exactly once. A member already supplied or
+        // introduced by an earlier step is a premise. Every other member of
+        // a consumed SOS1/OneHot row is fixed simultaneously by this step.
+        // Read canonical values from the expanded state, never the raw input.
+        let mut derived = HashSet::new();
+        propagation
+            .journal
+            .iter()
+            .map(|&step| {
+                let members = match step {
+                    PropagationStep::Sos1(id) => {
+                        &self
+                            .source
+                            .and_then(|s| s.active_sos1_constraints().get(&id))
+                            .unwrap_or_else(|| &self.sos1[&id].0)
+                            .variables
+                    }
+                    PropagationStep::OneHot(id) => {
+                        &self
+                            .source
+                            .and_then(|s| s.active_one_hot_constraints().get(&id))
+                            .unwrap_or_else(|| &self.one_hot[&id].0)
+                            .variables
+                    }
+                };
+                let mut premises = Vec::new();
+                let mut outputs = Vec::new();
+                for &id in members {
+                    let raw_id = id.into_inner();
+                    if self.supplied.entries.contains_key(&raw_id) || !derived.insert(id) {
+                        premises.push((id, propagation.expanded.entries[&raw_id]));
+                    } else {
+                        outputs.push(id);
+                    }
+                }
+                let premises = premises.into_boxed_slice();
+                match step {
+                    PropagationStep::Sos1(id) => PropagationDiagnostic::Sos1 {
+                        id,
+                        premises,
+                        fixed_to_zero: outputs.into_boxed_slice(),
+                    },
+                    PropagationStep::OneHot(id) => match outputs.as_slice() {
+                        &[last] if propagation.expanded.entries[&last.into_inner()] == 1.0 => {
+                            PropagationDiagnostic::OneHotLastRemaining {
+                                id,
+                                premises,
+                                fixed_to_one: last,
+                            }
+                        }
+                        _ => PropagationDiagnostic::OneHotSelected {
+                            id,
+                            premises,
+                            fixed_to_zero: outputs.into_boxed_slice(),
+                        },
+                    },
+                }
+            })
+            .collect()
+    }
+}
 
 impl Propagation {
     /// Restore the source row identity when an indicator was promoted.
@@ -15,190 +97,49 @@ impl Propagation {
         &self,
         id: ConstraintID,
         reason: InfeasibleDetected,
-        source: Option<&Instance>,
+        replay: Replay<'_>,
     ) -> crate::Error {
         if let Some(indicator) = self.promoted.get(&id) {
-            let row =
-                source.and_then(|s| s.indicator_constraint_collection.active().get(indicator));
-            return self.with_context(
-                reason.into(),
-                indicator,
-                source,
-                row.map(ToString::to_string),
-            );
+            let original = replay
+                .source
+                .and_then(|s| s.indicator_constraint_collection.active().get(indicator))
+                .map(ToString::to_string);
+            return self.with_context(reason.into(), indicator, replay, original);
         }
-        let row = source.and_then(|s| s.constraint_collection.active().get(&id));
-        self.with_context(reason.into(), id, source, row.map(ToString::to_string))
+        let original = replay
+            .source
+            .and_then(|s| s.constraint_collection.active().get(&id))
+            .map(ToString::to_string);
+        self.with_context(reason.into(), id, replay, original)
     }
 
-    /// Attach the fixing history only to a mathematical contradiction.
     pub fn with_context(
         &self,
         error: crate::Error,
         id: impl std::fmt::Debug,
-        source: Option<&Instance>,
+        replay: Replay<'_>,
         original: Option<String>,
     ) -> crate::Error {
-        if !error.is::<crate::InfeasibleDetected>() {
+        if !error.is::<InfeasibleDetected>() {
             return error;
         }
-        let conflict = match original {
-            Some(row) => format!("{id:?}  {row}"),
-            None => format!("{id:?}"),
-        };
-        let Some(history) = self.history() else {
-            return error.context(format!("Partial evaluation failed at {conflict}"));
-        };
         let heading = format!("Partial evaluation failed at {id:?}");
-        let (steps, full_steps) = self.trace(&history, source);
-        let full_explanation = full_steps.map(|full| {
-            format!("{heading}: Propagation: {full}\n  Conflict in {conflict}: {error:#}")
-        });
+        if self.journal.is_empty() {
+            return error.context(match original {
+                Some(row) => format!("{heading}  {row}"),
+                None => heading,
+            });
+        }
+        let trace = PropagationTrace::new(
+            replay.history(self),
+            format!("{id:?}"),
+            original,
+            format!("{error:#}"),
+        );
         error
-            .context(format!("{steps}\n  Conflict in {conflict}"))
-            .context(crate::InfeasibilityDerivation::Propagation {
-                history,
-                full_explanation,
+            .context(InfeasibilityDerivation::Propagation {
+                trace: trace.into(),
             })
             .context(heading)
-    }
-
-    /// Return the displayed trace and, only if it differs, the complete trace.
-    fn trace(
-        &self,
-        history: &[PropagatedFixing],
-        source: Option<&Instance>,
-    ) -> (String, Option<String>) {
-        // Each consumed row contributes one group of simultaneous fixings.
-        let groups = || history.chunk_by(|a, b| a.reason == b.reason);
-        let count = groups().count();
-        let mut full = String::new();
-        // Allocate a second buffer only at the first omission. The summary
-        // prefix up to that point is identical to the full trace.
-        let mut summary = None;
-
-        for (index, group) in groups().enumerate() {
-            let (row, members) = match group[0].reason {
-                PropagationReason::Sos1(id) => (
-                    format!("{id:?}"),
-                    source
-                        .and_then(|s| s.sos1_constraint_collection.active().get(&id))
-                        .map(|row| &row.variables),
-                ),
-                PropagationReason::OneHot(id) => (
-                    format!("{id:?}"),
-                    source
-                        .and_then(|s| s.one_hot_constraint_collection.active().get(&id))
-                        .map(|row| &row.variables),
-                ),
-                PropagationReason::Indicator(id) => (format!("{id:?}"), None),
-            };
-            // Both lists are sorted by variable ID. Exclude all simultaneous
-            // outputs from the premises, including outputs hidden in the summary.
-            let mut outputs = group.iter().peekable();
-            let premises = members
-                .into_iter()
-                .flatten()
-                .filter_map(|id| {
-                    if outputs
-                        .next_if(|fixing| fixing.variable_id == *id)
-                        .is_some()
-                    {
-                        return None;
-                    }
-                    self.expanded
-                        .entries
-                        .get(&id.into_inner())
-                        .map(|&value| (*id, value))
-                })
-                .collect::<Vec<_>>();
-            let hidden = count > MAX_STEPS && (FIRST_STEPS..count - LAST_STEPS).contains(&index);
-            let wide = premises.len() > MAX_VALUES || group.len() > MAX_VALUES;
-            if hidden || wide {
-                summary.get_or_insert_with(|| full.clone());
-            }
-            let start = full.len();
-            write_step(&mut full, index, &row, &premises, group, false);
-            let Some(summary) = &mut summary else {
-                continue;
-            };
-            if hidden {
-                if index == FIRST_STEPS {
-                    write!(
-                        summary,
-                        "\n  ... {} steps omitted ...",
-                        count - FIRST_STEPS - LAST_STEPS
-                    )
-                    .unwrap();
-                }
-            } else if wide {
-                write_step(summary, index, &row, &premises, group, true);
-            } else {
-                summary.push_str(&full[start..]);
-            }
-        }
-
-        let fixings = format!(
-            "{} additional fixing{}",
-            history.len(),
-            if history.len() == 1 { "" } else { "s" }
-        );
-        if let Some(summary) = summary {
-            let heading = format!(
-                "{count} step{}, {fixings}",
-                if count == 1 { "" } else { "s" }
-            );
-            (
-                format!("{heading}{summary}"),
-                Some(format!("{heading}{full}")),
-            )
-        } else {
-            (format!("{fixings}{full}"), None)
-        }
-    }
-}
-
-fn write_step(
-    text: &mut String,
-    index: usize,
-    row: &str,
-    premises: &[(VariableID, f64)],
-    outputs: &[PropagatedFixing],
-    abbreviate: bool,
-) {
-    write!(text, "\n  {}. {row}  ", index + 1).unwrap();
-    if !premises.is_empty() {
-        // The largest magnitude is the selected member for SOS1 and OneHot
-        // when there is one. Keep it even when its ID sorts after the cutoff.
-        let mut visible = premises.len();
-        let mut last = visible - 1;
-        if abbreviate && visible > MAX_VALUES {
-            visible = MAX_VALUES;
-            last = visible - 1;
-            for i in visible..premises.len() {
-                if premises[i].1.abs() > premises[last].1.abs() {
-                    last = i;
-                }
-            }
-        }
-        for &(id, value) in &premises[..visible - 1] {
-            write!(text, "x{id} = {value}, ").unwrap();
-        }
-        let (id, value) = premises[last];
-        write!(text, "x{id} = {value}").unwrap();
-        if visible < premises.len() {
-            write!(text, ", ... (+{} more)", premises.len() - visible).unwrap();
-        }
-        text.push_str("  =>  ");
-    }
-    for (i, fixing) in outputs.iter().enumerate() {
-        if abbreviate && i == MAX_VALUES {
-            write!(text, ", ... (+{} more)", outputs.len() - i).unwrap();
-            break;
-        }
-        if i > 0 {
-            text.push_str(", ");
-        }
-        write!(text, "x{} = {}", fixing.variable_id, fixing.value).unwrap();
     }
 }

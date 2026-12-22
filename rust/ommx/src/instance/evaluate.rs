@@ -454,8 +454,9 @@ impl Evaluate for Instance {
     /// The error context identifies the row or variable.
     /// Invalid inputs and arithmetic failures are separate errors. Any error
     /// leaves the instance unchanged. Success does not imply feasibility.
-    /// Inspect the history in [`crate::InfeasibilityDerivation::Propagation`] to trace
-    /// additional fixings from the input state to the contradiction.
+    /// Inspect the trace in [`crate::InfeasibilityDerivation::Propagation`] for
+    /// the rule applications and their simultaneous fixings. Use
+    /// [`crate::PropagationTrace::explain`] to render the complete explanation.
     ///
     /// Once one SOS1 member is classified as nonzero, propagation fixes every
     /// remaining unfixed member to exactly zero, including continuous variables.

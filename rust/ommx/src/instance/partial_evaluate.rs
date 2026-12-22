@@ -12,7 +12,7 @@ use super::{
         canonicalize_state_value, canonicalize_supplied_state_values,
         dependent_function_evaluation_error, ensure_state_value_is_finite, values_are_consistent,
     },
-    propagation::Propagation,
+    propagation::{Propagation, Replay},
     Instance,
 };
 use crate::{
@@ -129,6 +129,9 @@ impl Instance {
     /// row or a propagated fixing outside a variable's domain returns
     /// [`crate::InfeasibleDetected`] in the error chain. SOS1 propagates exact
     /// zeros even for continuous variables. Success does not prove feasibility.
+    /// A [`crate::PropagationTrace`] owns the premises and conclusions of
+    /// each applied rule as it ran, including rows simplified in earlier rounds.
+    /// The original text of a substituted regular row may no longer be available.
     pub fn into_partial_evaluated(mut self, state: &v1::State, atol: ATol) -> Result<Self> {
         self.partial_evaluate_in_place(state, atol)?;
         Ok(self)
@@ -156,7 +159,7 @@ impl Instance {
         source: Option<&Instance>,
     ) -> Result<()> {
         let expanded = prepare_state(self, state, atol)?;
-        let propagation = Propagation::run(self, expanded, atol, source)?;
+        let propagation = Propagation::run(self, state, expanded, atol, source)?;
 
         // Store fixed values in the decision-variable table. Values for
         // dependent keys are consistency assertions checked during dependency
@@ -206,7 +209,12 @@ impl Instance {
                 variable: variable.clone(),
                 atol,
             };
-            return Err(propagation.with_context(conflict.into(), id, source, None));
+            return Err(propagation.with_context(
+                conflict.into(),
+                id,
+                Replay::new(self, state, source),
+                None,
+            ));
         }
         let normalized_state = self.normalize_constant_dependencies(dependent_assertions, atol)?;
 
@@ -222,7 +230,7 @@ impl Instance {
             }
         }
         if let Some((id, reason)) = conflict {
-            return Err(propagation.constraint_error(id, reason, source));
+            return Err(propagation.constraint_error(id, reason, Replay::new(self, state, source)));
         }
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.

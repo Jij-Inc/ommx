@@ -3,7 +3,7 @@ use crate::instance::fixtures::binary_chain;
 use crate::{
     coeff, linear, quadratic, random::arbitrary_split_state, v1::State, ATol, Constraint,
     DecisionVariable, Evaluate, InfeasibilityDerivation, InfeasibleDetected, Instance,
-    OneHotConstraint, PropagationReason, Sense, Sos1Constraint,
+    OneHotConstraint, PropagationDiagnostic, Sense, Sos1Constraint,
 };
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -326,13 +326,14 @@ proptest! {
                     if fixed.entries.contains_key(&1) {
                         prop_assert!(derivation.is_none());
                     } else {
-                        let Some(InfeasibilityDerivation::Propagation { history, .. }) = derivation else {
+                        let Some(InfeasibilityDerivation::Propagation { trace }) = derivation else {
                             return Err(TestCaseError::fail("missing SOS1 propagation"));
                         };
-                        prop_assert_eq!(history.len(), 1);
-                        prop_assert_eq!(history[0].variable_id, 1.into());
-                        prop_assert_eq!(history[0].value, 0.0);
-                        prop_assert_eq!(history[0].reason, PropagationReason::Sos1(7.into()));
+                        prop_assert_eq!(trace.history(), &[PropagationDiagnostic::Sos1 {
+                            id: 7.into(),
+                            premises: Box::new([(0.into(), 1.0)]),
+                            fixed_to_zero: Box::new([1.into()]),
+                        }]);
                     }
                 }
             } else {
@@ -383,19 +384,35 @@ fn abbreviated_trace_preserves_the_full_conflict_on_both_paths() {
             .into_partial_evaluated(&fixed, atol)
             .unwrap_err(),
     ] {
-        let InfeasibilityDerivation::Propagation {
-            history,
-            full_explanation,
-        } = error.downcast_ref::<InfeasibilityDerivation>().unwrap();
+        let InfeasibilityDerivation::Propagation { trace } =
+            error.downcast_ref::<InfeasibilityDerivation>().unwrap();
         assert!(error.is::<InfeasibleDetected>());
         let summary = format!("{error:#}");
-        let full = full_explanation.as_ref().unwrap();
+        assert!(trace.is_abbreviated());
+        let history = trace.history();
+        let full = trace.explain();
         assert!(summary.contains("... 3 steps omitted ..."));
         assert!(!full.contains("omitted"));
         assert_eq!(history.len(), 11);
         for (i, fixing) in history.iter().enumerate() {
             let id = 10 - i;
-            assert_eq!(fixing.variable_id, (id as u64).into());
+            let variable = (id as u64).into();
+            let previous = ((id + 1) as u64).into();
+            let row = (id as u64).into();
+            let expected = if i % 2 == 0 {
+                PropagationDiagnostic::OneHotLastRemaining {
+                    id: row,
+                    premises: Box::new([(previous, 0.0)]),
+                    fixed_to_one: variable,
+                }
+            } else {
+                PropagationDiagnostic::OneHotSelected {
+                    id: row,
+                    premises: Box::new([(previous, 1.0)]),
+                    fixed_to_zero: Box::new([variable]),
+                }
+            };
+            assert_eq!(fixing, &expected);
             let step = format!("  {}. OneHotConstraintID({id})", i + 1);
             assert!(full.contains(&step));
             assert_eq!(summary.contains(&step), !(3..6).contains(&i));
@@ -410,27 +427,52 @@ fn abbreviated_trace_preserves_the_full_conflict_on_both_paths() {
 // reason for each new bit must already hold at that point in the derivation.
 fn replay_binary_chain(u: &State, error: &crate::Error) -> State {
     let mut state = u.clone();
-    let Some(InfeasibilityDerivation::Propagation { history, .. }) = error.downcast_ref() else {
+    let Some(InfeasibilityDerivation::Propagation { trace }) = error.downcast_ref() else {
         return state;
     };
-    assert!(!history.is_empty());
-    for fixing in history {
-        let id = fixing.variable_id.into_inner();
-        match fixing.reason {
-            PropagationReason::Sos1(row) => {
-                assert_eq!(row, 7.into());
-                assert!(id <= 1);
-                assert_eq!(state.entries[&(1 - id)], 1.0);
-                assert_eq!(fixing.value, 0.0);
+    assert!(!trace.history().is_empty());
+    for step in trace.history() {
+        let (id, premises, value) = match step {
+            PropagationDiagnostic::Sos1 {
+                id,
+                premises,
+                fixed_to_zero,
+            } => {
+                assert_eq!(*id, 7.into());
+                assert_eq!(fixed_to_zero.len(), 1);
+                let output = fixed_to_zero[0].into_inner();
+                assert!(output <= 1);
+                assert_eq!(premises.as_ref(), &[((1 - output).into(), 1.0)]);
+                (output, premises, 0.0)
             }
-            PropagationReason::OneHot(row) => {
-                assert_eq!(row, 8.into());
-                assert!((1..=2).contains(&id));
-                assert_eq!(fixing.value, 1.0 - state.entries[&(3 - id)]);
+            PropagationDiagnostic::OneHotSelected {
+                id,
+                premises,
+                fixed_to_zero,
+            } => {
+                assert_eq!(*id, 8.into());
+                assert_eq!(fixed_to_zero.len(), 1);
+                let output = fixed_to_zero[0].into_inner();
+                assert!((1..=2).contains(&output));
+                assert_eq!(premises.as_ref(), &[((3 - output).into(), 1.0)]);
+                (output, premises, 0.0)
             }
-            other => panic!("unexpected reason: {other:?}"),
+            PropagationDiagnostic::OneHotLastRemaining {
+                id,
+                premises,
+                fixed_to_one,
+            } => {
+                assert_eq!(*id, 8.into());
+                let output = fixed_to_one.into_inner();
+                assert!((1..=2).contains(&output));
+                assert_eq!(premises.as_ref(), &[((3 - output).into(), 0.0)]);
+                (output, premises, 1.0)
+            }
+        };
+        for &(input, expected) in premises.iter() {
+            assert_eq!(state.entries[&input.into_inner()], expected);
         }
-        assert!(state.entries.insert(id, fixing.value).is_none());
+        assert!(state.entries.insert(id, value).is_none());
     }
     state
 }
