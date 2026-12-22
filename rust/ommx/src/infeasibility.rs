@@ -74,7 +74,7 @@ pub enum InfeasibleDetected {
 impl InfeasibleDetected {
     /// Report infeasibility proven when fixed values contradict the model's
     /// constraints or variable domains.
-    pub fn fixed_values(reason: impl Into<String>) -> Self {
+    pub(crate) fn fixed_values(reason: impl Into<String>) -> Self {
         Self::FixedValues {
             reason: reason.into(),
         }

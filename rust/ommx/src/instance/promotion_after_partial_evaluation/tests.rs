@@ -367,6 +367,84 @@ fn fixes_implied_by_both_promotions_can_be_applied_together() {
     });
 }
 
+/// Member 1 of the first row is the selector of member 2 in the second row.
+#[test]
+fn a_member_can_be_the_selector_of_another_member() {
+    let linked = |selector: u64, link: Option<u64>| Claim::FreshOrSelectorIfUsedElsewhere {
+        selector: selector.into(),
+        upper_link: link.map(Into::into),
+        lower_link: None,
+    };
+    for (upper, link) in [(1., Some(101)), (0., None)] {
+        let member = Dv::new(Kind::Integer, Bound::new(0., 1.).unwrap(), ATol::default());
+        let selector = Dv::new(
+            Kind::Binary,
+            Bound::new(0., upper).unwrap(),
+            ATol::default(),
+        );
+        let vars = [(1, selector.unwrap()), (2, member.unwrap())]
+            .into_iter()
+            .chain([3, 4, 11].map(|id| (id, Dv::binary())));
+        let mut rows = vec![
+            (100, vec![(11, 1.), (3, 1.), (4, 1.)], -1.),
+            (200, vec![(1, 1.), (4, 1.)], -1.),
+            (201, vec![(2, 1.), (1, -1.)], 0.),
+        ];
+        rows.extend(link.map(|id| (id, vec![(1, 1.), (11, -1.)], 0.)));
+        let model = instance(
+            &[(2, 1.)],
+            vars,
+            &rows,
+            Constraint::less_than_or_equal_to_zero,
+        );
+        let request = [
+            (
+                100.into(),
+                [
+                    (1.into(), linked(11, link)),
+                    (3.into(), Claim::Reused),
+                    (4.into(), Claim::Reused),
+                ]
+                .into(),
+            ),
+            (
+                200.into(),
+                [(2.into(), linked(1, Some(201))), (4.into(), Claim::Reused)].into(),
+            ),
+        ]
+        .into();
+        check_sos1((model, request), SameSolutions);
+    }
+}
+
+#[test]
+fn an_entry_reports_what_its_own_rows_imply() {
+    let atol = ATol::default();
+    let fix = |model: Instance, values: &[(u64, f64)]| {
+        let state = State::from_iter(values.iter().copied());
+        model.into_partial_evaluated(&state, atol).unwrap()
+    };
+
+    // Member 3 has the domain {1}, so member 1 of the same row cannot be 1.
+    let (model, request) = one_hot(&one_hot_rows([1.; 3]), 1.);
+    let report = fix(model, &[(1, 1.)]).promote_one_hot_after_partial_evaluation(&request, atol);
+    assert!(matches!(report[&10.into()], Infeasible(_)), "{report:?}");
+
+    // Selector 13 is off, so its link forces member 1 to 0; member 3 is still promoted.
+    let rows = sos1_rows([0., 1.], 1.);
+    let (model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
+    let report =
+        fix(model.clone(), &[(13, 0.)]).promote_sos1_big_m_after_partial_evaluation(&request, atol);
+    let entry = &report[&200.into()];
+    assert!(matches!(entry, Promoted { .. }), "{report:?}");
+    assert_eq!(entry.implied_fixed_values(), Some(&[(1.into(), 0.)].into()));
+
+    // Members 1 and 2 need both selectors of the first row.
+    let report =
+        fix(model, &[(1, 1.), (2, 1.)]).promote_sos1_big_m_after_partial_evaluation(&request, atol);
+    assert!(matches!(report[&100.into()], Infeasible(_)), "{report:?}");
+}
+
 fn without_ids<Id>(
     report: PromotionReport<Id>,
 ) -> impl Iterator<Item = (ConstraintID, PromotionOutcome<()>)> {
@@ -425,7 +503,18 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let mut actual = model.clone();
     let report = actual.promote_sos1_big_m_after_partial_evaluation(&request, atol);
     assert_eq!(implied_fixed_values(&report).count(), 0);
-    let expected = model.promote_sos1_big_m(&request);
+    // The selectors are private to their formulations.
+    let mut fresh = request.clone();
+    for claim in fresh.values_mut().flat_map(BTreeMap::values_mut) {
+        if let Some((selector, [upper_link, lower_link])) = linked_selector(*claim) {
+            *claim = Claim::Fresh {
+                selector,
+                upper_link,
+                lower_link,
+            };
+        }
+    }
+    let expected = model.promote_sos1_big_m(&fresh);
     assert_eq!(actual, model);
     assert_eq!(
         promoted(&report),
