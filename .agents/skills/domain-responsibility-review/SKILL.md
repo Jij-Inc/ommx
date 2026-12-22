@@ -79,9 +79,26 @@ scope, or invariant ownership, keep this order explicit throughout the work:
    - Check dynamic and sealed views against the same domain model.
    - Check lock scopes against domain ownership: keep mutexes only around the shared state protected by that owner, and move slow I/O, registry writes, or storage writes outside the lock when the final owner mutation can still enforce the invariant.
 
-5. Write findings in domain terms.
-   - Lead each finding with the broken responsibility or invariant.
-   - Then point to the concrete code path and explain how the operation can violate that domain rule.
+5. Review necessity from the implementation back to the domain.
+   - Revisit the diff independently of the design rationale. Start with the
+     structures the change introduces or relies on, including private helpers,
+     branches, and intermediate state. Ask what would break if each were
+     removed, simplified, or kept inside its owner.
+   - Trace actual producers and consumers to the operation or invariant that
+     requires this structure. A caller may only forward data. Ask why it needs
+     to know the representation and which owner could handle it instead.
+   - For retained or discarded state, follow the information to its last
+     required use. What lets this step forget it safely? Consider later
+     consumers on both success and failure paths.
+   - Revisit the original domain analysis if these questions expose a missing
+     assumption. Look for a reachable sequence that breaks it and check
+     whether the cited test exercises that sequence.
+
+6. Write findings in domain terms.
+   - For a defect, lead with the broken responsibility or invariant and show
+     the concrete path that violates it.
+   - For a simplification, identify what can go away and explain why the
+     remaining design still meets the same obligations.
    - Proposed fixes should name the owning abstraction and route the operation through it.
    - If the task is addressing review feedback rather than writing a review, keep the workflow self-contained: read the exact comment and surrounding diff, reconstruct the reviewer concern, search for sibling defects, and fix the responsibility boundary rather than only the commented line.
 
