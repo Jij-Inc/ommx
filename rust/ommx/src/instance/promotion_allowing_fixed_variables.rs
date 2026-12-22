@@ -69,6 +69,10 @@ impl Instance {
     /// infeasible here. If it is 0.5 or more, requests with fixed variables are
     /// [`PromotionOutcome::Rejected`].
     ///
+    /// As with [`Self::promote_one_hot`], promotion may exclude points that
+    /// satisfy a constraint only within `atol`. Fixing further variables can then
+    /// fail although such a point exists.
+    ///
     /// # Errors
     ///
     /// An error that downcasts to [`InfeasibleDetected`] means that the instance
@@ -113,9 +117,10 @@ impl Instance {
     /// `request` has the same form as for [`Self::promote_sos1_big_m`], and
     /// may include fixed members and selectors. When a formulation is promoted, a
     /// [`Fresh`](crate::Sos1BigMSelectorClaim::Fresh) selector takes the place of
-    /// its member in the SOS1 constraint if the member is fixed or the selector
-    /// is also used outside the cardinality constraint and the links of that member.
-    /// The links then stay active, and `downgrade_reason` says why.
+    /// its member in the SOS1 constraint if the selector is also used outside the
+    /// cardinality constraint and the links of that member. The links then stay
+    /// active, and `downgrade_reason` says why. Any other `Fresh` selector whose
+    /// member is fixed may be fixed too.
     ///
     /// Infeasible requests, the fixing of further variables, `atol`, and errors
     /// are handled as in [`Self::promote_one_hot_allowing_fixed_variables`].
@@ -181,6 +186,9 @@ impl Instance {
             report.insert(id, outcome);
         }
         for (row, result) in promote(self, pending) {
+            if result.is_err() {
+                implied.remove(&row);
+            }
             let promoted = |id| Promoted {
                 id,
                 downgrade_reason: downgrade_reasons.remove(&row).flatten(),
@@ -329,7 +337,7 @@ impl Instance {
             .iter()
             .any(|(&x, &claim)| fixed(x).is_some() || fixed(selector_id(x, claim)).is_some())
         {
-            return Ok(Some(self.replace_members(id, claims, usage)));
+            return Ok(self.replace_members(id, claims, usage, atol, fixes));
         }
         let row = self.linear_row(id, Equality::LessThanOrEqualToZero)?;
         let selectors: VariableIDSet = claims.iter().map(|(&x, &c)| selector_id(x, c)).collect();
@@ -388,47 +396,60 @@ impl Instance {
                 self.fix(fixes, x, 0.0, atol)?;
             }
         }
-        Ok((!selectors_determined && !remaining.is_empty())
-            .then(|| self.replace_members(id, &remaining, usage)))
+        if selectors_determined || remaining.is_empty() {
+            return Ok(None);
+        }
+        Ok(self.replace_members(id, &remaining, usage, atol, fixes))
     }
 
-    // For each `Fresh` claim whose member is fixed or whose selector has active
-    // uses outside the cardinality row and claimed links, claim the selector
-    // itself as a `Reused` member and record why in `downgrade_reason`.
+    // For each `Fresh` claim whose selector has active uses outside the
+    // cardinality row and claimed links, claim the selector itself as a `Reused`
+    // member and record why in `downgrade_reason`. Otherwise, if the member is
+    // fixed, its selector has no further use, so turn it off. It is still claimed,
+    // because it remains in the cardinality row until `fixes` are applied.
     fn replace_members(
         &self,
         row: ConstraintID,
         claims: &Claims,
         usage: &SelectorUsage,
-    ) -> Reduced<Claims> {
+        atol: ATol,
+        fixes: &mut ImpliedFixedValues,
+    ) -> Option<Reduced<Claims>> {
         let mut request = Claims::new();
         let mut reasons = Vec::new();
         for (&x, &claim) in claims {
-            let cause = linked_selector(claim).and_then(|(y, [upper, lower])| {
-                if self.fixed_decision_variable_value(x).is_some() {
-                    return Some((y, format!("{x:?} is fixed")));
+            let Some((y, [upper, lower])) = linked_selector(claim) else {
+                request.insert(x, claim);
+                continue;
+            };
+            let own_rows = SolverUseExcept {
+                regular_constraints: [Some(row), upper, lower].into_iter().flatten().collect(),
+                ..Default::default()
+            };
+            if let Some(usage) = usage.get(&y).filter(|u| u.is_active_except(&own_rows)) {
+                let uses = uses(usage, &own_rows);
+                reasons.push(format!(
+                    "{y:?} replaces {x:?} because {y:?} is also used in {uses}"
+                ));
+                request.insert(y, Claim::Reused);
+            } else if self.fixed_decision_variable_value(x).is_some() {
+                // This is a choice, so a selector that cannot be 0 is no contradiction.
+                let selector = &self.decision_variables()[&y];
+                if selector.check_value_consistency(y, 0.0, atol).is_ok() {
+                    fixes.insert(y, 0.0);
                 }
-                let own_rows = SolverUseExcept {
-                    regular_constraints: [Some(row), upper, lower].into_iter().flatten().collect(),
-                    ..Default::default()
-                };
-                let usage = usage.get(&y).filter(|u| u.is_active_except(&own_rows))?;
-                Some((
-                    y,
-                    format!("{y:?} is also used in {}", uses(usage, &own_rows)),
-                ))
-            });
-            if let Some((y, cause)) = cause {
-                reasons.push(format!("{y:?} replaces {x:?} because {cause}"));
                 request.insert(y, Claim::Reused);
             } else {
                 request.insert(x, claim);
             }
         }
-        Reduced {
+        if !request.is_empty() && request.keys().all(|v| fixes.contains_key(v)) {
+            return None;
+        }
+        Some(Reduced {
             request,
             downgrade_reason: (!reasons.is_empty()).then(|| reasons.join("; ")),
-        }
+        })
     }
 
     // True when `y = 0` and a claimed link (together with `x`'s domain) force

@@ -431,32 +431,75 @@ fn an_entry_reports_what_its_own_rows_imply() {
     assert!(matches!(entry, Promoted { .. }), "{report:?}");
     assert_eq!(after.fixed_decision_variable_value(1.into()), Some(0.));
 
-    // Fixed member 2 is replaced by selector 12; using selector 11 in the
-    // objective also downgrades member 1 to selector 11.
-    let reason = |model: Instance| {
-        let model = fix(model, &[(2, 0.)]);
-        let (_, report) = model
+    // Member 2 is fixed to 0, so its selector 12 is turned off and leaves the SOS1
+    // constraint. Using selector 11 in the objective keeps it in place of member 1.
+    let promote = |model: Instance| {
+        let (after, report) = fix(model, &[(2, 0.)])
             .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
             .unwrap();
-        match &report[&100.into()] {
-            Promoted {
-                downgrade_reason, ..
-            } => downgrade_reason.clone().unwrap(),
-            other => panic!("{other:?}"),
-        }
+        let Promoted {
+            id,
+            downgrade_reason,
+        } = &report[&100.into()]
+        else {
+            panic!("{report:?}")
+        };
+        let members = after.sos1_constraints().active()[id].variables.clone();
+        assert_eq!(after.fixed_decision_variable_value(12.into()), Some(0.));
+        (members, downgrade_reason.clone())
     };
-    let fixed = "VariableID(12) replaces VariableID(2) because VariableID(2) is fixed";
-    assert_eq!(reason(model.clone()), fixed);
+    assert_eq!(promote(model.clone()), ([1.into()].into(), None));
     let mut shared = model.clone();
     shared.set_objective(linear(&[(11, 1.)], 0.)).unwrap();
     let used = "VariableID(11) replaces VariableID(1) because VariableID(11) is also used in the objective";
-    assert_eq!(reason(shared), format!("{used}; {fixed}"));
+    let expected = ([11.into()].into(), Some(used.to_string()));
+    assert_eq!(promote(shared), expected);
 
     // Members 1 and 2 need both selectors of the first row.
     let (_, report) = fix(model, &[(1, 1.), (2, 1.)])
         .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
         .unwrap();
     assert!(matches!(report[&100.into()], Infeasible(_)), "{report:?}");
+}
+
+#[test]
+fn a_rejected_request_fixes_nothing() {
+    let atol = ATol::default();
+    // Member 1 can be negative, but no link forces it to 0 from below.
+    let rows = sos1_rows([0., 1.], 1.);
+    let (model, mut request) = sos1(Kind::Integer, [-1., 1.], &rows, &MEMBER_COSTS);
+    request.retain(|&row, _| row == 100.into());
+    let state = State::from_iter([(2, 0.)]);
+    let model = model.into_partial_evaluated(&state, atol).unwrap();
+    let (after, report) = model
+        .clone()
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    assert!(matches!(report[&100.into()], Rejected(_)), "{report:?}");
+    assert_eq!(after, model);
+}
+
+#[test]
+fn an_unused_selector_that_cannot_be_off_is_no_contradiction() {
+    let atol = ATol::default();
+    let rows = sos1_rows([0., 1.], 1.);
+    let (mut model, mut request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
+    request.retain(|&row, _| row == 100.into());
+    let on = Bound::new(1., 1.).unwrap();
+    model.clip_bounds(&[(12.into(), on)].into(), atol).unwrap();
+    let state = State::from_iter([(2, 0.)]);
+    let model = model.into_partial_evaluated(&state, atol).unwrap();
+    // Selector 12 is on and all others are off.
+    let point = State::from_iter([(1, 0.), (2, 0.), (3, 0.), (11, 0.), (12, 1.), (13, 0.)]);
+    assert!(model.evaluate(&point, atol).unwrap().feasible());
+    let (after, report) = model
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    assert!(!matches!(report[&100.into()], Infeasible(_)), "{report:?}");
+    assert!(
+        after.evaluate(&point, atol).unwrap().feasible(),
+        "{report:?}"
+    );
 }
 
 #[test]
