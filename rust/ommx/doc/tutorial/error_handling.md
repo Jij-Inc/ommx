@@ -25,7 +25,7 @@ arrived as `ommx::Error`) or by direct pattern matching (when an API
 returns the typed error directly):
 
 - [`InfeasibleDetected`](crate::InfeasibleDetected) — a constraint function bound
-  or the model's fixed values prove that the instance has no feasible point. The
+  or fixed variable values prove that the instance has no feasible point. The
   reason enum and its payloads are
   non-exhaustive: match known reasons with `..` and retain a fallback arm, or
   downcast to the signal type to handle every infeasibility reason together.

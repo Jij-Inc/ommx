@@ -87,14 +87,14 @@ impl Instance {
     ///
     /// let vars = (1..=3).map(|i| (i.into(), DecisionVariable::binary())).collect();
     /// let row = Constraint::equal_to_zero((((linear!(1) + linear!(2))? + linear!(3))? + coeff!(-1.0))?.into());
-    /// let mut model = Instance::new(Sense::Minimize, linear!(1).into(), vars, [(10.into(), row)].into())?;
+    /// let mut instance = Instance::new(Sense::Minimize, linear!(1).into(), vars, [(10.into(), row)].into())?;
     /// let request = BTreeMap::from([(10.into(), variable_ids!(1, 2, 3))]);
     /// let atol = ATol::default();
     ///
-    /// model.partial_evaluate(&State::from_iter([(1, 1.0)]), atol)?;
-    /// let (model, report) = model.promote_one_hot_after_partial_evaluation(&request, atol)?;
+    /// instance.partial_evaluate(&State::from_iter([(1, 1.0)]), atol)?;
+    /// let (instance, report) = instance.promote_one_hot_after_partial_evaluation(&request, atol)?;
     /// assert!(matches!(report[&10.into()], PromotionOutcome::NoPromotionNeeded));
-    /// assert_eq!(model.fixed_decision_variable_value(2.into()), Some(0.0));
+    /// assert_eq!(instance.fixed_decision_variable_value(2.into()), Some(0.0));
     /// # Ok::<(), ommx::Error>(())
     /// ```
     pub fn promote_one_hot_after_partial_evaluation(
@@ -103,8 +103,8 @@ impl Instance {
         atol: ATol,
     ) -> Result<(Self, PromotionReport<OneHotConstraintID>)> {
         let (report, implied) =
-            self.promote_reduced(request, atol, Self::reduce_one_hot, |model, rows| {
-                model.promote_one_hot(&rows.into_keys().collect())
+            self.promote_reduced(request, atol, Self::reduce_one_hot, |instance, rows| {
+                instance.promote_one_hot(&rows.into_keys().collect())
             });
         self.fix_implied(report, implied, atol)
     }
@@ -140,8 +140,10 @@ impl Instance {
         let (report, implied) = self.promote_reduced(
             request,
             atol,
-            |model, id, claims, atol, fixes| model.reduce_sos1(id, claims, &usage, atol, fixes),
-            |model, rows| model.promote_sos1_big_m(&rows),
+            |instance, id, claims, atol, fixes| {
+                instance.reduce_sos1(id, claims, &usage, atol, fixes)
+            },
+            |instance, rows| instance.promote_sos1_big_m(&rows),
         );
         self.fix_implied(report, implied, atol)
     }
@@ -203,7 +205,7 @@ impl Instance {
         implied: BTreeMap<ConstraintID, ImpliedFixedValues>,
         atol: ATol,
     ) -> Result<(Self, PromotionReport<Id>)> {
-        // Fixing could fail on an infeasible model, and the error would replace the report.
+        // Fixing could fail on an infeasible instance, and the error would replace the report.
         let infeasible = |outcome: &_| matches!(outcome, PromotionOutcome::Infeasible(_));
         if report.values().any(infeasible) {
             return Ok((self, report));
