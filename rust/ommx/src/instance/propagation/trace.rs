@@ -2,9 +2,9 @@
 //! current family's inactive rows still live inside the collection callback.
 use super::{Propagation, PropagationStep};
 use crate::{
-    Constraint, ConstraintID, InactiveConstraintMetadata, InfeasibilityDerivation,
-    InfeasibleDetected, Instance, OneHotConstraint, OneHotConstraintID, PropagationDiagnostic,
-    PropagationTrace, Sos1Constraint, Sos1ConstraintID, VariableID,
+    InactiveConstraintMetadata, InfeasibilityDerivation, InfeasibleDetected, Instance,
+    OneHotConstraint, OneHotConstraintID, PropagationDiagnostic, PropagationTrace, Sos1Constraint,
+    Sos1ConstraintID, VariableID,
 };
 use itertools::Itertools;
 use std::collections::{BTreeMap, HashSet};
@@ -144,23 +144,13 @@ impl Propagation<'_> {
         Replay::new(instance).with_context(self, reason.into(), id, None)
     }
 
-    /// Report an indicator as it was before its first substitution, even for a late trigger.
     pub fn constraint_error(
         &self,
         instance: &Instance,
-        id: ConstraintID,
-        original: &Constraint,
+        id: impl std::fmt::Debug,
+        original: &impl std::fmt::Display,
         reason: InfeasibleDetected,
     ) -> crate::Error {
-        let replay = Replay::new(instance);
-        if let Some(indicator) = self.promoted.get(&id) {
-            let row = self
-                .original_indicators
-                .get(indicator)
-                .unwrap_or_else(|| &instance.inactive_indicator_constraints()[indicator].0);
-            replay.with_context(self, reason.into(), indicator, Some(row.to_string()))
-        } else {
-            replay.with_context(self, reason.into(), id, Some(original.to_string()))
-        }
+        Replay::new(instance).with_context(self, reason.into(), id, Some(original.to_string()))
     }
 }

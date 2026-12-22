@@ -12,13 +12,14 @@ use super::{
         canonicalize_state_value, canonicalize_supplied_state_values,
         dependent_function_evaluation_error, ensure_state_value_is_finite, values_are_consistent,
     },
-    propagation::Propagation,
+    propagation::{partial_evaluate_inactive_metadata, Propagation},
     Instance,
 };
 use crate::{
-    v1, ATol, AcyclicAssignments, DecisionVariableError, Evaluate, InconsistentDependentValue,
-    InfeasibleDetected, Result, UnknownStateEntries, UnverifiableDependentAssertion, VariableID,
-    VariableIDSet,
+    constraint::InactiveConstraintMetadata, indicator_constraint::IndicatorPartialEvaluateOutcome,
+    v1, ATol, AcyclicAssignments, Constraint, ConstraintID, DecisionVariableError, Evaluate,
+    InconsistentDependentValue, IndicatorConstraint, IndicatorConstraintID, InfeasibleDetected,
+    Result, UnknownStateEntries, UnverifiableDependentAssertion, VariableID, VariableIDSet,
 };
 use std::collections::BTreeMap;
 
@@ -52,6 +53,90 @@ impl ConstantCheck {
         match self {
             Self::NoError => Ok(()),
             Self::EvaluationError(error) | Self::Infeasible(error) => Err(error),
+        }
+    }
+}
+
+/// Indicators cannot derive fixings. Both paths substitute their bodies once,
+/// after all fixings are known, and check promoted rows before allocating IDs.
+struct IndicatorPlan {
+    replacements: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
+    deactivations: BTreeMap<IndicatorConstraintID, InactiveConstraintMetadata>,
+    promotions: Vec<(IndicatorConstraintID, ConstraintID, Constraint)>,
+}
+
+impl IndicatorPlan {
+    fn prepare(
+        instance: &Instance,
+        state: &v1::State,
+        atol: ATol,
+        check: &mut ConstantCheck,
+        report: impl Fn(IndicatorConstraintID, &IndicatorConstraint, InfeasibleDetected) -> crate::Error,
+    ) -> Result<Self> {
+        let mut replacements = BTreeMap::new();
+        let mut deactivations = BTreeMap::new();
+        let mut pending_promotions = Vec::new();
+        for (&id, indicator) in instance.indicator_constraint_collection.active() {
+            match indicator.plan_partial_evaluate(state, atol)? {
+                IndicatorPartialEvaluateOutcome::Unchanged => {}
+                IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
+                    replacements.insert(id, replacement);
+                }
+                IndicatorPartialEvaluateOutcome::Deactivate => {
+                    deactivations.insert(id, partial_evaluate_inactive_metadata());
+                }
+                IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
+                    check.fold_row(&constraint, atol, |reason| report(id, indicator, reason));
+                    pending_promotions.push((id, constraint));
+                }
+            }
+        }
+
+        instance.ensure_constraint_id_capacity(pending_promotions.len())?;
+        let mut promotions = Vec::with_capacity(pending_promotions.len());
+        if !pending_promotions.is_empty() {
+            let first_new_id = instance.maximum_constraint_number().map_or(0, |id| id + 1);
+            for (offset, (indicator_id, constraint)) in pending_promotions.into_iter().enumerate() {
+                let new_id = ConstraintID::from(first_new_id + offset as u64);
+                let mut metadata = partial_evaluate_inactive_metadata();
+                metadata
+                    .parameters
+                    .insert("constraint_id".into(), new_id.into_inner().to_string());
+                deactivations.insert(indicator_id, metadata);
+                promotions.push((indicator_id, new_id, constraint));
+            }
+        }
+
+        Ok(Self {
+            replacements,
+            deactivations,
+            promotions,
+        })
+    }
+
+    fn commit(self, instance: &mut Instance) {
+        instance
+            .indicator_constraint_collection
+            .replace_active_rows(self.replacements)
+            .expect("partial-evaluate plan prepared replacements from active indicator IDs");
+        instance
+            .indicator_constraint_collection
+            .move_active_rows_to_inactive_with_reasons(self.deactivations)
+            .expect("partial-evaluate plan prepared deactivations from active indicator IDs");
+        for (indicator_id, new_id, constraint) in self.promotions {
+            let mut context = instance
+                .indicator_constraint_collection
+                .context()
+                .collect_for(indicator_id);
+            context
+                .provenance
+                .push(crate::constraint::Provenance::IndicatorConstraint(
+                    indicator_id,
+                ));
+            instance
+                .constraint_collection
+                .insert_active_with_context(new_id, constraint, context)
+                .expect("partial-evaluate plan pre-allocated fresh regular constraint IDs");
         }
     }
 }
@@ -217,7 +302,6 @@ impl Instance {
         let normalized_state = self.normalize_constant_dependencies(dependent_assertions, atol)?;
 
         // Regular partial evaluation with normalized fixed values.
-        // Special constraint collections are already handled by propagation — not called again.
         self.objective.partial_evaluate(&normalized_state, atol)?;
         let mut check = ConstantCheck::NoError;
         // Inspect the residual while its original row is still available.
@@ -231,8 +315,19 @@ impl Instance {
                 });
             },
         )?;
-        check.into_result()?;
         self.constraint_collection = rows;
+
+        // Promoted rows already contain the final substitutions. Insert them
+        // after regular rows so they never pass through substitution twice.
+        let indicators = IndicatorPlan::prepare(
+            &self,
+            &normalized_state,
+            atol,
+            &mut check,
+            |id, original, reason| propagation.constraint_error(&self, id, original, reason),
+        )?;
+        check.into_result()?;
+        indicators.commit(&mut self);
         // Reporting expressions retain their source variables. Evaluation
         // populates fixed and dependent values before interpreting them.
 

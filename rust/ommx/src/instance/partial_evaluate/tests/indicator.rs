@@ -1,6 +1,80 @@
 use super::*;
 
 #[test]
+fn indicators_use_the_final_fixings_in_indicator_id_order() {
+    use crate::{Equality, IndicatorTriggerValue, OneHotConstraint, Sos1Constraint};
+
+    // SOS1 fixes x1 in the first round. Only the next OneHot pass fixes x2.
+    // The lower-ID indicator thus triggers later than the one using x0.
+    let indicator = |trigger: u64| {
+        IndicatorConstraint::new(
+            trigger.into(),
+            Equality::EqualToZero,
+            linear!(1).into(),
+            IndicatorTriggerValue::One,
+        )
+    };
+    let source = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(Function::Zero)
+        .decision_variables(BTreeMap::from([
+            (0.into(), DecisionVariable::binary()),
+            (1.into(), DecisionVariable::binary()),
+            (2.into(), DecisionVariable::binary()),
+            (3.into(), DecisionVariable::continuous()),
+        ]))
+        .active_constraints(BTreeMap::new())
+        .active_sos1_constraints(BTreeMap::from([(
+            7.into(),
+            Sos1Constraint::new([0.into(), 1.into()].into()).unwrap(),
+        )]))
+        .active_one_hot_constraints(BTreeMap::from([(
+            8.into(),
+            OneHotConstraint::new([1.into(), 2.into()].into()).unwrap(),
+        )]))
+        .active_indicator_constraints(BTreeMap::from([
+            (9.into(), indicator(2)),
+            (10.into(), indicator(0)),
+            // Substituting x3 before learning x2 = 1 would overflow. The
+            // final trigger is off, so this body must never be substituted.
+            (
+                11.into(),
+                IndicatorConstraint::new(
+                    2.into(),
+                    Equality::EqualToZero,
+                    (coeff!(f64::MAX) * linear!(3)).unwrap().into(),
+                    IndicatorTriggerValue::Zero,
+                ),
+            ),
+        ]))
+        .build()
+        .unwrap();
+    let state = v1::State::from_iter([(0, 1.0), (3, 2.0)]);
+    let mut borrowed = source.clone();
+    borrowed.partial_evaluate(&state, ATol::default()).unwrap();
+    let consumed = source
+        .clone()
+        .into_partial_evaluated(&state, ATol::default())
+        .unwrap();
+    assert_eq!(borrowed, consumed);
+    assert!(borrowed.active_indicator_constraints().is_empty());
+    assert_eq!(borrowed.active_constraints().len(), 2);
+    for (&id, original) in source.active_indicator_constraints() {
+        assert_eq!(&borrowed.inactive_indicator_constraints()[&id].0, original);
+    }
+    for (id, promoted_id) in [(9, 12), (10, 13)] {
+        let row = &borrowed.active_constraints()[&promoted_id.into()];
+        assert!(row.required_ids().is_empty());
+        assert_eq!(
+            borrowed.constraint_context().provenance(promoted_id.into()),
+            &[crate::constraint::Provenance::IndicatorConstraint(
+                id.into()
+            )]
+        );
+    }
+}
+
+#[test]
 fn test_partial_evaluate_indicator_promotion() {
     use crate::{constraint::Equality, DecisionVariable, IndicatorConstraintID};
     use maplit::btreemap;
@@ -425,24 +499,17 @@ fn test_partial_evaluate_indicator_plan_body_only_keeps_indicator_active() {
         .unwrap();
 
     let state = v1::State::from(HashMap::from([(1, 4.0)]));
-    let Some(PartialEvaluatePlan::Replacement {
-        active_indicator_replacements,
-        indicator_deactivations,
-        promoted_constraints,
-        ..
-    }) = PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap()
+    let Some(PartialEvaluatePlan::Replacement { indicators, .. }) =
+        PartialEvaluatePlan::prepare(&instance, &state, ATol::default()).unwrap()
     else {
         panic!("indicator-only shape must use PartialEvaluatePlan::Replacement");
     };
     assert_eq!(
-        active_indicator_replacements
-            .keys()
-            .copied()
-            .collect::<Vec<_>>(),
+        indicators.replacements.keys().copied().collect::<Vec<_>>(),
         vec![changed_id]
     );
-    assert!(indicator_deactivations.is_empty());
-    assert!(promoted_constraints.is_empty());
+    assert!(indicators.deactivations.is_empty());
+    assert!(indicators.promotions.is_empty());
 
     let mut borrowed = instance.clone();
     borrowed.partial_evaluate(&state, ATol::default()).unwrap();

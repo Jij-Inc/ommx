@@ -664,8 +664,8 @@ def test_late_indicator_trigger_explains_the_original_body() -> None:
             )
         },
     )
-    # The first round removes x3 from OneHot and substitutes it into the
-    # indicator body. Only the next round can derive x2 = 1 and trigger it.
+    # OneHot can derive x2 = 1 only after SOS1 fixes x1 = 0 in the first
+    # round. The indicator must still report the original body containing x3.
     with pytest.raises(ommx.InfeasibleDetected) as error:
         instance.partial_evaluate({0: 1, 3: 0})
     full = error.value.explain()

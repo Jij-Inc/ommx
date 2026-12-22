@@ -7,10 +7,8 @@ use trace::Replay;
 
 use super::{evaluate::values_are_consistent, Instance};
 use crate::{
-    constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite,
-    indicator_constraint::IndicatorPartialEvaluateOutcome, v1, ATol, ConstraintID,
-    IndicatorConstraint, IndicatorConstraintID, InfeasibleDetected, OneHotConstraintID,
-    PropagateOutcome, Result, Sos1ConstraintID, VariableID,
+    constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite, v1, ATol,
+    InfeasibleDetected, OneHotConstraintID, PropagateOutcome, Result, Sos1ConstraintID, VariableID,
 };
 use std::collections::BTreeMap;
 
@@ -24,21 +22,17 @@ enum PropagationStep {
 
 /// The expanded state owns the canonical supplied and derived values.
 /// The journal records one ID per productive rule application, in order.
-/// Promotions map new regular rows back to the indicator that produced them.
 /// Pruned members are recorded by ID so earlier simplifications can be explained.
 /// Their canonical values remain in the expanded state.
 pub struct Propagation<'a> {
     supplied: &'a v1::State,
     pruned: BTreeMap<PropagationStep, Vec<VariableID>>,
     expanded: v1::State,
-    promoted: BTreeMap<ConstraintID, IndicatorConstraintID>,
-    // A trigger may become known only after an earlier round rewrote the body.
-    original_indicators: BTreeMap<IndicatorConstraintID, IndicatorConstraint>,
     journal: Vec<PropagationStep>,
 }
 
 impl<'a> Propagation<'a> {
-    /// Run OneHot and SOS1 propagation and apply indicator substitutions.
+    /// Run OneHot and SOS1 propagation to a fixed point.
     ///
     /// This is a fixed-point iteration: each constraint is propagated with the current
     /// state, and any additional variable fixings are merged back into the state.
@@ -55,8 +49,6 @@ impl<'a> Propagation<'a> {
             supplied,
             pruned: BTreeMap::new(),
             expanded,
-            promoted: BTreeMap::new(),
-            original_indicators: BTreeMap::new(),
             journal: Vec::new(),
         };
         let inactive_metadata = partial_evaluate_inactive_metadata();
@@ -125,65 +117,6 @@ impl<'a> Propagation<'a> {
                     })
                 })?;
 
-            // --- Indicator constraints ---
-            let mut promoted_constraints = Vec::new();
-            let max_id_before = instance.maximum_constraint_number();
-            let indicators = std::mem::take(&mut instance.indicator_constraint_collection);
-            instance.indicator_constraint_collection =
-                indicators.rewrite_active_rows_by_value(|id, indicator, _| {
-                    let outcome = indicator.plan_partial_evaluate(&propagation.expanded, atol)?;
-                    Ok(match outcome {
-                        IndicatorPartialEvaluateOutcome::Unchanged => ActiveRowRewrite::Active(indicator),
-                        IndicatorPartialEvaluateOutcome::ReplaceBody(replacement) => {
-                            // Keep the first displaced row only if another round can trigger it.
-                            if propagation.expanded.entries.len() != before {
-                                propagation.original_indicators.entry(id).or_insert(indicator);
-                            }
-                            ActiveRowRewrite::Active(replacement)
-                        }
-                        IndicatorPartialEvaluateOutcome::Deactivate => {
-                            ActiveRowRewrite::Inactive(indicator, inactive_metadata.clone())
-                        }
-                        IndicatorPartialEvaluateOutcome::PromoteToRegular(constraint) => {
-                            let next_offset = promoted_constraints.len() as u64 + 1;
-                            let new_id = ConstraintID::from(match max_id_before {
-                                Some(maximum_id) => {
-                                    maximum_id.checked_add(next_offset).ok_or_else(|| {
-                                        crate::error!(
-                                            { maximum_id, count = next_offset },
-                                            "Cannot allocate {next_offset} consecutive constraint IDs after maximum ID {maximum_id}"
-                                        )
-                                    })?
-                                }
-                                None => next_offset - 1,
-                            });
-                            promoted_constraints.push((id, new_id, constraint));
-                            ActiveRowRewrite::Inactive(
-                                indicator,
-                                promoted_indicator_inactive_metadata(new_id),
-                            )
-                        }
-                    })
-                })?;
-            for (indicator_id, new_id, constraint) in promoted_constraints {
-                propagation.promoted.insert(new_id, indicator_id);
-                // Indicator triggered → promote inner constraint to regular constraint.
-                // Carry over the indicator's context into the regular collection's
-                // store and record the promotion in provenance. The original
-                // context remains owned by the inactive indicator row.
-                let mut context = instance
-                    .indicator_constraint_collection
-                    .context()
-                    .collect_for(indicator_id);
-                context
-                    .provenance
-                    .push(crate::constraint::Provenance::IndicatorConstraint(
-                        indicator_id,
-                    ));
-                instance
-                    .constraint_collection
-                    .insert_active_with_context(new_id, constraint, context)?;
-            }
             if propagation.expanded.entries.len() == before {
                 return Ok(propagation);
             }
@@ -233,14 +166,6 @@ pub fn partial_evaluate_inactive_metadata() -> InactiveConstraintMetadata {
         reason: "ommx.Instance.partial_evaluate".to_string(),
         parameters: Default::default(),
     }
-}
-
-pub fn promoted_indicator_inactive_metadata(new_id: ConstraintID) -> InactiveConstraintMetadata {
-    let mut metadata = partial_evaluate_inactive_metadata();
-    metadata
-        .parameters
-        .insert("constraint_id".to_string(), new_id.into_inner().to_string());
-    metadata
 }
 
 #[test]
