@@ -29,13 +29,17 @@
 //! plan-invariant violation, not request rejection. No path clones the instance
 //! or mutates first and rolls back later.
 
-use super::Instance;
+use super::{
+    analysis::{decision_variable_usage_of_vars, SolverUseExcept},
+    DecisionVariableUsageEntry, Instance,
+};
 use crate::{
     Bound, Bounds, Constraint, ConstraintContext, ConstraintID, Equality, Evaluate, Function,
     InactiveConstraintMetadata, Kind, Linear, LinearMonomial, Sos1Constraint, Sos1ConstraintID,
     VariableID, VariableIDSet,
 };
 use num::ToPrimitive;
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Claimed selector role for one member of an SOS1 Big-M formulation.
@@ -352,12 +356,29 @@ fn canonical_sos1_big_m_cardinality(
 
 impl<'a> Sos1BigMPromotionPlan<'a> {
     fn new(instance: &'a mut Instance, request: &Sos1BigMPromotionRequest) -> Self {
+        // Share one active-formulation traversal across the request; skip it
+        // when `request` is empty.
+        let selector_usage = LazyCell::new(|| {
+            let selectors = request
+                .values()
+                .flat_map(BTreeMap::values)
+                .filter_map(|claim| match claim {
+                    Sos1BigMSelectorClaim::Fresh { selector, .. } => Some(*selector),
+                    Sos1BigMSelectorClaim::Reused => None,
+                })
+                .collect();
+            decision_variable_usage_of_vars(instance, &selectors)
+        });
         let mut candidates = request
             .iter()
             .map(|(&cardinality, claims)| {
                 (
                     cardinality,
-                    instance.build_sos1_big_m_promotion_candidate(cardinality, claims),
+                    instance.build_sos1_big_m_promotion_candidate(
+                        cardinality,
+                        claims,
+                        &selector_usage,
+                    ),
                 )
             })
             .collect::<BTreeMap<_, _>>();
@@ -1153,6 +1174,7 @@ impl Instance {
         &self,
         cardinality_constraint: ConstraintID,
         selector_claims: &BTreeMap<VariableID, Sos1BigMSelectorClaim>,
+        selector_usage: &BTreeMap<VariableID, DecisionVariableUsageEntry>,
     ) -> crate::Result<Sos1BigMPromotionCandidate> {
         if selector_claims.is_empty() {
             crate::bail!("SOS1 Big-M promotion request must contain at least one member");
@@ -1291,6 +1313,7 @@ impl Instance {
         )?;
 
         self.ensure_variables_isolated_for_sos1_promotion(
+            selector_usage,
             &fresh_selector_ids,
             &relaxed_constraint_ids,
         )?;
@@ -1476,24 +1499,26 @@ impl Instance {
     /// Prove that fresh selectors occur in active solver input only in the
     /// regular formulation rows claimed by the request.
     ///
-    /// The active-formulation traversal and its family-typed `Except` visitor
-    /// are the source of truth. [`Instance::decision_variable_usage`] uses the
-    /// same visitor with an empty exception set. The output objective, inactive
+    /// `selector_usage` must hold all active uses of `private_ids` in `self`;
+    /// an absent ID is treated as having none. The output objective, inactive
     /// rows, named functions, and dependency RHS expressions are intentionally
-    /// outside the traversal; they may retain references and observe the
-    /// canonical dependent-selector value during evaluation.
+    /// not active uses; they may retain references and observe the canonical
+    /// dependent-selector value during evaluation.
     fn ensure_variables_isolated_for_sos1_promotion(
         &self,
+        selector_usage: &BTreeMap<VariableID, DecisionVariableUsageEntry>,
         private_ids: &VariableIDSet,
         excluded_regular_constraints: &BTreeSet<ConstraintID>,
     ) -> crate::Result<()> {
-        let except = super::analysis::SolverUseExcept {
+        let except = SolverUseExcept {
             regular_constraints: excluded_regular_constraints.clone(),
             ..Default::default()
         };
-        let active = super::analysis::active_decision_variable_ids_except(self, &except);
         for &id in private_ids {
-            if active.contains(&id) {
+            if selector_usage
+                .get(&id)
+                .is_some_and(|entry| entry.is_active_except(&except))
+            {
                 crate::bail!(
                     { ?id },
                     "Fresh SOS1 selector {id:?} is used by active solver input outside the claimed formulation rows"
@@ -2263,6 +2288,7 @@ mod tests {
                 .build_sos1_big_m_promotion_candidate(
                     cardinality_row_id(),
                     &request[&cardinality_row_id()],
+                    &decision_variable_usage_of_vars(&instance, &[selector_id()].into()),
                 )
                 .unwrap()
         };
