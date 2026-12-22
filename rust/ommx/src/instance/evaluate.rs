@@ -3,7 +3,6 @@ mod collections;
 mod partial_evaluation_tests;
 
 use super::*;
-use crate::infeasibility::AssignmentPropagationConflict;
 use crate::Result;
 use crate::{
     constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite,
@@ -163,8 +162,9 @@ fn evaluate_decision_variable_samples(
 
 /// Merge additional variable fixings from propagation into `expanded` state.
 ///
-/// Returns an [`AssignmentPropagationConflict`] error if any fixing conflicts
-/// with an existing value in `expanded` outside `atol`.
+/// Returns `Err` if any fixing conflicts with an existing value in `expanded`
+/// (outside of `atol`), which indicates infeasibility discovered during
+/// propagation.
 fn merge_state(
     expanded: &mut v1::State,
     additional: v1::State,
@@ -176,9 +176,10 @@ fn merge_state(
         if let Some(&existing) = expanded.entries.get(&var_id) {
             ensure_internal_state_value_is_finite(var_id, existing)?;
             if !values_are_consistent(existing, value, atol) {
-                return Err(AssignmentPropagationConflict::report(format!(
-                    "Conflicting variable fixings for ID={var_id}: existing={existing}, new={value}"
-                )));
+                return Err(crate::error!(
+                    "Conflicting variable fixings for ID={var_id}: \
+                     existing={existing}, new={value}"
+                ));
             }
             // Same value: nothing to do.
         } else {

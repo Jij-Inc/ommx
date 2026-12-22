@@ -5,35 +5,29 @@ use super::{
     Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
-    infeasibility::AssignmentPropagationConflict, v1::State, ATol, ConstraintID, Equality,
-    InfeasibleDetected, Kind, Linear, LinearMonomial, OneHotConstraintID, Result, Sos1ConstraintID,
-    VariableID, VariableIDSet,
+    v1::State, ATol, ConstraintID, Equality, InfeasibleDetected, Kind, Linear, LinearMonomial,
+    OneHotConstraintID, Result, Sos1ConstraintID, VariableID, VariableIDSet,
 };
-use std::{
-    borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::{borrow::Cow, collections::BTreeMap};
 
 type Claims = BTreeMap<VariableID, Claim>;
 
 /// Outcome for one requested constraint in [`PromotionReport`].
 ///
-/// For every outcome except [`Self::Promoted`], the regular source rows remain
-/// active (updated with any newly fixed variables).
+/// An entry that is not [`Self::Promoted`] deactivates no rows itself (though
+/// another promoted entry in the same call may consume a row it mentions).
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PromotionOutcome<Id> {
     /// The formulation was promoted to special constraint `Id`, and its consumed
     /// regular rows moved to inactive constraints.
-    ///
-    /// Fixes applied in the same call may already have deactivated `Id`.
     Promoted(Id),
     /// The request matched the active rows and fixed values, and what remains
     /// needs no special constraint.
     NoPromotionNeeded,
     /// The active rows, variable domains, and fixed values — possibly including
     /// fixes derived from other entries in the same call — prove that the input
-    /// instance has no feasible point.
+    /// instance has no point feasible within `atol`.
     Infeasible(InfeasibleDetected),
     /// The claimed formulation could not be verified against the active rows and
     /// variable domains; no infeasibility is claimed.
@@ -52,20 +46,25 @@ impl Instance {
     /// promotes `OneHot({x2, x3})`; fixing `x1 = 1` leaves `x2 + x3 = 0`, fixes
     /// `x2 = 0` and `x3 = 0`, and reports [`PromotionOutcome::NoPromotionNeeded`].
     ///
-    /// Pass the `atol` used in `partial_evaluate`; any entry touching a fixed
-    /// variable requires `atol < 0.5` (else [`PromotionOutcome::Rejected`]). Without
-    /// fixed variables the result matches [`Self::promote_one_hot`], including that
-    /// promoting a row with a coefficient within `atol` of zero can drop points
-    /// feasible only within tolerance. Further variables may be fixed whatever an
-    /// entry's outcome, because every fix follows from the active rows and fixed
-    /// values alone.
+    /// An entry that ordinary promotion would have accepted before the fixing is not
+    /// rejected, provided that fixed binaries are exactly 0 or 1 and the row's
+    /// coefficients exceed `atol` in magnitude.
+    ///
+    /// Pass the `atol` used in `partial_evaluate` and later evaluation
+    /// ([`PromotionOutcome::Infeasible`] certifies that no point is feasible within
+    /// `atol`). Any entry touching a fixed variable requires `atol < 0.5` (else
+    /// [`PromotionOutcome::Rejected`]). Without fixed variables the result matches
+    /// [`Self::promote_one_hot`]; as in ordinary promotion, promoting a row with a
+    /// coefficient within `atol` of zero can drop points feasible only within
+    /// tolerance. Further variables may be fixed whatever an entry's outcome,
+    /// because every fix follows from the active rows and fixed values alone.
     ///
     /// # Errors
     ///
-    /// An `Err` consumes `self`. An error that downcasts to [`InfeasibleDetected`]
-    /// certifies that the input instance has no feasible point; any other error says
-    /// nothing about feasibility (including a propagation conflict after promoting a
-    /// row with a coefficient within `atol` of zero in the same call).
+    /// An `Err` consumes `self`; it only occurs if applying derived fixes fails on
+    /// special constraints already in the instance before the call. An error that
+    /// downcasts to [`InfeasibleDetected`] certifies that the input instance has no
+    /// point feasible within `atol`; any other error says nothing about feasibility.
     pub fn promote_one_hot_after_partial_evaluation(
         self,
         request: &BTreeMap<ConstraintID, VariableIDSet>,
@@ -83,8 +82,7 @@ impl Instance {
     /// Link rows of fixed members or selectors stay active regular constraints.
     /// When a selector is fixed to zero, only non-dependent integer or binary
     /// members forced to zero by bounds or links are fixed directly; continuous
-    /// members stay under their regular links (though propagating a promoted SOS1
-    /// constraint may still fix an unfixed continuous member to zero).
+    /// members stay under their regular links.
     ///
     /// Shares the tolerance, variable-fixing, and error contract of
     /// [`Self::promote_one_hot_after_partial_evaluation`].
@@ -106,50 +104,38 @@ impl Instance {
         promote: impl FnOnce(&mut Self, BTreeMap<ConstraintID, T>) -> BTreeMap<ConstraintID, Result<Id>>,
     ) -> Result<(Self, PromotionReport<Id>)> {
         use PromotionOutcome::*;
-        let mut pending = BTreeMap::new();
         let mut report = BTreeMap::new();
-        let mut fixes = State::default();
-        for (&id, original) in request {
-            match reduce(&self, id, original, atol, &mut fixes) {
-                Ok(Some(reduced)) => {
-                    pending.insert(id, reduced);
+        // Fixes from one row can shorten another or contradict it, so repeat until there are none.
+        let pending = loop {
+            let mut pending = BTreeMap::new();
+            let mut fixes = State::default();
+            for (&id, original) in request {
+                if matches!(report.get(&id), Some(Infeasible(_) | Rejected(_))) {
+                    continue;
                 }
-                Ok(None) => {
-                    report.insert(id, NoPromotionNeeded);
-                }
-                Err(error) => {
-                    let outcome = match error.downcast::<InfeasibleDetected>() {
-                        Ok(reason) => Infeasible(reason),
-                        Err(other) => Rejected(other),
-                    };
-                    report.insert(id, outcome);
+                match reduce(&self, id, original, atol, &mut fixes) {
+                    Ok(Some(reduced)) => {
+                        pending.insert(id, reduced);
+                    }
+                    Ok(None) => {
+                        report.insert(id, NoPromotionNeeded);
+                    }
+                    Err(error) => {
+                        let outcome = match error.downcast::<InfeasibleDetected>() {
+                            Ok(reason) => Infeasible(reason),
+                            Err(other) => Rejected(other),
+                        };
+                        report.insert(id, outcome);
+                    }
                 }
             }
-        }
-        let inactive: BTreeSet<_> = self.inactive_constraints().keys().copied().collect();
+            if fixes.entries.is_empty() {
+                break pending;
+            }
+            self = self.into_partial_evaluated(&fixes, atol)?;
+        };
         for (id, result) in promote(&mut self, pending) {
             report.insert(id, result.map_or_else(Rejected, Promoted));
-        }
-        // A regular row with a coefficient within `atol` of zero accepts a binary
-        // assignment that is off by one, whereas the promoted special constraint
-        // rejects it. A propagation conflict after that does not prove infeasibility.
-        let may_lose_solutions = self
-            .inactive_constraints()
-            .iter()
-            .filter(|(id, _)| !inactive.contains(id))
-            .filter_map(|(_, (row, _))| row.function().linear_terms())
-            .flatten()
-            .any(|(_, a)| atol.approx_is_zero(a.into_inner()));
-        if !fixes.entries.is_empty() {
-            self = self.into_partial_evaluated(&fixes, atol).map_err(|error| {
-                match error.downcast::<AssignmentPropagationConflict>() {
-                    Ok(conflict) if !may_lose_solutions => {
-                        InfeasibleDetected::fixed_values(conflict.0).into()
-                    }
-                    Ok(conflict) => conflict.into(),
-                    Err(other) => other,
-                }
-            })?;
         }
         Ok((self, report))
     }
@@ -171,16 +157,12 @@ impl Instance {
                 "{var:?} = {value} is outside its domain"
             )));
         }
-        if let Some(old) = fixes.entries.insert(var.into_inner(), value) {
-            if old != value {
-                crate::bail!(InfeasibleDetected::fixed_values(format!(
-                    "Requests derive both {old} and {value} for {var:?}"
-                )));
-            }
-        }
+        fixes.entries.insert(var.into_inner(), value);
         Ok(())
     }
 
+    // Returns `Ok(Some(()))` if the row should go to ordinary promotion, `Ok(None)`
+    // if no special constraint is needed, and records implied variable fixings in `fixes`.
     fn reduce_one_hot(
         &self,
         id: ConstraintID,
@@ -247,6 +229,8 @@ impl Instance {
         Ok(live)
     }
 
+    // Returns `Ok(Some(reduced))` for ordinary promotion, `Ok(None)` if no special
+    // constraint is needed, and records implied variable fixings in `fixes`.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
@@ -312,9 +296,6 @@ impl Instance {
                 off_members.push((x, y));
             }
         }
-        if usize::from(another_is_on) + forced.len() > 1 {
-            return Err(contradiction(id));
-        }
         let full = another_is_on || !forced.is_empty();
         if full {
             for y in live {
@@ -329,9 +310,9 @@ impl Instance {
         Ok((!full && !reduced.is_empty()).then_some(reduced))
     }
 
-    // Exclude each sign by the domain or by a link at the nearest nonzero
-    // integer value. At positive tolerance a continuous member whose selector
-    // is zero can still take a tiny nonzero value.
+    // True when `y = 0`, the claimed links, and `x`'s domain force `x = 0`.
+    // Continuous variables are excluded because at positive `atol` they can still
+    // take a nonzero value within tolerance.
     fn off_implies_zero(
         &self,
         x: VariableID,

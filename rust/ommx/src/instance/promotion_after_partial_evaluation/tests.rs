@@ -102,43 +102,28 @@ fn check<Id: std::fmt::Debug>(
         let state = State::from_iter(fixing.clone());
         let before = model.clone().into_partial_evaluated(&state, atol).unwrap();
         let expected = solutions(&before, &points, atol);
-        let result = run(before, atol);
-        let context = format!("{fixing:?} {result:?}");
-        let infeasible = match &result {
-            Ok((_, report)) => report.values().any(|entry| matches!(entry, Infeasible(_))),
-            Err(error) => error.is::<InfeasibleDetected>(),
-        };
+        let (after, report) = run(before, atol).unwrap();
+        let context = format!("{fixing:?} {report:?}");
+        let infeasible = report.values().any(|entry| matches!(entry, Infeasible(_)));
         assert!(!infeasible || expected.is_empty(), "{context}");
         if expect == NoFalseInfeasibility {
             continue;
         }
-        if let Ok((after, _)) = &result {
-            assert_eq!(expected, solutions(after, &points, atol), "{context}");
-        } else {
-            assert!(infeasible, "{context}");
-        }
+        assert_eq!(expected, solutions(&after, &points, atol), "{context}");
         if expect == Complete {
             assert_eq!(infeasible, expected.is_empty(), "{context}");
-            let Ok((after, report)) = &result else {
+            let rejected = |entry| matches!(entry, &Rejected(_));
+            assert!(!report.values().any(rejected), "{context}");
+            // A promoted constraint can imply more together with the domains.
+            if report.values().any(|entry| matches!(entry, Promoted(_))) {
                 continue;
-            };
-            assert!(
-                !report.values().any(|entry| matches!(entry, Rejected(_))),
-                "{context}"
-            );
-            // What a promoted constraint implies is left to its own propagation.
-            if !infeasible
-                && report
-                    .values()
-                    .all(|entry| matches!(entry, NoPromotionNeeded))
-            {
-                for member in expected.values().next().unwrap().keys() {
-                    let mut values = expected.values().map(|point| point[member]);
-                    let first = values.next();
-                    if values.all(|value| Some(value) == first) {
-                        let fixed = after.fixed_decision_variable_value((*member).into());
-                        assert_eq!(fixed, first, "{context}");
-                    }
+            }
+            for member in model.decision_variables().keys().map(|id| id.into_inner()) {
+                let mut values = expected.values().filter_map(|point| point.get(&member));
+                let first = values.next();
+                if first.is_some() && values.all(|value| Some(value) == first) {
+                    let fixed = after.fixed_decision_variable_value(member.into());
+                    assert_eq!(fixed.as_ref(), first, "{context}");
                 }
             }
         }
@@ -158,7 +143,7 @@ fn corrupted(rows: &[Row]) -> Vec<Vec<Row>> {
     let edits: [fn(&mut Row); 6] = [
         |row| row.2 += 1.,
         |row| row.2 -= 1.,
-        |row| row.1[0].1 *= 2.,
+        |row| row.1[0].1 *= -1.,
         |row| row.1.truncate(1),
         |row| row.1.push((unused(row), 1.)),
         |row| row.1.push((unused(row), -1.)),
@@ -188,10 +173,13 @@ fn instance(
     Instance::new(Sense::Minimize, linear(objective, 0.), vars, rows).unwrap()
 }
 
-/// Two rows that share member 3.
-fn one_hot_rows(scales: [f64; 2]) -> Vec<Row> {
-    let row = |id, members: [u64; 3], a: f64| (id, members.map(|v| (v, a)).to_vec(), -a);
-    vec![row(10, [1, 2, 3], scales[0]), row(11, [3, 4, 5], scales[1])]
+const ONE_HOTS: [(u64, &[u64]); 3] = [(10, &[1, 2, 3]), (11, &[1, 4]), (12, &[2, 5])];
+
+fn one_hot_rows(scales: [f64; 3]) -> Vec<Row> {
+    let row = |((id, members), a): ((u64, &[u64]), f64)| {
+        (id, members.iter().map(|&v| (v, a)).collect(), -a)
+    };
+    ONE_HOTS.into_iter().zip(scales).map(row).collect()
 }
 
 type OneHotRequest = BTreeMap<ConstraintID, VariableIDSet>;
@@ -203,9 +191,8 @@ fn one_hot(rows: &[Row], shared_lower: f64) -> (Instance, OneHotRequest) {
     vars.insert(3, shared);
     let objective = [(1, 1.), (2, 2.), (3, 4.), (4, 8.), (5, 16.)];
     let model = instance(&objective, vars, rows, Constraint::equal_to_zero);
-    let request = [(10, [1, 2, 3]), (11, [3, 4, 5])]
-        .map(|(id, members)| (id.into(), members.map(VariableID::from).into()))
-        .into();
+    let members = |ids: &[u64]| ids.iter().copied().map(VariableID::from).collect();
+    let request = ONE_HOTS.map(|(id, ids)| (id.into(), members(ids))).into();
     (model, request)
 }
 
@@ -287,7 +274,7 @@ const MEMBERS: [(u64, f64); 3] = [(1, 1.), (2, 8.), (3, 32.)];
 #[test]
 fn a_valid_request_keeps_the_solutions_and_finds_their_consequences() {
     for shared_lower in [0., 1.] {
-        check_one_hot(one_hot(&one_hot_rows([1., 1.]), shared_lower), Complete);
+        check_one_hot(one_hot(&one_hot_rows([1.; 3]), shared_lower), Complete);
     }
     let with_selector = [&MEMBERS[..], &[(11, 64.)]].concat();
     for bound in [[0., 2.], [-1., 1.], [1., 2.]] {
@@ -302,7 +289,7 @@ fn a_valid_request_keeps_the_solutions_and_finds_their_consequences() {
 
 #[test]
 fn a_wrong_one_hot_request_keeps_the_solutions() {
-    for rows in corrupted(&one_hot_rows([1., 1.])) {
+    for rows in corrupted(&one_hot_rows([1.; 3])) {
         check_one_hot(one_hot(&rows, 0.), SameSolutions);
     }
 }
@@ -320,7 +307,7 @@ fn a_wrong_sos1_request_keeps_the_solutions() {
 #[test]
 fn a_model_feasible_within_tolerance_is_not_reported_as_infeasible() {
     let t = *ATol::default();
-    for scales in [[t, 1.], [1., t], [-t, t], [2. * t, 1.]] {
+    for scales in [[t, 1., 1.], [1., t, 1.], [-t, t, 2. * t]] {
         check_one_hot(one_hot(&one_hot_rows(scales), 0.), NoFalseInfeasibility);
     }
     for (kind, bound, scale) in [
@@ -354,7 +341,7 @@ fn promoted<Id: Copy>(report: &PromotionReport<Id>) -> BTreeMap<ConstraintID, Op
 #[test]
 fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
     let atol = ATol::default();
-    let rows = one_hot_rows([1., 1.]);
+    let rows = one_hot_rows([1.; 3]);
     for rows in [vec![rows.clone()], corrupted(&rows)].concat() {
         let (mut model, request) = one_hot(&rows, 0.);
         let (actual, report) = model
@@ -382,16 +369,4 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
             expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
         );
     }
-}
-
-#[test]
-fn a_rejected_trial_assignment_does_not_make_the_model_infeasible() {
-    let (mut model, request) = one_hot(&one_hot_rows([1., 1.]), 0.);
-    let promoted = model.promote_one_hot(&request.keys().copied().collect());
-    assert!(promoted.values().all(|result| result.is_ok()));
-    let trial = State::from_iter([(1, 0.), (2, 0.), (3, 0.)]);
-    let error = model
-        .into_partial_evaluated(&trial, ATol::default())
-        .unwrap_err();
-    assert!(!error.is::<InfeasibleDetected>());
 }

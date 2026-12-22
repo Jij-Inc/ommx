@@ -71,9 +71,10 @@ pub enum Sos1BigMSelectorClaim {
     /// - If `selector` is used elsewhere in the active formulation (and neither
     ///   fixed nor dependent), `selector` becomes a binary SOS1 member as in
     ///   [`Self::Reused`] and its link rows stay active.
-    /// - If `selector` is fixed or a dependency target and not reduced beforehand,
-    ///   the candidate is rejected because an SOS1 selector or member cannot be
-    ///   fixed or dependent.
+    /// - If `selector` is fixed or a dependency target,
+    ///   [`Instance::promote_sos1_big_m`] rejects the candidate (whereas
+    ///   [`Instance::promote_sos1_big_m_after_partial_evaluation`] accepts a fixed
+    ///   selector).
     FreshOrSelectorIfUsedElsewhere {
         /// Same as [`Self::Fresh`].
         selector: VariableID,

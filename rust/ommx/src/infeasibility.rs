@@ -8,21 +8,6 @@ use thiserror::Error;
 
 use crate::{Bound, ConstraintID};
 
-/// Propagation hit a contradiction under the given variable assignment.
-///
-/// Does not imply that the model itself is infeasible: the assignment may be a
-/// trial fixing rather than a forced consequence of the model.
-#[derive(Debug, Error)]
-#[error("{0}")]
-pub struct AssignmentPropagationConflict(pub String);
-
-impl AssignmentPropagationConflict {
-    pub fn report(message: String) -> crate::Error {
-        tracing::error!("{message}");
-        Self(message).into()
-    }
-}
-
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///
 /// Downcast to this type to handle infeasibility regardless of its reason.
