@@ -41,7 +41,7 @@ indexmap = "2.14.0"
 indoc = "2.0.6"
 infer = "0.22.0"
 insta = { version = "1.46.1", features = ["yaml"] }
-itertools = "0.15.0"
+itertools = "0.16.0"
 katexit = "0.1.5"
 maplit = "1.0.2"
 num = "0.4.3"
