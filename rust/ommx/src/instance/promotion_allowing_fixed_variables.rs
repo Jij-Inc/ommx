@@ -150,11 +150,14 @@ impl Instance {
     /// reported for an infeasible cardinality constraint counts each selector that
     /// its links force to 1 as 1.
     ///
-    /// Values propagate as in an SOS1 constraint, whatever the scale of the links. A
-    /// member fixed to a value `x` with `|x| > atol` turns its selector on and the others
-    /// off. A member whose selector is off is fixed to exactly 0, even if it is continuous.
-    /// If this leads to a contradiction, the request is infeasible, although `evaluate`
-    /// may accept a point that violates the scaled links by at most `atol`.
+    /// A fixed member turns its selector on, and the others off, if its link would
+    /// otherwise be violated by more than `atol`. If the coefficient of the member in its
+    /// links is 1 or -1, the members are fixed as by partial evaluation after the
+    /// promotion. If it is smaller, fewer variables may be fixed.
+    ///
+    /// A member whose selector is off is fixed to exactly 0, even if it is continuous and
+    /// whatever the scale of its links. If 0 is outside its domain, the request is
+    /// infeasible, although `evaluate` may accept a nonzero value within `atol`.
     pub fn promote_sos1_big_m_allowing_fixed_variables(
         mut self,
         request: &Sos1BigMPromotionRequest,
@@ -402,10 +405,10 @@ impl Instance {
         Ok(live)
     }
 
-    // If a selector is on, all others are off; a member fixed to a nonzero value forces
-    // its selector on, and an off selector forces a non-dependent member to zero via its
-    // links. As in SOS1 constraints, `|x| > atol` means nonzero, so that the scale of the
-    // links does not matter.
+    // If a selector is on, all others are off; a fixed member's link can force its
+    // selector on, and an off selector forces a non-dependent member to zero via its
+    // links. The request may pair a link with the wrong member, so a fixed member is
+    // judged only by the constant that it left in the link, not by its own value.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
@@ -429,9 +432,9 @@ impl Instance {
             (c == -1.0 || c >= 0.0) && row.linear_terms().all(|(_, a)| a.into_inner() == 1.0),
             "Unexpected SOS1 cardinality row at {id:?}"
         );
+        let already_selected = c >= 0.0;
         let mut remaining = Claims::new();
         let mut forced_on = BTreeMap::new();
-        let mut selectors_determined = c >= 0.0;
         let mut zero_if_selector_off = Vec::new();
         for (&x, &claim) in claims {
             let y = selector_id(x, claim);
@@ -441,7 +444,7 @@ impl Instance {
             let Some((_, links)) = linked_selector(claim) else {
                 continue;
             };
-            if let Some(value) = fixed(x) {
+            if fixed(x).is_some() {
                 for link in links.into_iter().flatten() {
                     let residual = self.linear_row(link, Equality::LessThanOrEqualToZero)?;
                     crate::ensure!(
@@ -462,10 +465,7 @@ impl Instance {
                             atol,
                         )?);
                     }
-                    let nonzero = c > 0.0 && !atol.approx_is_zero(value);
-                    selectors_determined |= nonzero;
-                    // A link with a large scale can need `y = 1` even if `x` counts as zero.
-                    if (nonzero || c > *atol) && live.contains(&y) {
+                    if c > *atol {
                         forced_on.insert(y, link);
                     }
                 }
@@ -484,6 +484,7 @@ impl Instance {
                 atol,
             )?);
         }
+        let selectors_determined = already_selected || !forced_on.is_empty();
         if selectors_determined {
             for y in live {
                 let link = forced_on.get(&y);
@@ -537,13 +538,7 @@ impl Instance {
             } else if self.fixed_decision_variable_value(x).is_some() {
                 // This is a choice, so a selector that cannot be 0 is no contradiction.
                 let selector = &self.decision_variables()[&y];
-                let link_holds = |link| {
-                    self.linear_row(link, Equality::LessThanOrEqualToZero)
-                        .is_ok_and(|row| row.constant_term() <= *atol)
-                };
-                if selector.check_value_consistency(y, 0.0, atol).is_ok()
-                    && [upper, lower].into_iter().flatten().all(link_holds)
-                {
+                if selector.check_value_consistency(y, 0.0, atol).is_ok() {
                     fixes.unused_selectors.insert(y, 0.0);
                 }
                 request.insert(y, Claim::Reused);
