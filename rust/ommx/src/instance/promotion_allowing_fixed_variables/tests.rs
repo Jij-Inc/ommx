@@ -941,9 +941,10 @@ fn requests_that_imply_different_values_are_both_in_the_trace() {
         }) if id.into_inner() == 1 && (*first, *second) == (0., 1.)),
         "{error:#}"
     );
+    assert_eq!(error.downcast_ref(), Some(&trace(&error).location()));
     assert_eq!(
-        error.downcast_ref(),
-        Some(&InfeasibilityLocation::Constraint(11.into()))
+        trace(&error).location(),
+        InfeasibilityLocation::Constraint(11.into())
     );
     assert_eq!(
         trace(&error).history(),

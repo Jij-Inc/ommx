@@ -208,6 +208,11 @@ impl PropagationTrace {
         &self.history
     }
 
+    /// The constraint or variable where the final conflict was detected.
+    pub fn location(&self) -> InfeasibilityLocation {
+        self.location
+    }
+
     /// Whether the standard display omits steps, values or part of the conflicting row.
     pub fn is_abbreviated(&self) -> bool {
         self.abbreviated

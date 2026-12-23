@@ -694,10 +694,10 @@ fn infeasibility_error_identifies_the_conflicting_constraint_or_variable() {
         let state = v1::State::from_iter(state);
         let error = instance.clone().partial_evaluate(&state, atol).unwrap_err();
         assert_eq!(error.downcast_ref(), Some(&location), "{error:#}");
-        assert_eq!(
-            error.is::<InfeasibilityDerivation>(),
-            propagated,
-            "{error:#}"
-        );
+        let derivation = error.downcast_ref::<InfeasibilityDerivation>();
+        assert_eq!(derivation.is_some(), propagated, "{error:#}");
+        if let Some(InfeasibilityDerivation::Propagation { trace, .. }) = derivation {
+            assert_eq!(trace.location(), location);
+        }
     }
 }
