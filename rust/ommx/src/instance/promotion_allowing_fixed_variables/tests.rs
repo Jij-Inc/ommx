@@ -1022,3 +1022,111 @@ fn without_fixed_variables_the_result_is_that_of_ordinary_promotion() {
         expected.into_iter().map(|(id, r)| (id, r.ok())).collect()
     );
 }
+
+// Selecting member 1 forces selector 12 off. The two links then force member 2
+// to zero, which may be missing from the finite domain even if it spans zero.
+fn compare_finite_member(values: Vec<f64>, accepts_zero: bool) {
+    let atol = ATol::default();
+    let member = Dv::new_finite_domain(values).unwrap();
+    let vars = [(1, Dv::binary()), (2, member.clone()), (12, Dv::binary())];
+    let rows = [
+        (100, vec![(1, 1.), (12, 1.)], -1.),
+        (102, vec![(2, 1.), (12, -1.)], 0.),
+        (103, vec![(2, -1.), (12, -1.)], 0.),
+    ];
+    let model = instance(
+        &[(2, 1.)],
+        vars,
+        &rows,
+        Constraint::less_than_or_equal_to_zero,
+    );
+    let linked = Claim::Fresh {
+        selector: 12.into(),
+        upper_link: Some(102.into()),
+        lower_link: Some(103.into()),
+    };
+    let request = [(
+        100.into(),
+        [(1.into(), Claim::Reused), (2.into(), linked)].into(),
+    )]
+    .into();
+    let state = State::from_iter([(1, 1.)]);
+    let mut ordinary = model.clone();
+    let report = ordinary.promote_sos1_big_m(&request);
+    assert!(report[&100.into()].is_ok(), "{report:?}");
+    let ordinary = ordinary.into_partial_evaluated(&state, atol);
+    let (after, report) = model
+        .into_partial_evaluated(&state, atol)
+        .unwrap()
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    if accepts_zero {
+        assert!(matches!(
+            report[&100.into()],
+            FixedVariablesResolveConstraint
+        ));
+        for model in [ordinary.unwrap(), after] {
+            assert_eq!(model.fixed_decision_variable_value(2.into()), Some(0.));
+        }
+    } else {
+        let error = ordinary.unwrap_err();
+        let Infeasible {
+            constraint_id,
+            reason,
+        } = &report[&100.into()]
+        else {
+            panic!("{report:?}");
+        };
+        assert_eq!(constraint_id.into_inner(), 103);
+        for reason in [error.downcast_ref::<InfeasibleDetected>().unwrap(), reason] {
+            assert!(
+                matches!(reason, InfeasibleDetected::VariableDomain {
+                    id, value: 0., variable, atol: used,
+                } if id.into_inner() == 2 && *variable == member && *used == atol),
+                "{reason:?}"
+            );
+        }
+        assert_eq!(
+            after.fixed_decision_variable_values(),
+            &BTreeMap::from_iter(assignments(&[(1, 1.)]))
+        );
+    }
+}
+
+#[test]
+fn an_off_selector_fixes_a_finite_domain_member_to_zero() {
+    compare_finite_member(vec![-1., 0., 1.], true);
+    compare_finite_member(vec![-1., *ATol::default()], true);
+}
+
+#[test]
+fn an_off_selector_detects_a_hole_at_zero_in_a_finite_domain() {
+    compare_finite_member(vec![-1., 1.], false);
+    compare_finite_member(vec![-1., (*ATol::default()).next_up()], false);
+}
+
+#[test]
+fn an_unrelated_upper_link_cannot_explain_a_negative_domain_conflict() {
+    let atol = ATol::default();
+    // The upper link belongs to member 3. Only the lower link can rule out member 1.
+    let rows = [
+        (100, vec![(11, 1.), (12, 1.)], -1.),
+        (101, vec![(3, 1.), (11, -1.)], 0.),
+        (102, vec![(2, 1.), (12, -1.)], 0.),
+        (103, vec![(1, -1.), (11, -2.)], 0.),
+    ];
+    let (model, mut request) = sos1(Kind::Integer, [-2., -1.], &rows, &MEMBER_COSTS);
+    request.retain(|&row, _| row == 100.into());
+    let (_, report) = model
+        .into_partial_evaluated(&State::from_iter([(11, 0.)]), atol)
+        .unwrap()
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    assert!(
+        matches!(&report[&100.into()], Infeasible {
+            constraint_id,
+            reason: InfeasibleDetected::VariableDomain { id, value: 0., .. }
+        } if constraint_id.into_inner() == 103 && id.into_inner() == 1),
+        "{report:?}"
+    );
+}

@@ -158,6 +158,9 @@ impl Instance {
     /// A member whose selector is off is fixed to exactly 0, even if it is continuous and
     /// whatever the scale of its links. If 0 is outside its domain, the request is
     /// infeasible, although `evaluate` may accept a nonzero value within `atol`.
+    /// For a finite domain, at least one enumerated value must be within `atol` of 0.
+    /// If both links are needed to force 0, the conflict identifies the link that
+    /// completes the inference.
     pub fn promote_sos1_big_m_allowing_fixed_variables(
         mut self,
         request: &Sos1BigMPromotionRequest,
@@ -313,7 +316,7 @@ impl Instance {
         var: VariableID,
         value: f64,
         atol: ATol,
-        implied_by: impl FnOnce() -> ConstraintID,
+        implied_by: ConstraintID,
     ) -> Result<()> {
         let variable = &self.decision_variables()[&var];
         if variable.check_value_consistency(var, value, atol).is_err() {
@@ -323,7 +326,7 @@ impl Instance {
                 variable: variable.clone(),
                 atol,
             };
-            return Err(contradiction(implied_by(), reason));
+            return Err(contradiction(implied_by, reason));
         }
         fixes.implied.insert(var, value);
         Ok(())
@@ -367,7 +370,7 @@ impl Instance {
         }
         if !atol.approx_is_zero(a) && (exactly_one || c == 0.0) {
             for v in live {
-                self.fix(fixes, v, f64::from(exactly_one), atol, || id)?;
+                self.fix(fixes, v, f64::from(exactly_one), atol, id)?;
             }
             return Ok(None);
         }
@@ -469,8 +472,10 @@ impl Instance {
                         forced_on.insert(y, link);
                     }
                 }
-            } else if fixed(y) != Some(1.0) && self.off_implies_zero(x, y, links) {
-                zero_if_selector_off.push((x, y, links));
+            } else if fixed(y) != Some(1.0) {
+                if let Some(link) = self.link_forcing_zero_when_off(x, y, links) {
+                    zero_if_selector_off.push((x, y, link));
+                }
             }
         }
         let min = c + forced_on.len() as f64;
@@ -489,14 +494,12 @@ impl Instance {
             for y in live {
                 let link = forced_on.get(&y);
                 let value = f64::from(link.is_some());
-                self.fix(fixes, y, value, atol, || *link.unwrap_or(&id))?;
+                self.fix(fixes, y, value, atol, *link.unwrap_or(&id))?;
             }
         }
-        for (x, y, links) in zero_if_selector_off {
+        for (x, y, link) in zero_if_selector_off {
             if fixed(y) == Some(0.0) || (selectors_determined && !forced_on.contains_key(&y)) {
-                self.fix(fixes, x, 0.0, atol, || {
-                    self.link_excluding_domain(x, links).unwrap_or(id)
-                })?;
+                self.fix(fixes, x, 0.0, atol, link)?;
             }
         }
         if selectors_determined || remaining.is_empty() {
@@ -555,29 +558,30 @@ impl Instance {
         })
     }
 
-    // True when `y = 0` and the claimed links (together with `x`'s domain) force
-    // `x = 0`. As in the propagation of SOS1 constraints, this is exact also for
-    // continuous variables, which could take a nonzero value within `atol`.
-    fn off_implies_zero(
+    // Return the link that rules out the last possible nonzero sign of x when y = 0.
+    // The bounds suffice for this inference. `fix` then checks zero against the
+    // full domain, including any holes in a finite domain.
+    fn link_forcing_zero_when_off(
         &self,
         x: VariableID,
         y: VariableID,
         links: [Option<ConstraintID>; 2],
-    ) -> bool {
-        let Some(var) = self.decision_variables().get(&x) else {
-            return false;
-        };
+    ) -> Option<ConstraintID> {
+        let var = self.decision_variables().get(&x)?;
         if self.decision_variable_dependency().get(&x).is_some()
-            || !matches!(var.kind(), Kind::Integer | Kind::Binary | Kind::Continuous)
+            || !matches!(
+                var.kind(),
+                Kind::Integer | Kind::Binary | Kind::Continuous | Kind::FiniteDomain
+            )
         {
-            return false;
+            return None;
         }
         let mut never_positive = var.bound().upper() <= 0.0;
         let mut never_negative = var.bound().lower() >= 0.0;
         if never_positive && never_negative {
             // Domain is already `{0}`, so no link here needs `x`; another requested row
             // may promote `x` to a dependent fresh selector, which `partial_evaluate` rejects.
-            return false;
+            return None;
         }
         for link in links.into_iter().flatten() {
             let Ok(row) = self.linear_row(link, Equality::LessThanOrEqualToZero) else {
@@ -587,23 +591,12 @@ impl Instance {
                 let a = coefficient(&row, x);
                 never_positive |= a > 0.0;
                 never_negative |= a < 0.0;
+                if never_positive && never_negative {
+                    return Some(link);
+                }
             }
         }
-        never_positive && never_negative
-    }
-
-    // The link that excludes the domain of `x`, which does not contain 0, when the
-    // selector is off.
-    fn link_excluding_domain(
-        &self,
-        x: VariableID,
-        links: [Option<ConstraintID>; 2],
-    ) -> Option<ConstraintID> {
-        let positive = self.decision_variables()[&x].bound().lower() > 0.0;
-        links.into_iter().flatten().find(|&link| {
-            let row = self.linear_row(link, Equality::LessThanOrEqualToZero);
-            row.is_ok_and(|row| (coefficient(&row, x) > 0.0) == positive)
-        })
+        None
     }
 }
 
