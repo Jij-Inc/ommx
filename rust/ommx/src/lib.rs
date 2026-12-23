@@ -168,6 +168,9 @@ pub mod doc {
 
     #[doc = include_str!("../doc/release_note.md")]
     pub mod release_note {
+        #[doc = include_str!("../doc/release_note/3.1.md")]
+        pub mod v3_1 {}
+
         #[doc = include_str!("../doc/release_note/3.0.md")]
         pub mod v3_0 {}
     }

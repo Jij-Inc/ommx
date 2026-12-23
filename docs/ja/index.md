@@ -151,6 +151,7 @@ migration/python_sdk_v1_to_v2
 :maxdepth: 1
 :hidden:
 
+release_note/ommx-3.1
 release_note/ommx-3.0
 release_note/ommx-2.5
 release_note/ommx-2.4
