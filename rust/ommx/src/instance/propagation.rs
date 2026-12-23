@@ -8,7 +8,8 @@ use trace::Replay;
 use super::{evaluate::values_are_consistent, Instance};
 use crate::{
     constraint::InactiveConstraintMetadata, constraint_collection::ActiveRowRewrite, v1, ATol,
-    InfeasibleDetected, OneHotConstraintID, PropagateOutcome, Result, Sos1ConstraintID, VariableID,
+    InfeasibleDetected, OneHotConstraintID, PropagateOutcome, PropagationDiagnostic, Result,
+    Sos1ConstraintID, VariableID,
 };
 use std::collections::BTreeMap;
 
@@ -25,6 +26,8 @@ enum PropagationStep {
 /// Pruned members are recorded by ID so earlier simplifications can be explained.
 /// Their canonical values remain in the expanded state.
 pub struct Propagation<'a> {
+    /// Steps that derived part of `supplied`.
+    prior: &'a [PropagationDiagnostic],
     supplied: &'a v1::State,
     pruned: BTreeMap<PropagationStep, Vec<VariableID>>,
     expanded: v1::State,
@@ -41,11 +44,13 @@ impl<'a> Propagation<'a> {
     /// Consumed constraints are moved to the inactive set.
     pub fn run(
         instance: &mut Instance,
+        prior: &'a [PropagationDiagnostic],
         supplied: &'a v1::State,
         expanded: v1::State,
         atol: ATol,
     ) -> Result<Self> {
         let mut propagation = Self {
+            prior,
             supplied,
             pruned: BTreeMap::new(),
             expanded,
@@ -175,8 +180,14 @@ fn fixed_point_precedes_substitution() {
     let supplied = v1::State::from_iter([(0, 1.0)]);
 
     // OneHot is visited before SOS1, so deriving x2 requires another pass.
-    let propagation =
-        Propagation::run(&mut instance, &supplied, supplied.clone(), ATol::default()).unwrap();
+    let propagation = Propagation::run(
+        &mut instance,
+        &[],
+        &supplied,
+        supplied.clone(),
+        ATol::default(),
+    )
+    .unwrap();
     assert_eq!(
         propagation.expanded(),
         &v1::State::from_iter([(0, 1.0), (1, 0.0), (2, 1.0)])

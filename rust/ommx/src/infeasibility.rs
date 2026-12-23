@@ -71,6 +71,8 @@ impl std::fmt::Display for InfeasibilityLocation {
 /// Callers inspecting a particular reason must allow unknown variants and
 /// additional fields. During partial evaluation, the reason describes a conflict
 /// under the supplied and propagated fixings, including exact zeros from SOS1.
+/// During promotion of constraints with fixed variables, it applies to the
+/// constraints as promoted so far.
 /// Downcast the same error to [`InfeasibilityLocation`] for the row or variable.
 /// Use `format!("{error:#}")` to display both. If propagation fixed additional
 /// variables, downcast the same error to [`InfeasibilityDerivation`] to
@@ -124,6 +126,20 @@ pub enum InfeasibleDetected {
         "The bound of `f(x)` in inequality constraint({id:?}) `f(x) <= 0` is positive: {bound:?}"
     )]
     InequalityConstraintBound { id: ConstraintID, bound: Bound },
+
+    /// A constraint's function bound establishes that its equality is infeasible.
+    #[non_exhaustive]
+    #[error("The bound of `f(x)` in equality constraint({id:?}) `f(x) = 0` excludes 0: {bound:?}")]
+    EqualityConstraintBound { id: ConstraintID, bound: Bound },
+
+    /// Two constraints imply different values for the same variable.
+    #[non_exhaustive]
+    #[error("constraints imply both {first} and {second} for {id:?}")]
+    ConflictingFixings {
+        id: VariableID,
+        first: f64,
+        second: f64,
+    },
 
     /// A fixed value is outside the variable's domain at this tolerance.
     #[non_exhaustive]
