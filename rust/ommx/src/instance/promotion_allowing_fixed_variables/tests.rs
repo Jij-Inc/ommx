@@ -646,12 +646,35 @@ fn trace(error: &crate::Error) -> &PropagationTrace {
     trace
 }
 
-fn request_step(id: u64, premises: &[(u64, f64)], fixed: &[(u64, f64)]) -> PropagationDiagnostic {
-    let values = |values: &[(u64, f64)]| values.iter().map(|&(id, v)| (id.into(), v)).collect();
-    PropagationDiagnostic::PromotionRequest {
+fn assignments(values: &[(u64, f64)]) -> Box<[(VariableID, f64)]> {
+    values.iter().map(|&(id, v)| (id.into(), v)).collect()
+}
+
+fn one_hot_step(
+    request: &BTreeMap<ConstraintID, VariableIDSet>,
+    id: u64,
+    premises: &[(u64, f64)],
+    fixed: &[(u64, f64)],
+) -> PropagationDiagnostic {
+    PropagationDiagnostic::OneHotPromotionRequest {
         id: id.into(),
-        premises: values(premises),
-        fixed: values(fixed),
+        members: request[&id.into()].clone(),
+        premises: assignments(premises),
+        fixed: assignments(fixed),
+    }
+}
+
+fn sos1_step(
+    request: &Sos1BigMPromotionRequest,
+    id: u64,
+    premises: &[(u64, f64)],
+    fixed: &[(u64, f64)],
+) -> PropagationDiagnostic {
+    PropagationDiagnostic::Sos1BigMPromotionRequest {
+        id: id.into(),
+        claims: request[&id.into()].clone(),
+        premises: assignments(premises),
+        fixed: assignments(fixed),
     }
 }
 
@@ -681,22 +704,25 @@ fn the_trace_starts_at_the_values_that_a_request_implies() {
     else {
         panic!("{trace}")
     };
-    assert_eq!(first, &request_step(10, &[(1, 1.)], &[(2, 0.), (3, 0.)]));
+    assert_eq!(
+        first,
+        &one_hot_step(&request, 10, &[(1, 1.)], &[(2, 0.), (3, 0.)])
+    );
     assert_eq!(**premises, [(2.into(), 0.)]);
     assert_eq!(*fixed_to_one, 4.into());
     insta::assert_snapshot!(trace, @r"
     Propagation: 3 additional fixings
-      1. ConstraintID(10)  x1 = 1  =>  x2 = 0, x3 = 0
+      1. OneHot request ConstraintID(10)  x1 = 1  =>  x2 = 0, x3 = 0
       2. OneHotConstraintID(13)  x2 = 0  =>  x4 = 1
       Conflict in ConstraintID(12)  Constraint(x4 == 0)
     ");
 }
 
 #[test]
-fn an_sos1_step_has_all_implied_values_but_no_unused_selector() {
+fn an_sos1_step_has_the_request_and_all_implied_values_but_no_unused_selector() {
     let atol = ATol::default();
     // `member >= 1` contradicts what the requests imply.
-    let history = |member: u64, values: &[(u64, f64)]| {
+    let failure = |member: u64, values: &[(u64, f64)]| {
         let mut rows = sos1_rows([0., 1.], 1.);
         rows.push((300, vec![(member, -1.)], 1.));
         let (model, request) = sos1(Kind::Integer, [0., 1.], &rows, &MEMBER_COSTS);
@@ -706,19 +732,27 @@ fn an_sos1_step_has_all_implied_values_but_no_unused_selector() {
             .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
             .unwrap_err();
         assert!(error.is::<InfeasibleDetected>(), "{error:#}");
-        trace(&error).history().to_vec()
+        (error, request)
     };
+    let (error, request) = failure(2, &[(1, 1.)]);
     assert_eq!(
-        history(2, &[(1, 1.)]),
+        trace(&error).history(),
         [
-            request_step(100, &[(1, 1.)], &[(2, 0.), (11, 1.), (12, 0.)]),
-            request_step(200, &[(1, 1.)], &[(3, 0.), (13, 1.)]),
+            sos1_step(&request, 100, &[(1, 1.)], &[(2, 0.), (11, 1.), (12, 0.)]),
+            sos1_step(&request, 200, &[(1, 1.)], &[(3, 0.), (13, 1.)]),
         ]
     );
+    insta::assert_snapshot!(trace(&error), @r"
+    Propagation: 5 additional fixings
+      1. SOS1 Big-M request ConstraintID(100) with links 101, 102  x1 = 1  =>  x2 = 0, x11 = 1, x12 = 0
+      2. SOS1 Big-M request ConstraintID(200) with links 201  x1 = 1  =>  x3 = 0, x13 = 1
+      Conflict in ConstraintID(300)  Constraint(-x2 + 1 <= 0)
+    ");
     // Selector 12 of the fixed member 2 is fixed too, but no constraint implies that.
+    let (error, request) = failure(1, &[(2, 0.), (13, 0.)]);
     assert_eq!(
-        history(1, &[(2, 0.), (13, 0.)]),
-        [request_step(200, &[(13, 0.)], &[(1, 0.)])]
+        trace(&error).history(),
+        [sos1_step(&request, 200, &[(13, 0.)], &[(1, 0.)])]
     );
 }
 
@@ -740,8 +774,8 @@ fn requests_that_imply_different_values_are_both_in_the_trace() {
     assert_eq!(
         trace(&error).history(),
         [
-            request_step(10, &[(2, 1.)], &[(1, 0.), (3, 0.)]),
-            request_step(11, &[(4, 0.)], &[(1, 1.)]),
+            one_hot_step(&request, 10, &[(2, 1.)], &[(1, 0.), (3, 0.)]),
+            one_hot_step(&request, 11, &[(4, 0.)], &[(1, 1.)]),
         ]
     );
 }

@@ -124,7 +124,14 @@ impl Instance {
             Self::reduce_one_hot,
             |instance, rows| instance.promote_one_hot(&rows.into_keys().collect()),
         );
-        self.apply_fixings(report, fixings, atol)
+        self.apply_fixings(report, fixings, atol, |id, premises, fixed| {
+            PropagationDiagnostic::OneHotPromotionRequest {
+                id,
+                members: request[&id].clone(),
+                premises,
+                fixed,
+            }
+        })
     }
 
     /// Promote SOS1 Big-M formulations to SOS1 constraints. Variables of the
@@ -165,7 +172,14 @@ impl Instance {
             },
             |instance, rows| instance.promote_sos1_big_m(&rows),
         );
-        self.apply_fixings(report, fixings, atol)
+        self.apply_fixings(report, fixings, atol, |id, premises, fixed| {
+            PropagationDiagnostic::Sos1BigMPromotionRequest {
+                id,
+                claims: request[&id].clone(),
+                premises,
+                fixed,
+            }
+        })
     }
 
     // Promote without fixing any variable, and return the fixings that each requested row
@@ -231,7 +245,11 @@ impl Instance {
         report: PromotionReport<Id>,
         fixings: BTreeMap<ConstraintID, Fixings>,
         atol: ATol,
+        step: impl Fn(ConstraintID, Values, Values) -> PropagationDiagnostic,
     ) -> Result<(Self, PromotionReport<Id>)> {
+        let step = |(id, fixes): (ConstraintID, Fixings)| {
+            step(id, fixes.premises, fixes.implied.into_iter().collect())
+        };
         // Fixing could fail on an infeasible instance, and the error would replace the report.
         let infeasible = |outcome: &_| matches!(outcome, PromotionOutcome::Infeasible { .. });
         if report.values().any(infeasible) {
@@ -247,7 +265,7 @@ impl Instance {
                             first,
                             second: value,
                         };
-                        let steps = [other, row].map(|row| fixings[&row].clone().into_step(row));
+                        let steps = [other, row].map(|row| step((row, fixings[&row].clone())));
                         return Err(conflict_between_rows(row, steps, reason));
                     }
                     _ => {}
@@ -264,7 +282,7 @@ impl Instance {
         let steps = fixings
             .into_iter()
             .filter(|(_, fixes)| !fixes.implied.is_empty());
-        let steps: Vec<_> = steps.map(|(row, fixes)| fixes.into_step(row)).collect();
+        let steps: Vec<_> = steps.map(step).collect();
         let instance = self.into_partial_evaluated_after(&steps, &state, atol)?;
         Ok((instance, report))
     }
@@ -580,11 +598,13 @@ impl Instance {
     }
 }
 
+type Values = Box<[(VariableID, f64)]>;
+
 /// The variables that one requested row lets us fix.
 #[derive(Clone, Default)]
 struct Fixings {
     /// The fixed variables of the request, if `implied` is not empty.
-    premises: Box<[(VariableID, f64)]>,
+    premises: Values,
     implied: FixedValues,
     /// Fixed because nothing uses them any more, not because the row implies it.
     unused_selectors: FixedValues,
@@ -593,14 +613,6 @@ struct Fixings {
 impl Fixings {
     fn contains(&self, v: &VariableID) -> bool {
         self.implied.contains_key(v) || self.unused_selectors.contains_key(v)
-    }
-
-    fn into_step(self, id: ConstraintID) -> PropagationDiagnostic {
-        PropagationDiagnostic::PromotionRequest {
-            id,
-            premises: self.premises,
-            fixed: self.implied.into_iter().collect(),
-        }
     }
 }
 

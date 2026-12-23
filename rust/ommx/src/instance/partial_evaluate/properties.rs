@@ -433,7 +433,8 @@ fn replay_binary_chain(u: &State, error: &crate::Error) -> State {
     assert!(!trace.history().is_empty());
     for step in trace.history() {
         let (id, premises, value) = match step {
-            PropagationDiagnostic::PromotionRequest { .. } => {
+            PropagationDiagnostic::OneHotPromotionRequest { .. }
+            | PropagationDiagnostic::Sos1BigMPromotionRequest { .. } => {
                 unreachable!("nothing was promoted")
             }
             PropagationDiagnostic::Sos1 {
