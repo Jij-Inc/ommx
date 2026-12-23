@@ -4,7 +4,14 @@
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.0)
 
-### 🛠 Upload large layers to Google Artifact Registry ([#1481](https://github.com/Jij-Inc/ommx/pull/1481))
+### 🛠 ⚠ Fix large OCI uploads and restrict registry token issuers ([#1481](https://github.com/Jij-Inc/ommx/pull/1481))
+
+**If you use a self-hosted registry**, check the registry and token service
+URLs before upgrading. If their schemes, hosts or ports differ, pushes and
+pulls that worked in 3.0 can fail even with valid credentials.
+OMMX [does not yet support custom trusted token origins](https://github.com/Jij-Inc/ommx/issues/1482).
+For `registry.gitlab.com` on the default HTTPS port, OMMX trusts
+`https://gitlab.com` as the token issuer.
 
 The SDK and CLI now upload each missing blob in a single `PUT` on all OCI
 registries. This fixes uploads of layers larger than 4 MiB to Google Artifact
@@ -12,10 +19,7 @@ Registry. If you use a proxy, allow request bodies as large as your largest blob
 
 For remote lookups, HTTP 403 from the token endpoint now raises
 {class}`~ommx.artifact.RemoteArtifactAuthorizationError` and HTTP 5xx raises
-{class}`~ommx.artifact.RemoteArtifactTransportError`. Cross-origin token services
-require explicit trust. OMMX trusts `https://gitlab.com` for `registry.gitlab.com`
-on the default HTTPS port. Custom token origins for self-hosted registries are
-[not yet configurable](https://github.com/Jij-Inc/ommx/issues/1482).
+{class}`~ommx.artifact.RemoteArtifactTransportError`.
 
 ### 🛠 ⚠ Detect infeasibility during partial evaluation ([#1470](https://github.com/Jij-Inc/ommx/pull/1470))
 

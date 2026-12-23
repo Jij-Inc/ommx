@@ -4,7 +4,13 @@
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.0)
 
-### 🛠 Google Artifact Registry への大きなレイヤーのアップロードを修正 ([#1481](https://github.com/Jij-Inc/ommx/pull/1481))
+### 🛠 ⚠ OCI レジストリへの大容量アップロードの修正と認証条件の変更 ([#1481](https://github.com/Jij-Inc/ommx/pull/1481))
+
+**セルフホストのレジストリを使う場合**は、更新前にレジストリとトークン発行元の
+URL を確認してください。スキーム、ホスト、ポートのいずれかが異なると、認証情報が正しくても
+3.0 で成功していた push や pull が失敗することがあります。
+OMMX は[信頼するトークン発行元の指定にまだ対応していません](https://github.com/Jij-Inc/ommx/issues/1482)。
+標準 HTTPS ポートの `registry.gitlab.com` では、OMMX は `https://gitlab.com` を信頼します。
 
 Google Artifact Registry に 4 MiB を超えるレイヤーをアップロードできない問題を修正しました。
 SDK と CLI はすべての OCI レジストリで、未登録の各 blob を 1 回の `PUT` で送信します。
@@ -13,9 +19,6 @@ SDK と CLI はすべての OCI レジストリで、未登録の各 blob を 1 
 リモートの Artifact を参照する際、トークン発行元が HTTP 403 を返すと
 {class}`~ommx.artifact.RemoteArtifactAuthorizationError`、HTTP 5xx を返すと
 {class}`~ommx.artifact.RemoteArtifactTransportError` が発生します。
-レジストリとオリジンが異なるトークン発行元には、明示的な信頼設定が必要です。
-OMMX は標準 HTTPS ポートの `registry.gitlab.com` に対して `https://gitlab.com` を信頼します。
-セルフホスト環境での発行元の指定には[まだ対応していません](https://github.com/Jij-Inc/ommx/issues/1482)。
 
 ### 🛠 ⚠ 部分評価の時点で実行不能を検出 ([#1470](https://github.com/Jij-Inc/ommx/pull/1470))
 
