@@ -426,13 +426,24 @@ fn client_config_for(registry: &str) -> ClientConfig {
     } else {
         ClientProtocol::Https
     };
-    ClientConfig {
+    let mut config = ClientConfig {
         protocol,
         // Send each blob in one PUT. Some registries reject repeated PATCH
         // requests for the same upload, including Google Artifact Registry (#1480).
         use_monolithic_push: true,
         ..ClientConfig::default()
+    };
+    // GitLab.com issues registry tokens at https://gitlab.com/jwt/auth.
+    // Trust that origin only for the hosted registry on its HTTPS port.
+    if registry.eq_ignore_ascii_case("registry.gitlab.com")
+        || registry.eq_ignore_ascii_case("registry.gitlab.com:443")
+    {
+        config.trusted_token_origins.insert(
+            registry.to_owned(),
+            vec![url::Url::parse("https://gitlab.com").expect("valid GitLab.com origin")],
+        );
     }
+    config
 }
 
 /// Three-tier credential resolution for the target registry host:
@@ -767,6 +778,31 @@ mod tests {
         ] {
             assert!(
                 client_config_for(registry).use_monolithic_push,
+                "{registry}"
+            );
+        }
+    }
+
+    #[test]
+    fn gitlab_token_origin_is_scoped_to_the_hosted_registry() {
+        for registry in ["registry.gitlab.com", "registry.gitlab.com:443"] {
+            let config = client_config_for(registry);
+            assert!(matches!(config.protocol, ClientProtocol::Https));
+            assert!(config.use_monolithic_push);
+            assert_eq!(config.trusted_token_origins.len(), 1);
+            let origins = &config.trusted_token_origins[registry];
+            assert_eq!(origins.len(), 1);
+            assert_eq!(origins[0].as_str(), "https://gitlab.com/");
+        }
+        for registry in [
+            "registry.gitlab.com:5050",
+            "registry.gitlab.com.example.org",
+            "other.gitlab.com",
+            "gitlab.example.com:5050",
+            "ghcr.io",
+        ] {
+            assert!(
+                client_config_for(registry).trusted_token_origins.is_empty(),
                 "{registry}"
             );
         }
