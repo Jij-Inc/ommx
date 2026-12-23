@@ -69,9 +69,18 @@ def worker(action: str, reference: str, evidence_path: str) -> None:
         draft.add_annotation("org.opencontainers.image.description", "GAR CI test")
         draft.add_instance(instance)
         draft.add_solution(instance.evaluate({x.id: 1, y.id: 0}))
-        draft.add_json(
-            {"test": "gar-roundtrip", "reference": reference}, title="verification"
+        # Include the per-run reference so the registry cannot skip the upload
+        # by digest. Cross oci-client's 4 MiB chunk boundary (issue #1480).
+        chunk_size = 4 * 1024 * 1024
+        verification = draft.add_json(
+            {
+                "test": "gar-roundtrip",
+                "reference": reference,
+                "padding": "x" * chunk_size,
+            },
+            title="verification",
         )
+        assert verification.size > chunk_size
         artifact = draft.commit()
         evidence.write_text(json.dumps(snapshot(artifact), indent=2) + "\n")
         artifact.push()

@@ -225,11 +225,7 @@ impl RemoteTransport {
             .build()
             .context("Failed to build tokio runtime for OCI remote transport")?;
 
-        let config = ClientConfig {
-            protocol: protocol_for(image_name.registry()),
-            ..ClientConfig::default()
-        };
-        let client = Client::new(config);
+        let client = Client::new(client_config_for(image_name.registry()));
         let auth = resolve_auth(image_name.registry())?;
 
         Ok(Self {
@@ -412,24 +408,23 @@ fn to_reference(image_name: &crate::artifact::ImageRef) -> &Reference {
     image_name.as_inner()
 }
 
-/// `oci-client` defaults to HTTPS; `localhost` registries (used in tests
-/// and Docker-in-Docker setups) are HTTP. Apply the same `localhost`
-/// heuristic the docker tooling uses so unauthenticated local pushes
-/// don't require a custom client config.
-///
-/// `registry` is the joined `host[:port]` form straight out of
-/// [`ImageRef::registry`]. The host portion is parsed inline rather
-/// than via a dedicated accessor on [`ImageRef`] — it's a heuristic
-/// local to this transport, not a v3 concept worth a method.
-fn protocol_for(registry: &str) -> ClientProtocol {
+/// Select transport settings by host, keeping the full `host[:port]` for auth.
+fn client_config_for(registry: &str) -> ClientConfig {
     let host = registry
         .split_once(':')
         .map(|(host, _)| host)
         .unwrap_or(registry);
-    if host == "localhost" || host.starts_with("127.") || host.starts_with("::1") {
+    let protocol = if host == "localhost" || host.starts_with("127.") || host.starts_with("::1") {
         ClientProtocol::Http
     } else {
         ClientProtocol::Https
+    };
+    ClientConfig {
+        protocol,
+        // Google Artifact Registry requires a single PUT per blob. With
+        // chunked uploads it rejects the second PATCH (issue #1480).
+        use_monolithic_push: host.to_ascii_lowercase().ends_with("-docker.pkg.dev"),
+        ..ClientConfig::default()
     }
 }
 
@@ -739,23 +734,38 @@ mod tests {
         assert_eq!(no_port.registry(), "ghcr.io");
     }
 
-    /// `protocol_for` parses the host portion out of the joined
-    /// `host[:port]` form inline and switches HTTPS → HTTP for local
-    /// addresses. Regressing the inline split (e.g. by treating the
-    /// whole `host:port` as the host literal) would lose the
-    /// localhost-with-port case.
     #[test]
-    fn protocol_for_picks_http_for_localhost_variants() {
+    fn client_config_picks_http_for_localhost_variants() {
         for registry in ["localhost", "localhost:5000", "127.0.0.1", "127.0.0.1:5000"] {
             assert!(
-                matches!(protocol_for(registry), ClientProtocol::Http),
+                matches!(client_config_for(registry).protocol, ClientProtocol::Http),
                 "expected HTTP for local registry {registry}",
             );
         }
         for registry in ["ghcr.io", "registry.example.com:443"] {
             assert!(
-                matches!(protocol_for(registry), ClientProtocol::Https),
+                matches!(client_config_for(registry).protocol, ClientProtocol::Https),
                 "expected HTTPS for remote registry {registry}",
+            );
+        }
+    }
+
+    #[test]
+    fn monolithic_push_is_specific_to_google_artifact_registry() {
+        for registry in ["asia-northeast1-docker.pkg.dev", "us-docker.pkg.dev:443"] {
+            let config = client_config_for(registry);
+            assert!(config.use_monolithic_push, "{registry}");
+            assert!(matches!(config.protocol, ClientProtocol::Https));
+        }
+        for registry in [
+            "ghcr.io",
+            "localhost:5000",
+            "us-python.pkg.dev",
+            "us-docker.pkg.dev.example.com",
+        ] {
+            assert!(
+                !client_config_for(registry).use_monolithic_push,
+                "{registry}"
             );
         }
     }

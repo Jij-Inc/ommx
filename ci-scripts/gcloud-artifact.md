@@ -14,6 +14,8 @@ Each authentication method is checked independently:
 
 Each case creates an Instance, Solution, JSON layer, and manifest annotation,
 pushes twice, and pulls by tag and digest into separate empty Local Registries.
+The JSON layer exceeds 4 MiB and includes the image reference so each new tag
+exercises a fresh upload across the chunk boundary from [#1480](https://github.com/Jij-Inc/ommx/issues/1480).
 Manifest digests, complete manifests, layer hashes, annotations, and model
 evaluation results must match. The two authentication methods run even if one
 fails; any failure fails the job. The job uploads expected manifests and a result
