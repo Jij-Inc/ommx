@@ -352,11 +352,95 @@ fn requests_on_a_model_feasible_within_tolerance_are_not_infeasible() {
         (Kind::Integer, [1., 2.], t),
         (Kind::Continuous, [0., 1.], 1.),
         (Kind::Continuous, [0., 1.], 1000.),
-        (Kind::Continuous, [1.5 * t, 1.], 0.5),
     ] {
         check_sos1(
             sos1(kind, bound, &sos1_rows(bound, scale), &MEMBER_COSTS),
             NoFalseInfeasibility,
+        );
+    }
+}
+
+#[test]
+fn an_off_selector_contradicts_a_positive_lower_bound_within_tolerance() {
+    let atol = ATol::default();
+    let bound = [1.5 * *atol, 1.];
+    let rows = sos1_rows(bound, 0.5);
+    let (model, request) = sos1(Kind::Continuous, bound, &rows, &MEMBER_COSTS);
+    let point = [
+        (1, bound[0]),
+        (2, 0.),
+        (3, 0.),
+        (11, 0.),
+        (12, 0.),
+        (13, 0.),
+    ];
+    let solution = model.evaluate(&State::from_iter(point), atol).unwrap();
+    assert!(solution.feasible());
+    let (_, report) = model
+        .into_partial_evaluated(&State::from_iter([(11, 0.)]), atol)
+        .unwrap()
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    assert!(
+        matches!(&report[&100.into()], Infeasible {
+            constraint_id,
+            reason: InfeasibleDetected::VariableDomain { id, value: 0., .. },
+        } if constraint_id.into_inner() == 101 && id.into_inner() == 1),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_selector_that_is_on_fixes_the_other_continuous_members_to_zero() {
+    let atol = ATol::default();
+    let member = || Dv::new(Kind::Continuous, Bound::new(0., 10.).unwrap(), atol).unwrap();
+    let vars = [1, 2, 3].map(|x| (x, member()));
+    let selectors = [11, 12, 13].map(|y| (y, Dv::binary()));
+    let mut rows = vec![(100, vec![(11, 1.), (12, 1.), (13, 1.)], -1.)];
+    rows.extend([1, 2, 3].map(|x| (100 + x, vec![(x, 1.), (10 + x, -10.)], 0.)));
+    let model = instance(
+        &MEMBER_COSTS,
+        vars.into_iter().chain(selectors),
+        &rows,
+        Constraint::less_than_or_equal_to_zero,
+    );
+    let linked = |x: u64| {
+        let claim = Claim::Fresh {
+            selector: (10 + x).into(),
+            upper_link: Some((100 + x).into()),
+            lower_link: None,
+        };
+        (x.into(), claim)
+    };
+    let on = State::from_iter([(11, 1.)]);
+
+    let request = [(100.into(), [1, 2, 3].map(linked).into())].into();
+    let (requested, report) = model
+        .clone()
+        .into_partial_evaluated(&on, atol)
+        .unwrap()
+        .promote_sos1_big_m_allowing_fixed_variables(&request, atol)
+        .unwrap();
+    assert!(matches!(
+        report[&100.into()],
+        FixedVariablesResolveConstraint
+    ));
+    let fixed = |values: &[(u64, f64)]| BTreeMap::from_iter(assignments(values));
+    assert_eq!(
+        requested.fixed_decision_variable_values(),
+        &fixed(&[(2, 0.), (3, 0.), (11, 1.), (12, 0.), (13, 0.)])
+    );
+
+    // The members are fixed as by partial evaluation of SOS1(11, 2, 3).
+    let mut promoted = model;
+    let claims = [(11.into(), Claim::Reused), linked(2), linked(3)];
+    let report = promoted.promote_sos1_big_m(&[(100.into(), claims.into())].into());
+    assert!(report[&100.into()].is_ok());
+    let promoted = promoted.into_partial_evaluated(&on, atol).unwrap();
+    for x in [1, 2, 3].map(VariableID::from) {
+        assert_eq!(
+            requested.fixed_decision_variable_value(x),
+            promoted.fixed_decision_variable_value(x)
         );
     }
 }

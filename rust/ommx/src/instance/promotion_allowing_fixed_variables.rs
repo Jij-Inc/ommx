@@ -149,6 +149,10 @@ impl Instance {
     /// are handled as in [`Self::promote_one_hot_allowing_fixed_variables`]. A bound
     /// reported for an infeasible cardinality constraint counts each selector that
     /// its links force to 1 as 1.
+    ///
+    /// As when an SOS1 constraint propagates, a member whose selector is off is fixed
+    /// to exactly 0, even if it is continuous. If 0 is outside its domain, the request
+    /// is infeasible, although `evaluate` may accept a small nonzero value within `atol`.
     pub fn promote_sos1_big_m_allowing_fixed_variables(
         mut self,
         request: &Sos1BigMPromotionRequest,
@@ -397,8 +401,8 @@ impl Instance {
     }
 
     // If a selector is on, all others are off; a fixed member's link can force its
-    // selector on, and an off selector forces a non-dependent integer or binary member
-    // to zero via its links.
+    // selector on, and an off selector forces a non-dependent member to zero via its
+    // links.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
@@ -545,9 +549,9 @@ impl Instance {
         })
     }
 
-    // True when `y = 0` and a claimed link (together with `x`'s domain) force
-    // `x = 0`. Continuous variables are excluded because at positive `atol`
-    // they can still take a nonzero value within tolerance.
+    // True when `y = 0` and the claimed links (together with `x`'s domain) force
+    // `x = 0`. As in the propagation of SOS1 constraints, this is exact also for
+    // continuous variables, which could take a nonzero value within `atol`.
     fn off_implies_zero(
         &self,
         x: VariableID,
@@ -559,7 +563,7 @@ impl Instance {
             return false;
         };
         if self.decision_variable_dependency().get(&x).is_some()
-            || !matches!(var.kind(), Kind::Integer | Kind::Binary)
+            || !matches!(var.kind(), Kind::Integer | Kind::Binary | Kind::Continuous)
         {
             return false;
         }
