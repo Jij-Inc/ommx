@@ -451,7 +451,8 @@ impl Evaluate for Instance {
     /// constant violation above `atol`. This includes expressions with no free
     /// variables evaluated at the supplied tolerance. A propagated fixing outside
     /// a variable's domain returns [`crate::InfeasibleDetected::VariableDomain`].
-    /// The error context identifies the row or variable.
+    /// The same error downcasts to [`crate::InfeasibilityLocation`], which identifies
+    /// the row or variable.
     /// During the final check of constant rows, a violation takes precedence
     /// over an undefined residual in another row, regardless of row order.
     /// Earlier failures, including invalid inputs and arithmetic errors during

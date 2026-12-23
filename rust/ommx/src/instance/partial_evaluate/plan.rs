@@ -2,8 +2,8 @@
 //! cannot derive additional fixings. Other instances use the propagation path.
 use super::{prepare_state, ConstantCheck, IndicatorPlan};
 use crate::{
-    v1, ATol, Constraint, ConstraintID, ConstraintKind, Evaluate, Function, Instance, Result,
-    VariableID,
+    v1, ATol, Constraint, ConstraintID, ConstraintKind, Evaluate, Function, InfeasibilityLocation,
+    Instance, Result, VariableID,
 };
 use std::collections::BTreeMap;
 
@@ -46,7 +46,8 @@ impl PartialEvaluatePlan {
             let row = replacement.as_ref().unwrap_or(constraint);
             check.fold_row(row, atol, |reason| {
                 crate::Error::from(reason)
-                    .context(format!("Partial evaluation failed at {id:?}  {constraint}"))
+                    .context(constraint.to_string())
+                    .context(InfeasibilityLocation::from(id))
             });
             if let Some(replacement) = replacement {
                 active_constraint_replacements.insert(id, replacement);
@@ -60,7 +61,8 @@ impl PartialEvaluatePlan {
             &mut check,
             |id, indicator, reason| {
                 crate::Error::from(reason)
-                    .context(format!("Partial evaluation failed at {id:?}  {indicator}"))
+                    .context(indicator.to_string())
+                    .context(InfeasibilityLocation::from(id))
             },
         )?;
         check.into_result()?;

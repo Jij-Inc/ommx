@@ -5,9 +5,9 @@ use super::{
     DecisionVariableUsageEntry, Instance, Sos1BigMPromotionRequest, Sos1BigMSelectorClaim as Claim,
 };
 use crate::{
-    v1::State, ATol, Bound, ConstraintID, Equality, InfeasibilityDerivation, InfeasibleDetected,
-    Kind, Linear, LinearMonomial, OneHotConstraintID, PropagationDiagnostic, PropagationTrace,
-    Result, Sos1ConstraintID, VariableID, VariableIDSet,
+    v1::State, ATol, Bound, ConstraintID, Equality, InfeasibilityDerivation, InfeasibilityLocation,
+    InfeasibleDetected, Kind, Linear, LinearMonomial, OneHotConstraintID, PropagationDiagnostic,
+    PropagationTrace, Result, Sos1ConstraintID, VariableID, VariableIDSet,
 };
 use std::{borrow::Cow, collections::BTreeMap};
 
@@ -83,7 +83,7 @@ impl Instance {
     /// # Errors
     ///
     /// Fixing further variables after the promotion can reveal a contradiction. The
-    /// error then downcasts to [`InfeasibleDetected`]. If the requests or propagation
+    /// error then downcasts to [`InfeasibleDetected`] and [`InfeasibilityLocation`]. If the requests or propagation
     /// implied any values, it also downcasts to [`InfeasibilityDerivation`], which
     /// lists the steps that led to the contradiction. The contradiction
     /// holds for the promoted constraints and the variables fixed by then. As with
@@ -658,12 +658,13 @@ fn conflict_between_rows(
     steps: [PropagationDiagnostic; 2],
     reason: InfeasibleDetected,
 ) -> crate::Error {
-    let trace = PropagationTrace::new(steps.into(), format!("{row:?}"), None, &reason);
+    let location = InfeasibilityLocation::from(row);
+    let trace = PropagationTrace::new(steps.into(), location, None, &reason);
     crate::Error::from(reason)
         .context(InfeasibilityDerivation::Propagation {
             trace: trace.into(),
         })
-        .context(format!("Partial evaluation failed at {row:?}"))
+        .context(location)
 }
 
 struct Reduced<T> {
