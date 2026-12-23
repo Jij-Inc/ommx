@@ -45,7 +45,7 @@ itertools = "0.15.0"
 katexit = "0.1.5"
 maplit = "1.0.2"
 num = "0.4.3"
-oci-client = { version = "0.18.0", default-features = false, features = ["rustls-tls"] }
+oci-client = { version = "0.20.0", default-features = false, features = ["rustls-tls"] }
 # Match oci-client's oci-spec version so ImageRef can borrow its Reference.
 oci-spec = "0.10.0"
 ordered-float = { version = "5.1.0", features = ["serde"] }

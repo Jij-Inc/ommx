@@ -225,7 +225,8 @@ impl RemoteTransport {
             .build()
             .context("Failed to build tokio runtime for OCI remote transport")?;
 
-        let client = Client::new(client_config_for(image_name.registry()));
+        let client = Client::try_from(client_config_for(image_name.registry()))
+            .context("Failed to configure OCI remote transport")?;
         let auth = resolve_auth(image_name.registry())?;
 
         Ok(Self {
@@ -281,10 +282,16 @@ impl RemoteTransport {
         bytes: Vec<u8>,
     ) -> crate::Result<()> {
         let reference = to_reference(image_name);
-        self.client
-            .push_blob(reference, bytes, digest)
-            .await
-            .with_context(|| format!("Failed to push blob {digest} to {reference}"))?;
+        // oci-client rejects empty buffers in push_blob. Its streaming API
+        // can send the same monolithic PUT with an explicit length of zero.
+        if bytes.is_empty() {
+            self.client
+                .push_blob_stream(reference, stream::empty(), digest, Some(0))
+                .await
+        } else {
+            self.client.push_blob(reference, bytes, digest).await
+        }
+        .with_context(|| format!("Failed to push blob {digest} to {reference}"))?;
         Ok(())
     }
 
@@ -421,9 +428,9 @@ fn client_config_for(registry: &str) -> ClientConfig {
     };
     ClientConfig {
         protocol,
-        // Google Artifact Registry requires a single PUT per blob. With
-        // chunked uploads it rejects the second PATCH (issue #1480).
-        use_monolithic_push: host.to_ascii_lowercase().ends_with("-docker.pkg.dev"),
+        // Send each blob in one PUT. Some registries reject repeated PATCH
+        // requests for the same upload, including Google Artifact Registry (#1480).
+        use_monolithic_push: true,
         ..ClientConfig::default()
     }
 }
@@ -751,20 +758,15 @@ mod tests {
     }
 
     #[test]
-    fn monolithic_push_is_specific_to_google_artifact_registry() {
-        for registry in ["asia-northeast1-docker.pkg.dev", "us-docker.pkg.dev:443"] {
-            let config = client_config_for(registry);
-            assert!(config.use_monolithic_push, "{registry}");
-            assert!(matches!(config.protocol, ClientProtocol::Https));
-        }
+    fn all_registries_use_monolithic_push() {
         for registry in [
+            "asia-northeast1-docker.pkg.dev",
             "ghcr.io",
             "localhost:5000",
-            "us-python.pkg.dev",
-            "us-docker.pkg.dev.example.com",
+            "registry.example.com:443",
         ] {
             assert!(
-                !client_config_for(registry).use_monolithic_push,
+                client_config_for(registry).use_monolithic_push,
                 "{registry}"
             );
         }

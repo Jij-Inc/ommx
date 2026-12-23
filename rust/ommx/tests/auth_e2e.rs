@@ -175,6 +175,34 @@ fn push_anonymous_against_open_registry() -> Result<()> {
     with_test_artifact(image_name, |artifact| artifact.push())
 }
 
+/// A zero-length layer still needs a PUT when the registry has no such blob.
+#[test]
+#[ignore = "requires docker"]
+#[serial]
+fn empty_layer_round_trips_through_anonymous_registry() -> Result<()> {
+    let _env = EnvGuard::new();
+    let registry = start_anonymous_registry();
+    let port = registry.get_host_port_ipv4(5000)?;
+    let image = ImageRef::parse(&format!("localhost:{port}/ommx-test/empty:tag1"))?;
+    ArtifactDraft::with_temp_local_registry(image.clone(), |mut draft| {
+        draft.add_layer_bytes(
+            "application/octet-stream".into(),
+            Vec::new(),
+            HashMap::new(),
+        )?;
+        draft.commit()?.push()
+    })?;
+
+    let dir = tempfile::tempdir()?;
+    let receiver = Arc::new(LocalRegistry::open(dir.path())?);
+    receiver.pull_image(&image)?;
+    let pulled = LocalArtifact::open_in_registry(receiver.as_ref(), image)?;
+    let layers = pulled.layers()?;
+    assert_eq!(layers.len(), 1);
+    assert!(pulled.get_blob(&layers[0])?.is_empty());
+    Ok(())
+}
+
 // ──────────────────────────────────────────────────────────────────
 // Tier 2: docker config (the "docker login だけ" pattern)
 // ──────────────────────────────────────────────────────────────────

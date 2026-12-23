@@ -171,7 +171,12 @@ enum RemoteOperation {
 fn classify_oci_error(error: &OciDistributionError, operation: RemoteOperation) -> Category {
     match error {
         OciDistributionError::ImageManifestNotFoundError(_) => absence_category(operation),
-        OciDistributionError::AuthenticationFailure(_)
+        OciDistributionError::AuthenticationFailure { status: 403, .. } => Category::Authorization,
+        OciDistributionError::AuthenticationFailure {
+            status: 500..=599, ..
+        } => Category::Transport,
+        OciDistributionError::AuthenticationFailure { .. }
+        | OciDistributionError::UntrustedTokenRealm { .. }
         | OciDistributionError::ConfigConversionError(_)
         | OciDistributionError::RegistryTokenDecodeError(_)
         | OciDistributionError::UnauthorizedError { .. } => Category::Authentication,
@@ -182,7 +187,9 @@ fn classify_oci_error(error: &OciDistributionError, operation: RemoteOperation) 
             .status()
             .map(|status| classify_http_status(status.as_u16(), operation))
             .unwrap_or(Category::Transport),
-        OciDistributionError::IoError(_) => Category::Transport,
+        OciDistributionError::IoError(_) | OciDistributionError::TransportError(_) => {
+            Category::Transport
+        }
         OciDistributionError::ServerError { code: 401, .. } => Category::Authentication,
         OciDistributionError::ServerError { code: 403, .. } => Category::Authorization,
         OciDistributionError::ServerError { code: 404, .. } => absence_category(operation),
@@ -199,7 +206,9 @@ fn classify_oci_error(error: &OciDistributionError, operation: RemoteOperation) 
         | OciDistributionError::VersionedParsingError(_)
         | OciDistributionError::ImageIndexParsingNoPlatformResolverError
         | OciDistributionError::IncompatibleLayerMediaTypeError(_) => Category::InvalidArtifact,
-        OciDistributionError::GenericError(_)
+        OciDistributionError::DigestRequired(_)
+        | OciDistributionError::TooManyListingPages { .. }
+        | OciDistributionError::GenericError(_)
         | OciDistributionError::PushNoDataError
         | OciDistributionError::PushLayerNoDataError
         | OciDistributionError::PullNoLayersError
@@ -277,6 +286,7 @@ mod tests {
 
     fn registry_error(codes: impl IntoIterator<Item = OciErrorCode>) -> OciDistributionError {
         OciDistributionError::RegistryError {
+            code: 404,
             envelope: OciEnvelope {
                 errors: codes
                     .into_iter()
@@ -288,6 +298,24 @@ mod tests {
                     .collect(),
             },
             url: "https://registry.example/v2/repo/manifests/tag".to_string(),
+        }
+    }
+
+    #[test]
+    fn classifies_token_endpoint_failures_by_status() {
+        for (status, category) in [
+            (401, Category::Authentication),
+            (403, Category::Authorization),
+            (503, Category::Transport),
+        ] {
+            let error = OciDistributionError::AuthenticationFailure {
+                status,
+                reason: String::new(),
+            };
+            assert_eq!(
+                classify_oci_error(&error, RemoteOperation::ManifestLookup),
+                category
+            );
         }
     }
 
