@@ -225,11 +225,8 @@ impl RemoteTransport {
             .build()
             .context("Failed to build tokio runtime for OCI remote transport")?;
 
-        let config = ClientConfig {
-            protocol: protocol_for(image_name.registry()),
-            ..ClientConfig::default()
-        };
-        let client = Client::new(config);
+        let client = Client::try_from(client_config_for(image_name.registry()))
+            .context("Failed to configure OCI remote transport")?;
         let auth = resolve_auth(image_name.registry())?;
 
         Ok(Self {
@@ -285,10 +282,16 @@ impl RemoteTransport {
         bytes: Vec<u8>,
     ) -> crate::Result<()> {
         let reference = to_reference(image_name);
-        self.client
-            .push_blob(reference, bytes, digest)
-            .await
-            .with_context(|| format!("Failed to push blob {digest} to {reference}"))?;
+        // oci-client rejects empty buffers in push_blob. Its streaming API
+        // can send the same monolithic PUT with an explicit length of zero.
+        if bytes.is_empty() {
+            self.client
+                .push_blob_stream(reference, stream::empty(), digest, Some(0))
+                .await
+        } else {
+            self.client.push_blob(reference, bytes, digest).await
+        }
+        .with_context(|| format!("Failed to push blob {digest} to {reference}"))?;
         Ok(())
     }
 
@@ -412,25 +415,35 @@ fn to_reference(image_name: &crate::artifact::ImageRef) -> &Reference {
     image_name.as_inner()
 }
 
-/// `oci-client` defaults to HTTPS; `localhost` registries (used in tests
-/// and Docker-in-Docker setups) are HTTP. Apply the same `localhost`
-/// heuristic the docker tooling uses so unauthenticated local pushes
-/// don't require a custom client config.
-///
-/// `registry` is the joined `host[:port]` form straight out of
-/// [`ImageRef::registry`]. The host portion is parsed inline rather
-/// than via a dedicated accessor on [`ImageRef`] — it's a heuristic
-/// local to this transport, not a v3 concept worth a method.
-fn protocol_for(registry: &str) -> ClientProtocol {
+/// Select transport settings by host, keeping the full `host[:port]` for auth.
+fn client_config_for(registry: &str) -> ClientConfig {
     let host = registry
         .split_once(':')
         .map(|(host, _)| host)
         .unwrap_or(registry);
-    if host == "localhost" || host.starts_with("127.") || host.starts_with("::1") {
+    let protocol = if host == "localhost" || host.starts_with("127.") || host.starts_with("::1") {
         ClientProtocol::Http
     } else {
         ClientProtocol::Https
+    };
+    let mut config = ClientConfig {
+        protocol,
+        // Send each blob in one PUT. Some registries reject repeated PATCH
+        // requests for the same upload, including Google Artifact Registry (#1480).
+        use_monolithic_push: true,
+        ..ClientConfig::default()
+    };
+    // GitLab.com issues registry tokens at https://gitlab.com/jwt/auth.
+    // Trust that origin only for the hosted registry on its HTTPS port.
+    if registry.eq_ignore_ascii_case("registry.gitlab.com")
+        || registry.eq_ignore_ascii_case("registry.gitlab.com:443")
+    {
+        config.trusted_token_origins.insert(
+            registry.to_owned(),
+            vec![url::Url::parse("https://gitlab.com").expect("valid GitLab.com origin")],
+        );
     }
+    config
 }
 
 /// Three-tier credential resolution for the target registry host:
@@ -739,23 +752,58 @@ mod tests {
         assert_eq!(no_port.registry(), "ghcr.io");
     }
 
-    /// `protocol_for` parses the host portion out of the joined
-    /// `host[:port]` form inline and switches HTTPS → HTTP for local
-    /// addresses. Regressing the inline split (e.g. by treating the
-    /// whole `host:port` as the host literal) would lose the
-    /// localhost-with-port case.
     #[test]
-    fn protocol_for_picks_http_for_localhost_variants() {
+    fn client_config_picks_http_for_localhost_variants() {
         for registry in ["localhost", "localhost:5000", "127.0.0.1", "127.0.0.1:5000"] {
             assert!(
-                matches!(protocol_for(registry), ClientProtocol::Http),
+                matches!(client_config_for(registry).protocol, ClientProtocol::Http),
                 "expected HTTP for local registry {registry}",
             );
         }
         for registry in ["ghcr.io", "registry.example.com:443"] {
             assert!(
-                matches!(protocol_for(registry), ClientProtocol::Https),
+                matches!(client_config_for(registry).protocol, ClientProtocol::Https),
                 "expected HTTPS for remote registry {registry}",
+            );
+        }
+    }
+
+    #[test]
+    fn all_registries_use_monolithic_push() {
+        for registry in [
+            "asia-northeast1-docker.pkg.dev",
+            "ghcr.io",
+            "localhost:5000",
+            "registry.example.com:443",
+        ] {
+            assert!(
+                client_config_for(registry).use_monolithic_push,
+                "{registry}"
+            );
+        }
+    }
+
+    #[test]
+    fn gitlab_token_origin_is_scoped_to_the_hosted_registry() {
+        for registry in ["registry.gitlab.com", "registry.gitlab.com:443"] {
+            let config = client_config_for(registry);
+            assert!(matches!(config.protocol, ClientProtocol::Https));
+            assert!(config.use_monolithic_push);
+            assert_eq!(config.trusted_token_origins.len(), 1);
+            let origins = &config.trusted_token_origins[registry];
+            assert_eq!(origins.len(), 1);
+            assert_eq!(origins[0].as_str(), "https://gitlab.com/");
+        }
+        for registry in [
+            "registry.gitlab.com:5050",
+            "registry.gitlab.com.example.org",
+            "other.gitlab.com",
+            "gitlab.example.com:5050",
+            "ghcr.io",
+        ] {
+            assert!(
+                client_config_for(registry).trusted_token_origins.is_empty(),
+                "{registry}"
             );
         }
     }
