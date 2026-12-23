@@ -44,6 +44,9 @@ returns the typed error directly):
   variable ID, value, variable definition, and tolerance. This includes
   zero propagated into the finite set `{-1, 1}`. Supplying the same invalid
   value directly fails input validation with [`DecisionVariableError`](crate::DecisionVariableError).
+  When partial evaluation reports the infeasibility, downcast the same error
+  to [`InfeasibilityLocation`](crate::InfeasibilityLocation) for the ID of the
+  constraint or variable in conflict.
   If propagation fixed additional variables, downcast the same error to
   [`InfeasibilityDerivation`](crate::InfeasibilityDerivation) and inspect
   the `trace` on its `Propagation` variant. Each entry in
