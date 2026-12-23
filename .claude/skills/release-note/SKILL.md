@@ -41,6 +41,6 @@ Do NOT include:
    - `docs/en/release_note/ommx-{version}.md`
    - `docs/ja/release_note/ommx-{version}.md`
 
-5. Follow the shared [Python SDK entry format](../../../.agents/skills/release-note/SKILL.md#python-sdk-entry-format) for heading examples, emoji, and sort order. Include a code example for new APIs. Write the English entry first, then translate it naturally into Japanese.
+5. Follow the [shared entry format](../../../.agents/skills/release-note/SKILL.md#shared-entry-format) and [Python SDK guidance](../../../.agents/skills/release-note/SKILL.md#python-sdk) for version placement, headings, examples, translation, and sort order.
 
 6. Show the user the diff of what was added for review.

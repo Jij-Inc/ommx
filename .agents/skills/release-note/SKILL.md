@@ -1,11 +1,13 @@
 ---
 name: release-note
-description: Append release note entries for the current PR to the relevant OMMX Python SDK and/or Rust SDK release notes
+description: Write PR entries and prepare versioned release notes for the OMMX Python and Rust SDKs.
 ---
 
 # Release Note Writer
 
-Write release note entries for the current branch's PR in the relevant SDK release notes.
+For a single PR, follow the steps below. When preparing a release, compare
+each affected SDK against its own previous release tag and check the merged
+PRs for missing entries and ordering. Use the [shared entry format](#shared-entry-format).
 
 ## Scope
 
@@ -14,7 +16,7 @@ OMMX has separate release note surfaces:
 - **Python SDK**: `docs/en/release_note/ommx-{version}.md` and `docs/ja/release_note/ommx-{version}.md`
 - **Rust SDK**: release-line pages under
   `rust/ommx/doc/release_note/{major}.{minor}.md` (for example,
-  `rust/ommx/doc/release_note/3.0.md`).
+  `rust/ommx/doc/release_note/3.1.md`).
 
 `rust/ommx/doc/release_note.md` is only the release-line index. Update it when
 adding or renaming a release line, but never append individual release entries
@@ -56,8 +58,7 @@ Do NOT include:
    - Python SDK changes go to both language files:
      - `docs/en/release_note/ommx-{version}.md`
      - `docs/ja/release_note/ommx-{version}.md`
-   - Rust SDK changes go to the affected release-line page, for example:
-     - `rust/ommx/doc/release_note/3.0.md`
+   - Rust SDK changes go to the affected release-line page.
    - If a PR affects both SDKs, update all affected files.
 
 4. Apply GitHub Release labels to the PR before writing entries.
@@ -70,15 +71,15 @@ Do NOT include:
      release-note placement before editing the notes.
 
 5. Determine the target SDK release line for every affected surface.
-   - For Python, use `$ARGUMENTS` (e.g. "3.0") when provided; otherwise infer
+   - For Python, use `$ARGUMENTS` (e.g. "3.1") when provided; otherwise infer
      from the latest file in `docs/en/release_note/`.
    - For Rust, select the matching file under
      `rust/ommx/doc/release_note/`. Use `rust/ommx/doc/release_note.md` only to
      confirm how release-line pages are routed from the index.
 
-6. Read the existing release note files for the affected surfaces. For Rust-only
-   changes, do not edit the Python release note files. Preserve the structure
-   declared at the top of the selected Rust release-line page.
+6. Read the affected pages. For a new minor line, add the Python pages to
+   both language toctrees or register the Rust page in the release-line
+   index and `rust/ommx/src/lib.rs` under `doc::release_note` (e.g. `v3_1`).
 
 7. Check whether the same user-facing behavior is already explained in Tutorial
    or User Guide pages under `docs/en/` and `docs/ja/`. When detailed docs
@@ -87,33 +88,23 @@ Do NOT include:
    For Rust SDK changes, also check `rust/ommx/doc/` and prefer concise links to
    existing Rust docs such as the migration guide when appropriate.
 
-8. Write the English and Japanese entries using the [Python SDK entry format](#python-sdk-entry-format).
-   Include a code example for new APIs. Write the English entry first, then translate it naturally into Japanese.
+8. Write the affected entries using the [shared entry format](#shared-entry-format)
+   and the SDK-specific guidance below.
 
-9. Update the selected Rust SDK release-line page following its existing
-   lifecycle structure:
-   - Before the stable `{major}.{minor}.0` release, consolidate alpha, beta,
-     and release-candidate changes by topic in the main body above the final
-     `{major}.{minor}.x updates` section. Do not add one section per PR; record
-     provenance in the topic's `Related PR` / `Related PRs` line.
-   - After the stable `{major}.{minor}.0` release, append PR-based entries under
-     the final `## {major}.{minor}.x updates` section. Use a nested `###`
-     heading with the PR link:
-     `### Feature name ([#NNN](https://github.com/Jij-Inc/ommx/pull/NNN))`.
-   - Preserve any topic markers or category conventions defined by the
-     release-line page.
-   - Write in English for docs.rs.
-   - Use Rustdoc links such as ``[`Instance`](crate::Instance)`` for public Rust items.
-   - Keep the entry focused on the Rust user's migration or behavior impact.
+9. Show the user the diff of what was added for review.
 
-10. Show the user the diff of what was added for review.
+## Shared entry format
 
-## Python SDK entry format
+Use this format for the Python SDK and for the Rust SDK from 3.1 onward.
+Keep one page per minor line in each language.
 
-Under `## Unreleased` or the target `## <version>`, give each entry a `###`
-heading with its emoji, title, and PR link. The emoji and the order of the
-entries convey the category. Keep entries directly under the version heading
-without separate category headings.
+- Add new PRs under `## Unreleased` at the top of the page, immediately
+  after the page title. Create the section if needed.
+- When preparing a release, move its entries into `## <version>` directly
+  below `## Unreleased`. Keep unreleased changes at the top and list
+  versions newest first, including prereleases and patch releases.
+- Give each PR its own `###` heading with emoji, title and PR link directly
+  under its version. Use the following order without category headings.
 
 1. 🛠 Bug fixes
 2. ⚠ Breaking changes
@@ -126,9 +117,12 @@ with multiple markers, list them in category order and sort by the first one
 (e.g. `🛠 ⚠` for a fix that breaks compatibility). Place other categories used
 by the release line after these three.
 
-Use the same markers, PR links, and entry order in English and Japanese, as
-in the [English](../../../docs/en/release_note/ommx-3.0.md) and
-[Japanese](../../../docs/ja/release_note/ommx-3.0.md) 3.0.0 notes.
+## Python SDK
+
+Write the English entry first, then translate it naturally into Japanese.
+Include a code example for new APIs. Use the same markers, PR links and
+entry order in [English](../../../docs/en/release_note/ommx-3.1.md) and
+[Japanese](../../../docs/ja/release_note/ommx-3.1.md).
 
 English and Japanese examples for the same feature:
 
@@ -140,12 +134,19 @@ English and Japanese examples for the same feature:
 ### 🆕 係数のマッピングから Polynomial を構築 ([#1421](https://github.com/Jij-Inc/ommx/pull/1421))
 ```
 
-## Rust SDK format reference
+## Rust SDK
 
-Rust after the stable release, nested under `## 3.0.x updates`:
+Write in English for docs.rs. Explain the behavior change or migration
+step for Rust users and link public items with Rustdoc syntax, as in
+[Rust SDK 3.1.x](../../../rust/ommx/doc/release_note/3.1.md).
+
 ```markdown
-### Feature name ([#123](https://github.com/Jij-Inc/ommx/pull/123))
+### 🆕 Identify the constraint or variable in conflict ([#1479](https://github.com/Jij-Inc/ommx/pull/1479))
 
-Describe the Rust SDK API or behavior impact. Use Rustdoc links such as
-[`Instance`](crate::Instance) when naming public items.
+Downcast the error to [`InfeasibilityLocation`](crate::InfeasibilityLocation)
+to retrieve the conflicting ID.
 ```
+
+**Rust SDK 3.0 only.** Preserve the [redesign overview](../../../rust/ommx/doc/release_note/3.0.md)
+organized by topic with `Related PR` or `Related PRs` links. Append 3.0
+patch entries under the final `## 3.0.x updates` section.
