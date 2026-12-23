@@ -113,9 +113,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth
-      # `ommx` depends on `ommx-derive` with a strict `=` version requirement,
-      # so `ommx-derive` must appear on crates.io before `ommx` is published.
+      # `ommx` depends on `ommx-derive` and `ommx-core` with strict `=` version
+      # requirements, so both must appear on crates.io before `ommx` is published.
       - run: cargo publish -p ommx-derive
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+      # Skip publishing `ommx-core` if this exact version is already on crates.io
+      # (for example, after the one-time manual publish used to bootstrap trusted publishing).
+      - name: Publish ommx-core (if not already published)
+        run: |
+          core_version="$(cargo metadata --no-deps --format-version=1 | jq -r '.packages[] | select(.name == "ommx-core") | .version')"
+          if curl -fsSL https://index.crates.io/om/mx/ommx-core 2>/dev/null | jq -e -s --arg v "$core_version" 'any(.[]; .vers == $v)' >/dev/null; then
+            echo "ommx-core ${core_version} is already published on crates.io; skipping."
+          else
+            cargo publish -p ommx-core
+          fi
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
       - run: cargo publish -p ommx

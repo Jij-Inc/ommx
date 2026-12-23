@@ -1,0 +1,77 @@
+# https://taskfile.dev
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  AENEAS_TAG: nightly-2026.10.12-d119a47
+  RUST_NIGHTLY: nightly-2026-09-17
+  AENEAS_HOME: '{{env "AENEAS_HOME" | default (printf "%s/.cache/aeneas-%s" (env "HOME") .AENEAS_TAG)}}'
+  TMPDIR: '{{env "TMPDIR" | default (printf "%s/.cache/tmp" (env "HOME"))}}'
+  ASSET: '{{if eq OS "linux"}}{{if eq ARCH "amd64"}}aeneas-linux-x86_64.tar.gz{{else if eq ARCH "arm64"}}aeneas-linux-aarch64.tar.gz{{end}}{{else if and (eq OS "darwin") (eq ARCH "arm64")}}aeneas-macos-aarch64.tar.gz{{end}}'
+  SHA256: '{{if eq OS "linux"}}{{if eq ARCH "amd64"}}eb91c3053e31dfe822f8481fc9c22f965ae254e025d879ee06c5d8c050647d75{{else if eq ARCH "arm64"}}31d7212e4dcd8c60ef49ea71f6ced4f4fdda56274100d7affa267d2786413f40{{end}}{{else if and (eq OS "darwin") (eq ARCH "arm64")}}d5293d0f7676b88e562de613ff8144ee84394d01391825db58d02b2222f974c1{{end}}'
+
+tasks:
+  install-aeneas:
+    desc: Download and SHA256-verify pinned Aeneas + Charon binaries
+    status:
+      - test -x "{{.AENEAS_HOME}}/aeneas"
+      - test -x "{{.AENEAS_HOME}}/charon"
+    cmds:
+      - |
+        set -euo pipefail
+        test -n "{{.ASSET}}" || { echo "Unsupported platform: {{OS}}/{{ARCH}}" >&2; exit 1; }
+        mkdir -p "{{.TMPDIR}}" "{{.AENEAS_HOME}}"
+        tarball="{{.TMPDIR}}/{{.ASSET}}"
+        curl -fsSL "https://github.com/AeneasVerif/aeneas/releases/download/{{.AENEAS_TAG}}/{{.ASSET}}" -o "$tarball"
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s  %s\n' "{{.SHA256}}" "$tarball" | sha256sum -c -
+        else
+          printf '%s  %s\n' "{{.SHA256}}" "$tarball" | shasum -a 256 -c -
+        fi
+        tar -xzf "$tarball" -C "{{.AENEAS_HOME}}"
+        rm -f "$tarball"
+
+  extract:
+    desc: Regenerate lean/Extracted/{Types,Funs}.lean from rust/ommx-core
+    cmds:
+      - |
+        set -euo pipefail
+        export TMPDIR="{{.TMPDIR}}" PATH="{{.AENEAS_HOME}}:$HOME/.cargo/bin:$PATH"
+        mkdir -p "$TMPDIR"
+        # --no-default-features excludes f64/f32/num::BigRational and std::fmt; --opaque="ommx_core::collections" maps std BTreeMap/BTreeSet to Spec/BTreeModel.lean.
+        (cd ../.. && RUSTUP_TOOLCHAIN="{{.RUST_NIGHTLY}}" charon cargo --preset=aeneas --opaque="ommx_core::collections" --dest-file="$TMPDIR/ommx_core.llbc" -- -p ommx-core --no-default-features)
+        # -loops-to-rec emits recursive loop functions; -all-computable omits noncomputable since our external model has zero axioms; -use-lean-modules false matches /lean (OMMXProof).
+        aeneas -backend lean -loops-to-rec -split-files -all-computable -use-lean-modules false -namespace OmmxCore -subdir Extracted -dest lean "$TMPDIR/ommx_core.llbc"
+        # Aeneas always writes *_Template.lean scaffolds alongside user-supplied *External.lean; remove them so no axiom templates remain in git.
+        rm -f lean/Extracted/*_Template.lean
+
+  lean:
+    desc: Build Lean proofs and elaboration-time trust audit with --wfail
+    dir: lean
+    cmds:
+      - export PATH="$HOME/.elan/bin:$PATH" && lake build --wfail
+
+  replay:
+    desc: Replay kernel checks sequentially on Extracted, Spec, and Proofs
+    dir: lean
+    cmds:
+      - |
+        set -euo pipefail
+        export PATH="$HOME/.elan/bin:$PATH"
+        # Pass each library explicitly (no root OmmxCoreProof module exists) and run single-threaded to bound memory while keeping `lean` parallel.
+        for lib in Extracted Spec Proofs; do
+          LEAN_NUM_THREADS=1 lake env leanchecker "$lib"
+        done
+
+  check:
+    desc: Verify extraction has zero drift, Lean proofs + trust audit pass, and leanchecker replays cleanly
+    cmds:
+      - task: extract
+      - git diff --exit-code -- lean/Extracted
+      - test -z "$(git status --porcelain -- lean/Extracted)"
+      - task: lean
+      - task: replay
+
+  default:
+    cmds:
+      - task: check

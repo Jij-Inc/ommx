@@ -1,0 +1,71 @@
+name: OMMX Core Verification
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "rust/ommx-core/**"
+      - "lean/**"
+      - ".github/workflows/ommx-core.yml"
+      - "Taskfile.yml"
+  pull_request:
+    paths:
+      - "rust/ommx-core/**"
+      - "lean/**"
+      - ".github/workflows/ommx-core.yml"
+      - "Taskfile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ommx-core-verify:
+    name: Extract and verify ommx-core in Lean
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ github.token }}
+
+      - name: Setup pinned Rust nightly for Charon
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-17
+          components: rustc-dev, llvm-tools-preview, rust-src
+
+      - name: Cache pinned Aeneas + Charon binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aeneas-nightly-2026.10.12-d119a47
+          key: aeneas-${{ runner.os }}-${{ runner.arch }}-nightly-2026.10.12-d119a47
+
+      - name: Install Aeneas and regenerate Lean extraction
+        run: |
+          task core:install-aeneas
+          task core:extract
+
+      - name: Verify generated extraction matches committed files
+        run: |
+          git diff --exit-code -- rust/ommx-core/lean/Extracted
+          test -z "$(git status --porcelain -- rust/ommx-core/lean/Extracted)"
+
+      - name: Build Lean proofs and run trust audit
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: rust/ommx-core/lean
+          build: true
+          build-args: "--wfail"
+          test: false
+          lint: false
+          leanchecker: false
+          use-github-cache: false
+
+      - name: Replay kernel checks with leanchecker
+        run: task core:replay

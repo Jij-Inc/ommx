@@ -2453,6 +2453,7 @@ dependencies = [
  "num",
  "oci-client",
  "oci-spec",
+ "ommx-core",
  "ommx-derive",
  "ordered-float",
  "petgraph 0.8.3",
@@ -2477,6 +2478,14 @@ dependencies = [
  "url",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "ommx-core"
+version = "0.1.0"
+dependencies = [
+ "num",
+ "proptest",
 ]
 
 [[package]]

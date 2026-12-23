@@ -1,0 +1,25 @@
+name = "OmmxCoreProof"
+version = "0.1.0"
+defaultTargets = ["Extracted", "Spec", "Proofs"]
+
+[[require]]
+name = "OMMXProof"
+path = "../../../lean"
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas.git"
+rev = "nightly-2026.10.12-d119a47"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "Extracted"
+globs = ["Extracted.+"]
+
+[[lean_lib]]
+name = "Spec"
+globs = ["Spec.+"]
+
+[[lean_lib]]
+name = "Proofs"
+globs = ["Proofs.+"]

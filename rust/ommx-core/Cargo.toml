@@ -1,0 +1,30 @@
+[package]
+name = "ommx-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+exclude = ["lean/", "Taskfile.yml"]
+
+description = "Scalar-generic core instance model and mathematical transformations for OMMX."
+documentation = "https://docs.rs/ommx-core/"
+repository = "https://github.com/Jij-Inc/ommx"
+keywords = ["optimization", "ommx"]
+categories = ["data-structures", "mathematics", "science"]
+
+[features]
+default = ["std-fmt", "f64", "f32", "rational"]
+std-fmt = []
+f64 = ["dep:num"]
+f32 = ["dep:num"]
+rational = ["dep:num"]
+
+[dependencies]
+num = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

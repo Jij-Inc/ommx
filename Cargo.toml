@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "rust/ommx",
+    "rust/ommx-core",
     "rust/ommx-derive",
     "rust/ommx-pyo3-bridge",
     "rust/ommx-pyo3-bridge/fixture",
