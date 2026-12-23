@@ -33,6 +33,8 @@ mod pass;
 mod penalty;
 pub use penalty::{FixedPenaltyWeightIDMismatch, InvalidPenaltyWeight};
 mod preparation;
+mod promotion_allowing_fixed_variables;
+pub use promotion_allowing_fixed_variables::{PromotionOutcome, PromotionReport};
 mod propagation;
 mod qubo;
 mod reduce_binary_power;

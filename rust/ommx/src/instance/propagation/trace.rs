@@ -24,6 +24,12 @@ impl<'a> Replay<'a> {
     }
 
     fn history(&self, propagation: &Propagation) -> Box<[PropagationDiagnostic]> {
+        let mut history = propagation.prior.to_vec();
+        history.extend(self.replay(propagation));
+        history.into()
+    }
+
+    fn replay(&self, propagation: &Propagation) -> Vec<PropagationDiagnostic> {
         // A fixing is inserted exactly once. A member already supplied or
         // introduced by an earlier step is a premise. Every other member of
         // a consumed SOS1/OneHot row is fixed simultaneously by this step.
@@ -103,7 +109,7 @@ impl<'a> Replay<'a> {
             _ => original,
         };
         let heading = format!("Partial evaluation failed at {id:?}");
-        if propagation.journal.is_empty() {
+        if propagation.prior.is_empty() && propagation.journal.is_empty() {
             return error.context(match original {
                 Some(row) => format!("{heading}  {row}"),
                 None => heading,
