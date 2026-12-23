@@ -79,8 +79,8 @@ pub use function::{
 };
 pub use indicator_constraint::*;
 pub use infeasibility::{
-    InfeasibilityDerivation, InfeasibleDetected, InfeasibleOrUnboundedDetected,
-    PropagationDiagnostic, PropagationTrace,
+    InfeasibilityDerivation, InfeasibilityLocation, InfeasibleDetected,
+    InfeasibleOrUnboundedDetected, PropagationDiagnostic, PropagationTrace,
 };
 pub use instance::*;
 pub use instance_class::*;

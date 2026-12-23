@@ -1,5 +1,5 @@
 //! A self-contained explanation of the rule applications preceding a conflict.
-use super::{domain_conflict, InfeasibleDetected, MAX_VALUES};
+use super::{domain_conflict, InfeasibilityLocation, InfeasibleDetected, MAX_VALUES};
 use crate::{
     ConstraintID, OneHotConstraintID, Sos1BigMSelectorClaim, Sos1ConstraintID, VariableID,
     VariableIDSet,
@@ -154,7 +154,7 @@ fn claimed_links(claim: &Sos1BigMSelectorClaim) -> impl Iterator<Item = Constrai
 #[derive(Debug)]
 pub struct PropagationTrace {
     history: Box<[PropagationDiagnostic]>,
-    location: String,
+    location: InfeasibilityLocation,
     original: Option<String>,
     reason: String,
     fixings: usize,
@@ -166,7 +166,7 @@ impl PropagationTrace {
     /// before the working constraint collections are discarded.
     pub(crate) fn new(
         history: Box<[PropagationDiagnostic]>,
-        location: String,
+        location: InfeasibilityLocation,
         original: Option<String>,
         reason: &InfeasibleDetected,
     ) -> Self {
@@ -208,6 +208,11 @@ impl PropagationTrace {
         &self.history
     }
 
+    /// The constraint or variable where the final conflict was detected.
+    pub fn location(&self) -> InfeasibilityLocation {
+        self.location
+    }
+
     /// Whether the standard display omits steps, values or part of the conflicting row.
     pub fn is_abbreviated(&self) -> bool {
         self.abbreviated
@@ -215,10 +220,7 @@ impl PropagationTrace {
 
     /// Render every step and the final contradiction on demand.
     pub fn explain(&self) -> String {
-        format!(
-            "Partial evaluation failed at {}: {self:#}: {}",
-            self.location, self.reason
-        )
+        format!("{}: {self:#}: {}", self.location, self.reason)
     }
 }
 
@@ -250,7 +252,7 @@ impl fmt::Display for PropagationTrace {
             self.history[i].write_step(f, shorten)?;
             i += 1;
         }
-        write!(f, "\n  Conflict in {}", self.location)?;
+        write!(f, "\n  Conflict in {:?}", self.location.id())?;
         if let Some(row) = &self.original {
             if let Some((end, _)) = shorten
                 .then(|| row.char_indices().nth(MAX_ROW_CHARS))

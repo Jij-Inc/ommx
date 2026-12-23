@@ -613,3 +613,91 @@ fn wide_sos1_keeps_actual_premises_and_groups_only_new_fixings() {
         assert!(trace.explain().contains("x0 = -2.5, x2 = 0.125  =>  x1 = 0, x3 = 0, x4 = 0, x5 = 0, x6 = 0, x7 = 0, x8 = 0, x9 = 0"));
     }
 }
+
+#[test]
+fn infeasibility_error_identifies_the_conflicting_constraint_or_variable() {
+    use crate::{
+        Bound, Equality, IndicatorTriggerValue, InfeasibilityDerivation, InfeasibilityLocation,
+        OneHotConstraint, Sos1Constraint,
+    };
+    let bounded = DecisionVariable::new(
+        Kind::Continuous,
+        Bound::new(1.0, 2.0).unwrap(),
+        ATol::default(),
+    );
+    let mut variables: BTreeMap<VariableID, _> = (0..10)
+        .map(|i| (i.into(), DecisionVariable::binary()))
+        .collect();
+    variables.insert(9.into(), bounded.unwrap());
+    let sos1 = |members: [u64; 2]| Sos1Constraint::new(members.map(Into::into).into()).unwrap();
+    let instance = Instance::builder()
+        .sense(Sense::Minimize)
+        .objective(Function::Zero)
+        .decision_variables(variables)
+        .active_constraints(BTreeMap::from([(
+            1.into(),
+            Constraint::equal_to_zero((linear!(0) + coeff!(-1.0)).unwrap().into()),
+        )]))
+        .active_indicator_constraints(BTreeMap::from([(
+            2.into(),
+            IndicatorConstraint::new(
+                1.into(),
+                Equality::EqualToZero,
+                linear!(2).into(),
+                IndicatorTriggerValue::One,
+            ),
+        )]))
+        .active_one_hot_constraints(BTreeMap::from([(
+            3.into(),
+            OneHotConstraint::new([3.into(), 4.into()].into()).unwrap(),
+        )]))
+        .active_sos1_constraints(BTreeMap::from([
+            (4.into(), sos1([5, 6])),
+            (5.into(), sos1([0, 7])),
+            (6.into(), sos1([8, 9])),
+        ]))
+        .build()
+        .unwrap();
+    let atol = ATol::default();
+    for (state, location, propagated) in [
+        (
+            vec![(0, 0.)],
+            InfeasibilityLocation::Constraint(1.into()),
+            false,
+        ),
+        (
+            vec![(7, 1.)],
+            InfeasibilityLocation::Constraint(1.into()),
+            true,
+        ),
+        (
+            vec![(1, 1.), (2, 1.)],
+            InfeasibilityLocation::Indicator(2.into()),
+            false,
+        ),
+        (
+            vec![(3, 0.), (4, 0.)],
+            InfeasibilityLocation::OneHot(3.into()),
+            false,
+        ),
+        (
+            vec![(5, 1.), (6, 1.)],
+            InfeasibilityLocation::Sos1(4.into()),
+            false,
+        ),
+        (
+            vec![(8, 1.)],
+            InfeasibilityLocation::Variable(9.into()),
+            true,
+        ),
+    ] {
+        let state = v1::State::from_iter(state);
+        let error = instance.clone().partial_evaluate(&state, atol).unwrap_err();
+        assert_eq!(error.downcast_ref(), Some(&location), "{error:#}");
+        let derivation = error.downcast_ref::<InfeasibilityDerivation>();
+        assert_eq!(derivation.is_some(), propagated, "{error:#}");
+        if let Some(InfeasibilityDerivation::Propagation { trace, .. }) = derivation {
+            assert_eq!(trace.location(), location);
+        }
+    }
+}

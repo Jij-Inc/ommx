@@ -2,9 +2,9 @@
 //! current family's inactive rows still live inside the collection callback.
 use super::{Propagation, PropagationStep};
 use crate::{
-    InactiveConstraintMetadata, InfeasibilityDerivation, InfeasibleDetected, Instance,
-    OneHotConstraint, OneHotConstraintID, PropagationDiagnostic, PropagationTrace, Sos1Constraint,
-    Sos1ConstraintID, VariableID,
+    InactiveConstraintMetadata, InfeasibilityDerivation, InfeasibilityLocation, InfeasibleDetected,
+    Instance, OneHotConstraint, OneHotConstraintID, PropagationDiagnostic, PropagationTrace,
+    Sos1Constraint, Sos1ConstraintID, VariableID,
 };
 use itertools::Itertools;
 use std::collections::{BTreeMap, HashSet};
@@ -93,7 +93,7 @@ impl<'a> Replay<'a> {
         &self,
         propagation: &Propagation,
         error: crate::Error,
-        id: impl std::fmt::Debug,
+        location: impl Into<InfeasibilityLocation>,
         original: Option<String>,
     ) -> crate::Error {
         let Some(reason) = error.downcast_ref::<InfeasibleDetected>() else {
@@ -108,24 +108,20 @@ impl<'a> Replay<'a> {
             )),
             _ => original,
         };
-        let heading = format!("Partial evaluation failed at {id:?}");
+        let location = location.into();
         if propagation.prior.is_empty() && propagation.journal.is_empty() {
-            return error.context(match original {
-                Some(row) => format!("{heading}  {row}"),
-                None => heading,
-            });
+            return match original {
+                Some(row) => error.context(row),
+                None => error,
+            }
+            .context(location);
         }
-        let trace = PropagationTrace::new(
-            self.history(propagation),
-            format!("{id:?}"),
-            original,
-            reason,
-        );
+        let trace = PropagationTrace::new(self.history(propagation), location, original, reason);
         error
             .context(InfeasibilityDerivation::Propagation {
                 trace: trace.into(),
             })
-            .context(heading)
+            .context(location)
     }
 }
 
@@ -153,7 +149,7 @@ impl Propagation<'_> {
     pub fn constraint_error(
         &self,
         instance: &Instance,
-        id: impl std::fmt::Debug,
+        id: impl Into<InfeasibilityLocation>,
         original: &impl std::fmt::Display,
         reason: InfeasibleDetected,
     ) -> crate::Error {

@@ -7,12 +7,63 @@
 use itertools::Itertools;
 use thiserror::Error;
 
-use crate::{ATol, Bound, ConstraintID, DecisionVariable, Equality, VariableID, VariableIDSet};
+use crate::{
+    ATol, Bound, ConstraintID, DecisionVariable, Equality, IndicatorConstraintID,
+    OneHotConstraintID, Sos1ConstraintID, VariableID, VariableIDSet,
+};
 
 const MAX_VALUES: usize = 5;
 
 mod propagation;
 pub use propagation::{InfeasibilityDerivation, PropagationDiagnostic, PropagationTrace};
+
+/// The constraint or variable at which partial evaluation detected infeasibility.
+///
+/// ```
+/// use ommx::{
+///     linear, v1::State, ATol, Constraint, DecisionVariable, Evaluate, InfeasibilityLocation,
+///     Instance, Sense,
+/// };
+///
+/// let variables = [(1.into(), DecisionVariable::binary())].into();
+/// let row = Constraint::equal_to_zero(linear!(1).into());
+/// let mut instance = Instance::new(Sense::Minimize, linear!(1).into(), variables, [(10.into(), row)].into())?;
+/// let error = instance
+///     .partial_evaluate(&State::from_iter([(1, 1.0)]), ATol::default())
+///     .unwrap_err();
+/// assert_eq!(
+///     error.downcast_ref(),
+///     Some(&InfeasibilityLocation::Constraint(10.into())),
+/// );
+/// # Ok::<(), ommx::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, derive_more::From)]
+#[non_exhaustive]
+pub enum InfeasibilityLocation {
+    Constraint(ConstraintID),
+    Indicator(IndicatorConstraintID),
+    OneHot(OneHotConstraintID),
+    Sos1(Sos1ConstraintID),
+    Variable(VariableID),
+}
+
+impl InfeasibilityLocation {
+    fn id(&self) -> &dyn std::fmt::Debug {
+        match self {
+            Self::Constraint(id) => id,
+            Self::Indicator(id) => id,
+            Self::OneHot(id) => id,
+            Self::Sos1(id) => id,
+            Self::Variable(id) => id,
+        }
+    }
+}
+
+impl std::fmt::Display for InfeasibilityLocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Partial evaluation failed at {:?}", self.id())
+    }
+}
 
 /// Reports detected infeasibility, with an extensible set of reasons.
 ///
@@ -22,8 +73,8 @@ pub use propagation::{InfeasibilityDerivation, PropagationDiagnostic, Propagatio
 /// under the supplied and propagated fixings, including exact zeros from SOS1.
 /// During promotion of constraints with fixed variables, it applies to the
 /// constraints as promoted so far.
-/// The surrounding error context identifies the row or variable. Use
-/// `format!("{error:#}")` to display both. If propagation fixed additional
+/// Downcast the same error to [`InfeasibilityLocation`] for the row or variable.
+/// Use `format!("{error:#}")` to display both. If propagation fixed additional
 /// variables, downcast the same error to [`InfeasibilityDerivation`] to
 /// inspect those steps independently of the contradiction.
 ///
