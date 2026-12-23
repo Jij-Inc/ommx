@@ -124,7 +124,14 @@ impl Instance {
             Self::reduce_one_hot,
             |instance, rows| instance.promote_one_hot(&rows.into_keys().collect()),
         );
-        self.apply_fixings(report, fixings, atol)
+        self.apply_fixings(report, fixings, atol, |id, premises, fixed| {
+            PropagationDiagnostic::OneHotPromotionRequest {
+                id,
+                members: request[&id].clone(),
+                premises,
+                fixed,
+            }
+        })
     }
 
     /// Promote SOS1 Big-M formulations to SOS1 constraints. Variables of the
@@ -142,6 +149,18 @@ impl Instance {
     /// are handled as in [`Self::promote_one_hot_allowing_fixed_variables`]. A bound
     /// reported for an infeasible cardinality constraint counts each selector that
     /// its links force to 1 as 1.
+    ///
+    /// A fixed member turns its selector on, and the others off, if its link would
+    /// otherwise be violated by more than `atol`. If the coefficient of the member in its
+    /// links is 1 or -1, the members are fixed as by partial evaluation after the
+    /// promotion. If it is smaller, fewer variables may be fixed.
+    ///
+    /// A member whose selector is off is fixed to exactly 0, even if it is continuous and
+    /// whatever the scale of its links. If 0 is outside its domain, the request is
+    /// infeasible, although `evaluate` may accept a nonzero value within `atol`.
+    /// For a finite domain, at least one enumerated value must be within `atol` of 0.
+    /// If both links are needed to force 0, the conflict identifies the link that
+    /// completes the inference.
     pub fn promote_sos1_big_m_allowing_fixed_variables(
         mut self,
         request: &Sos1BigMPromotionRequest,
@@ -165,7 +184,14 @@ impl Instance {
             },
             |instance, rows| instance.promote_sos1_big_m(&rows),
         );
-        self.apply_fixings(report, fixings, atol)
+        self.apply_fixings(report, fixings, atol, |id, premises, fixed| {
+            PropagationDiagnostic::Sos1BigMPromotionRequest {
+                id,
+                claims: request[&id].clone(),
+                premises,
+                fixed,
+            }
+        })
     }
 
     // Promote without fixing any variable, and return the fixings that each requested row
@@ -231,7 +257,11 @@ impl Instance {
         report: PromotionReport<Id>,
         fixings: BTreeMap<ConstraintID, Fixings>,
         atol: ATol,
+        step: impl Fn(ConstraintID, Values, Values) -> PropagationDiagnostic,
     ) -> Result<(Self, PromotionReport<Id>)> {
+        let step = |(id, fixes): (ConstraintID, Fixings)| {
+            step(id, fixes.premises, fixes.implied.into_iter().collect())
+        };
         // Fixing could fail on an infeasible instance, and the error would replace the report.
         let infeasible = |outcome: &_| matches!(outcome, PromotionOutcome::Infeasible { .. });
         if report.values().any(infeasible) {
@@ -247,7 +277,7 @@ impl Instance {
                             first,
                             second: value,
                         };
-                        let steps = [other, row].map(|row| fixings[&row].clone().into_step(row));
+                        let steps = [other, row].map(|row| step((row, fixings[&row].clone())));
                         return Err(conflict_between_rows(row, steps, reason));
                     }
                     _ => {}
@@ -264,7 +294,7 @@ impl Instance {
         let steps = fixings
             .into_iter()
             .filter(|(_, fixes)| !fixes.implied.is_empty());
-        let steps: Vec<_> = steps.map(|(row, fixes)| fixes.into_step(row)).collect();
+        let steps: Vec<_> = steps.map(step).collect();
         let instance = self.into_partial_evaluated_after(&steps, &state, atol)?;
         Ok((instance, report))
     }
@@ -286,7 +316,7 @@ impl Instance {
         var: VariableID,
         value: f64,
         atol: ATol,
-        implied_by: impl FnOnce() -> ConstraintID,
+        implied_by: ConstraintID,
     ) -> Result<()> {
         let variable = &self.decision_variables()[&var];
         if variable.check_value_consistency(var, value, atol).is_err() {
@@ -296,7 +326,7 @@ impl Instance {
                 variable: variable.clone(),
                 atol,
             };
-            return Err(contradiction(implied_by(), reason));
+            return Err(contradiction(implied_by, reason));
         }
         fixes.implied.insert(var, value);
         Ok(())
@@ -340,7 +370,7 @@ impl Instance {
         }
         if !atol.approx_is_zero(a) && (exactly_one || c == 0.0) {
             for v in live {
-                self.fix(fixes, v, f64::from(exactly_one), atol, || id)?;
+                self.fix(fixes, v, f64::from(exactly_one), atol, id)?;
             }
             return Ok(None);
         }
@@ -379,8 +409,9 @@ impl Instance {
     }
 
     // If a selector is on, all others are off; a fixed member's link can force its
-    // selector on, and an off selector forces a non-dependent integer or binary member
-    // to zero via its links.
+    // selector on, and an off selector forces a non-dependent member to zero via its
+    // links. The request may pair a link with the wrong member, so a fixed member is
+    // judged only by the constant that it left in the link, not by its own value.
     fn reduce_sos1(
         &self,
         id: ConstraintID,
@@ -441,8 +472,10 @@ impl Instance {
                         forced_on.insert(y, link);
                     }
                 }
-            } else if fixed(y) != Some(1.0) && self.off_implies_zero(x, y, links, atol) {
-                zero_if_selector_off.push((x, y, links));
+            } else if fixed(y) != Some(1.0) {
+                if let Some(link) = self.link_forcing_zero_when_off(x, y, links) {
+                    zero_if_selector_off.push((x, y, link));
+                }
             }
         }
         let min = c + forced_on.len() as f64;
@@ -461,14 +494,12 @@ impl Instance {
             for y in live {
                 let link = forced_on.get(&y);
                 let value = f64::from(link.is_some());
-                self.fix(fixes, y, value, atol, || *link.unwrap_or(&id))?;
+                self.fix(fixes, y, value, atol, *link.unwrap_or(&id))?;
             }
         }
-        for (x, y, links) in zero_if_selector_off {
+        for (x, y, link) in zero_if_selector_off {
             if fixed(y) == Some(0.0) || (selectors_determined && !forced_on.contains_key(&y)) {
-                self.fix(fixes, x, 0.0, atol, || {
-                    self.link_excluding_domain(x, links).unwrap_or(id)
-                })?;
+                self.fix(fixes, x, 0.0, atol, link)?;
             }
         }
         if selectors_determined || remaining.is_empty() {
@@ -527,64 +558,55 @@ impl Instance {
         })
     }
 
-    // True when `y = 0` and a claimed link (together with `x`'s domain) force
-    // `x = 0`. Continuous variables are excluded because at positive `atol`
-    // they can still take a nonzero value within tolerance.
-    fn off_implies_zero(
+    // Return the link that rules out the last possible nonzero sign of x when y = 0.
+    // The bounds suffice for this inference. `fix` then checks zero against the
+    // full domain, including any holes in a finite domain.
+    fn link_forcing_zero_when_off(
         &self,
         x: VariableID,
         y: VariableID,
         links: [Option<ConstraintID>; 2],
-        atol: ATol,
-    ) -> bool {
-        let Some(var) = self.decision_variables().get(&x) else {
-            return false;
-        };
+    ) -> Option<ConstraintID> {
+        let var = self.decision_variables().get(&x)?;
         if self.decision_variable_dependency().get(&x).is_some()
-            || !matches!(var.kind(), Kind::Integer | Kind::Binary)
+            || !matches!(
+                var.kind(),
+                Kind::Integer | Kind::Binary | Kind::Continuous | Kind::FiniteDomain
+            )
         {
-            return false;
+            return None;
         }
         let mut never_positive = var.bound().upper() <= 0.0;
         let mut never_negative = var.bound().lower() >= 0.0;
         if never_positive && never_negative {
             // Domain is already `{0}`, so no link here needs `x`; another requested row
             // may promote `x` to a dependent fresh selector, which `partial_evaluate` rejects.
-            return false;
+            return None;
         }
         for link in links.into_iter().flatten() {
             let Ok(row) = self.linear_row(link, Equality::LessThanOrEqualToZero) else {
                 continue;
             };
             if row.constant_term() == 0.0 && row.linear_terms().all(|(v, _)| v == x || v == y) {
-                let residual = coefficient(&row, x);
-                never_positive |= residual > *atol;
-                never_negative |= -residual > *atol;
+                let a = coefficient(&row, x);
+                never_positive |= a > 0.0;
+                never_negative |= a < 0.0;
+                if never_positive && never_negative {
+                    return Some(link);
+                }
             }
         }
-        never_positive && never_negative
-    }
-
-    // The link that excludes the domain of `x`, which does not contain 0, when the
-    // selector is off.
-    fn link_excluding_domain(
-        &self,
-        x: VariableID,
-        links: [Option<ConstraintID>; 2],
-    ) -> Option<ConstraintID> {
-        let positive = self.decision_variables()[&x].bound().lower() > 0.0;
-        links.into_iter().flatten().find(|&link| {
-            let row = self.linear_row(link, Equality::LessThanOrEqualToZero);
-            row.is_ok_and(|row| (coefficient(&row, x) > 0.0) == positive)
-        })
+        None
     }
 }
+
+type Values = Box<[(VariableID, f64)]>;
 
 /// The variables that one requested row lets us fix.
 #[derive(Clone, Default)]
 struct Fixings {
     /// The fixed variables of the request, if `implied` is not empty.
-    premises: Box<[(VariableID, f64)]>,
+    premises: Values,
     implied: FixedValues,
     /// Fixed because nothing uses them any more, not because the row implies it.
     unused_selectors: FixedValues,
@@ -593,14 +615,6 @@ struct Fixings {
 impl Fixings {
     fn contains(&self, v: &VariableID) -> bool {
         self.implied.contains_key(v) || self.unused_selectors.contains_key(v)
-    }
-
-    fn into_step(self, id: ConstraintID) -> PropagationDiagnostic {
-        PropagationDiagnostic::PromotionRequest {
-            id,
-            premises: self.premises,
-            fixed: self.implied.into_iter().collect(),
-        }
     }
 }
 

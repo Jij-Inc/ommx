@@ -1,7 +1,10 @@
 //! A self-contained explanation of the rule applications preceding a conflict.
 use super::{domain_conflict, InfeasibleDetected, MAX_VALUES};
-use crate::{ConstraintID, OneHotConstraintID, Sos1ConstraintID, VariableID};
-use std::{fmt, sync::Arc};
+use crate::{
+    ConstraintID, OneHotConstraintID, Sos1BigMSelectorClaim, Sos1ConstraintID, VariableID,
+    VariableIDSet,
+};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 const MAX_STEPS: usize = 10;
 const FIRST_STEPS: usize = 3;
@@ -14,12 +17,24 @@ const MAX_ROW_CHARS: usize = 160;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum PropagationDiagnostic {
-    /// The constraints of a promotion request determine further variables.
+    /// The constraint of a OneHot promotion request determines further variables.
     #[non_exhaustive]
-    PromotionRequest {
-        /// The requested constraint. For SOS1, the link constraints claimed for it
-        /// may be used too.
+    OneHotPromotionRequest {
+        /// The requested constraint.
         id: ConstraintID,
+        /// The requested members, including the fixed ones.
+        members: VariableIDSet,
+        premises: Box<[(VariableID, f64)]>,
+        fixed: Box<[(VariableID, f64)]>,
+    },
+    /// The cardinality constraint and the links of an SOS1 Big-M promotion request
+    /// determine further variables.
+    #[non_exhaustive]
+    Sos1BigMPromotionRequest {
+        /// The requested cardinality constraint.
+        id: ConstraintID,
+        /// The requested members, including the fixed ones, and their selectors.
+        claims: BTreeMap<VariableID, Sos1BigMSelectorClaim>,
         premises: Box<[(VariableID, f64)]>,
         fixed: Box<[(VariableID, f64)]>,
     },
@@ -49,7 +64,8 @@ pub enum PropagationDiagnostic {
 impl PropagationDiagnostic {
     fn premises(&self) -> &[(VariableID, f64)] {
         match self {
-            Self::PromotionRequest { premises, .. }
+            Self::OneHotPromotionRequest { premises, .. }
+            | Self::Sos1BigMPromotionRequest { premises, .. }
             | Self::Sos1 { premises, .. }
             | Self::OneHotSelected { premises, .. }
             | Self::OneHotLastRemaining { premises, .. } => premises,
@@ -58,7 +74,8 @@ impl PropagationDiagnostic {
 
     fn outputs(&self) -> Vec<(VariableID, f64)> {
         match self {
-            Self::PromotionRequest { fixed, .. } => fixed.to_vec(),
+            Self::OneHotPromotionRequest { fixed, .. }
+            | Self::Sos1BigMPromotionRequest { fixed, .. } => fixed.to_vec(),
             Self::Sos1 { fixed_to_zero, .. } | Self::OneHotSelected { fixed_to_zero, .. } => {
                 fixed_to_zero.iter().map(|&id| (id, 0.0)).collect()
             }
@@ -67,15 +84,26 @@ impl PropagationDiagnostic {
     }
 
     fn write_step(&self, f: &mut fmt::Formatter<'_>, abbreviated: bool) -> fmt::Result {
+        let limit = if abbreviated { MAX_VALUES } else { usize::MAX };
         match self {
-            Self::PromotionRequest { id, .. } => write!(f, "{id:?}  ")?,
+            Self::OneHotPromotionRequest { id, .. } => write!(f, "OneHot request {id:?}  ")?,
+            Self::Sos1BigMPromotionRequest { id, claims, .. } => {
+                write!(f, "SOS1 Big-M request {id:?}")?;
+                let links: Vec<_> = claims.values().flat_map(claimed_links).collect();
+                for (i, link) in links.iter().take(limit).enumerate() {
+                    write!(f, "{}{link}", if i == 0 { " with links " } else { ", " })?;
+                }
+                if links.len() > limit {
+                    write!(f, ", ... (+{} more)", links.len() - limit)?;
+                }
+                f.write_str("  ")?;
+            }
             Self::Sos1 { id, .. } => write!(f, "{id:?}  ")?,
             Self::OneHotSelected { id, .. } | Self::OneHotLastRemaining { id, .. } => {
                 write!(f, "{id:?}  ")?
             }
         }
         let inputs = self.premises();
-        let limit = if abbreviated { MAX_VALUES } else { usize::MAX };
         if !inputs.is_empty() {
             let visible = inputs.len().min(limit);
             // Keep the selected member visible even if its ID sorts last.
@@ -107,6 +135,18 @@ impl PropagationDiagnostic {
         }
         Ok(())
     }
+}
+
+fn claimed_links(claim: &Sos1BigMSelectorClaim) -> impl Iterator<Item = ConstraintID> {
+    let links = match *claim {
+        Sos1BigMSelectorClaim::Reused => [None, None],
+        Sos1BigMSelectorClaim::Fresh {
+            upper_link,
+            lower_link,
+            ..
+        } => [upper_link, lower_link],
+    };
+    links.into_iter().flatten()
 }
 
 /// Owned evidence assembled by instance partial evaluation on failure.
