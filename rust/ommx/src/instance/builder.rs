@@ -296,12 +296,10 @@ impl InstanceBuilder {
             crate::ATol::default(),
         )?;
 
-        // Collect all variable IDs for host-level validation.
-        let variable_ids: VariableIDSet = decision_variables.keys().cloned().collect();
-
-        validate_defined_ids(&objective.required_ids(), &variable_ids)?;
+        let is_defined = |id: &VariableID| decision_variables.contains_key(id);
+        validate_defined_ids(&objective.required_ids(), is_defined)?;
         for nf in self.named_functions.values() {
-            validate_defined_ids(&nf.function.required_ids(), &variable_ids)?;
+            validate_defined_ids(&nf.function.required_ids(), is_defined)?;
         }
         let named_functions =
             NamedFunctionTable::new(self.named_functions, self.named_function_labels)?;
@@ -310,7 +308,7 @@ impl InstanceBuilder {
         for value in self.indicator_constraints.values() {
             // Check that indicator_variable exists and is binary
             let indicator_id = value.indicator_variable;
-            validate_defined_ids(&value.required_ids(), &variable_ids)?;
+            validate_defined_ids(&value.required_ids(), is_defined)?;
             let dv = decision_variables
                 .get(&indicator_id)
                 .expect("validated indicator variable");
@@ -324,7 +322,7 @@ impl InstanceBuilder {
         for (ic, _reason) in self.inactive_indicator_constraints.values() {
             // Check that indicator_variable exists and is binary
             let indicator_id = ic.indicator_variable;
-            validate_defined_ids(&ic.required_ids(), &variable_ids)?;
+            validate_defined_ids(&ic.required_ids(), is_defined)?;
             let dv = decision_variables
                 .get(&indicator_id)
                 .expect("validated indicator variable");
@@ -359,7 +357,7 @@ impl InstanceBuilder {
                     "One-hot constraint {id:?} has no variables; one-hot constraints must contain at least one variable"
                 )));
             }
-            validate_structural_ids(&value.variables, |id| variable_ids.contains(id), |_| false)?;
+            validate_structural_ids(&value.variables, is_defined, |_| false)?;
             for var_id in &value.variables {
                 let dv = decision_variables
                     .get(var_id)
@@ -384,7 +382,7 @@ impl InstanceBuilder {
                     "SOS1 constraint {id:?} has no variables; SOS1 constraints must contain at least one variable"
                 )));
             }
-            validate_structural_ids(&value.variables, |id| variable_ids.contains(id), |_| false)?;
+            validate_structural_ids(&value.variables, is_defined, |_| false)?;
         }
 
         // Validate that constraints and inactive_constraints keys are disjoint
@@ -400,7 +398,7 @@ impl InstanceBuilder {
         // Validate that decision_variable_dependency keys are in decision_variables
         // (dependent variables must exist as decision variables to get kind/bound info)
         for id in self.decision_variable_dependency.keys() {
-            if !variable_ids.contains(&id) {
+            if !is_defined(&id) {
                 crate::bail!(
                     { ?id },
                     "Variable ID {id:?} in decision_variable_dependency is not in decision_variables",
@@ -442,7 +440,7 @@ impl InstanceBuilder {
                 .values()
                 .map(|(row, _)| row),
         ) {
-            validate_defined_ids(&constraint.required_ids(), &variable_ids)?;
+            validate_defined_ids(&constraint.required_ids(), is_defined)?;
         }
         // Construction invariant: raw active, fixed, and dependent sets must be pairwise disjoint.
         // - active: IDs appearing in objective or constraints
@@ -452,13 +450,18 @@ impl InstanceBuilder {
         for_each_constraint_collection!(created, collections, |_, collection| {
             active.extend(collection.active_decision_variable_ids());
         });
-        let fixed: VariableIDSet = decision_variables.fixed_values().keys().copied().collect();
-        let dependent: VariableIDSet = self.decision_variable_dependency.keys().collect();
-
-        validate_active_ids(&active, &dependent, &fixed)?;
+        validate_active_ids(
+            &active,
+            &self.decision_variable_dependency,
+            &decision_variables,
+        )?;
 
         // Check fixed ∩ dependent = ∅
-        if let Some(id) = fixed.intersection(&dependent).next() {
+        if let Some(id) = decision_variables
+            .fixed_values()
+            .keys()
+            .find(|id| self.decision_variable_dependency.get(id).is_some())
+        {
             crate::bail!(
                 { ?id },
                 "Variable {id:?} cannot be both fixed and dependent",

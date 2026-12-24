@@ -1,4 +1,4 @@
-use crate::{VariableID, VariableIDSet};
+use crate::{AcyclicAssignments, DecisionVariableTable, VariableID, VariableIDSet};
 use std::collections::BTreeSet;
 
 /// Invalid references supplied when constructing or modifying an
@@ -42,9 +42,19 @@ impl VariableReferenceError {
     }
 }
 
-pub fn validate_defined_ids(required: &VariableIDSet, known: &VariableIDSet) -> crate::Result<()> {
-    if !required.is_subset(known) {
-        let ids = required.difference(known).copied().collect();
+// Builders and incremental edits query the same tables. Only collect the
+// offending IDs, keeping undefined, dependent and fixed errors in that order.
+pub fn validate_defined_ids(
+    required: &VariableIDSet,
+    is_defined: impl Fn(&VariableID) -> bool,
+) -> crate::Result<()> {
+    let mut ids = BTreeSet::new();
+    for id in required {
+        if !is_defined(id) {
+            ids.insert(*id);
+        }
+    }
+    if !ids.is_empty() {
         return Err(VariableReferenceError::Undefined { ids }.into());
     }
     Ok(())
@@ -52,16 +62,26 @@ pub fn validate_defined_ids(required: &VariableIDSet, known: &VariableIDSet) -> 
 
 pub fn validate_active_ids(
     required: &VariableIDSet,
-    dependent: &VariableIDSet,
-    fixed: &VariableIDSet,
+    dependent: &AcyclicAssignments,
+    variables: &DecisionVariableTable,
 ) -> crate::Result<()> {
-    if !required.is_disjoint(dependent) {
-        let ids = required.intersection(dependent).copied().collect();
-        return Err(VariableReferenceError::Dependent { ids }.into());
+    if dependent.is_empty() && variables.fixed_values().is_empty() {
+        return Ok(());
     }
-    if !required.is_disjoint(fixed) {
-        let ids = required.intersection(fixed).copied().collect();
-        return Err(VariableReferenceError::Fixed { ids }.into());
+    let mut dependent_ids = BTreeSet::new();
+    let mut fixed_ids = BTreeSet::new();
+    for id in required {
+        if dependent.get(id).is_some() {
+            dependent_ids.insert(*id);
+        } else if variables.fixed_values().contains_key(id) {
+            fixed_ids.insert(*id);
+        }
+    }
+    if !dependent_ids.is_empty() {
+        return Err(VariableReferenceError::Dependent { ids: dependent_ids }.into());
+    }
+    if !fixed_ids.is_empty() {
+        return Err(VariableReferenceError::Fixed { ids: fixed_ids }.into());
     }
     Ok(())
 }
@@ -204,6 +224,62 @@ mod tests {
                 assert_eq!(instance, original);
             }
         }
+    }
+
+    #[test]
+    fn mixed_references_preserve_error_priority_and_named_function_semantics() {
+        let mut instance = Instance::builder()
+            .sense(Sense::Minimize)
+            .objective(Function::Zero)
+            .decision_variables(variables())
+            .fixed_decision_variable_values([(0.into(), 1.0)].into())
+            .decision_variable_dependency(assign! {
+                10 <- Function::Zero,
+                20 <- coeff!(1.0)
+            })
+            .active_constraints(BTreeMap::new())
+            .build()
+            .unwrap();
+        let original = instance.clone();
+        let retained = (function() + Function::from(linear!(0))).unwrap();
+        let unknown = (linear!(30) + linear!(40)).unwrap();
+        let mixed = (retained.clone() + Function::from(unknown)).unwrap();
+        let err = instance.set_objective(mixed).unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<VariableReferenceError>(),
+            Some(&VariableReferenceError::Undefined {
+                ids: [30.into(), 40.into()].into()
+            })
+        );
+        check(
+            instance.set_objective(retained.clone()).unwrap_err(),
+            &VariableReferenceError::Dependent { ids: ids() },
+        );
+        assert_eq!(instance, original);
+
+        // Named functions may refer to both fixed and dependent variables.
+        instance
+            .new_named_function(retained, None, vec![], Default::default(), None)
+            .unwrap();
+    }
+
+    #[test]
+    fn parametric_builder_reports_the_lowest_colliding_id() {
+        let error = ParametricInstance::new(
+            Sense::Minimize,
+            Function::Zero,
+            variables(),
+            ParameterTable::from_ids([5.into(), 10.into(), 20.into()].into()),
+            BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<crate::ParameterIDCollision>()
+                .unwrap()
+                .id,
+            10.into()
+        );
     }
 
     #[test]
