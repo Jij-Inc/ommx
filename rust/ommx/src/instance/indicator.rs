@@ -157,6 +157,7 @@ impl Instance {
         let equality = ic.equality;
         let indicator_variable = ic.indicator_variable;
 
+        let mut bounds = Bounds::new();
         // Semi-continuous / semi-integer variables carry a split domain `{0} ∪ [l, u]`
         // that the rest of the codebase does not yet treat uniformly. `evaluate_bound`
         // would compute `sup/inf f` over the `[l, u]` piece only, silently missing the
@@ -164,8 +165,6 @@ impl Instance {
         // with `x ∈ {0} ∪ [2, 5]` gives interval `u = -1.5` but true `sup f = 0.5`),
         // causing the upper Big-M to be wrongly skipped. Reject these kinds explicitly,
         // matching `convert_sos1_to_constraints`.
-
-        let mut bounds = Bounds::new();
         for var_id in function.required_ids() {
             let dv = self.decision_variables.get(&var_id).with_context(|| {
                 format!(
@@ -453,27 +452,34 @@ mod tests {
     }
 
     #[test]
-    fn indicator_bounds_include_the_trigger_when_used_in_the_body() {
-        // y = 1 implies |x| + y <= 2. With x in [-3, 2] the upper bound is
-        // 3 + 1 - 2 = 2, since y is a free binary during interval evaluation.
-        let body = (Function::from(linear!(1)).abs() + Function::from(linear!(10))).unwrap();
-        let body = (body - coeff!(2.0)).unwrap();
+    fn bigm_uses_bounds_of_all_body_variables() {
+        // y=1 → (x + y - 2) <= 0, with x in [-3, 2]: the body reads both x and the
+        // trigger y, so its upper bound is 2 + 1 - 2 = 1.
+        // Emit 1 constraint `f + 1 y - 1 <= 0`, i.e. `x + 2 y - 3 <= 0`.
+        let f = Function::from(((linear!(1) + linear!(10)).unwrap() + coeff!(-2.0)).unwrap());
         let mut instance = single_indicator_instance(
             Bound::new(-3.0, 2.0).unwrap(),
             Equality::LessThanOrEqualToZero,
-            body,
+            f,
         );
-        let atol = ATol::default();
-        let ids = instance
-            .convert_all_indicators_to_constraints(atol)
+
+        let new_ids = instance
+            .convert_indicator_to_constraint(IndicatorConstraintID::from(7), ATol::default())
             .unwrap();
-        let rows = &ids[&IndicatorConstraintID::from(7)];
-        assert_eq!(rows.len(), 1);
-        let lowered = instance.active_constraints()[&rows[0]].function();
-        for (y, expected) in [(0.0, -1.0), (1.0, 2.0)] {
-            let state = State::from_iter([(1, -3.0), (10, y)]);
-            assert_abs_diff_eq!(lowered.evaluate(&state, atol).unwrap(), expected);
-        }
+        assert_eq!(new_ids.len(), 1);
+
+        let c = instance.active_constraints().get(&new_ids[0]).unwrap();
+        let expected = Function::from(
+            ((linear!(1)
+                + Linear::single_term(
+                    LinearMonomial::Variable(VariableID::from(10)),
+                    coeff!(2.0),
+                ))
+            .unwrap()
+                + coeff!(-3.0))
+            .unwrap(),
+        );
+        assert_abs_diff_eq!(c.function(), &expected);
     }
 
     #[test]
