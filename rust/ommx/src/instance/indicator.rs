@@ -164,6 +164,10 @@ impl Instance {
         // with `x ∈ {0} ∪ [2, 5]` gives interval `u = -1.5` but true `sup f = 0.5`),
         // causing the upper Big-M to be wrongly skipped. Reject these kinds explicitly,
         // matching `convert_sos1_to_constraints`.
+        //
+        // Collect the body's bounds during validation to avoid scanning the
+        // entire variable table for each indicator.
+        let mut bounds = Bounds::new();
         for var_id in function.required_ids() {
             let dv = self.decision_variables.get(&var_id).with_context(|| {
                 format!(
@@ -176,13 +180,9 @@ impl Instance {
                     dv.kind()
                 );
             }
+            bounds.insert(var_id, dv.bound());
         }
 
-        let bounds: Bounds = self
-            .decision_variables
-            .iter()
-            .map(|(v, dv)| (*v, dv.bound()))
-            .collect();
         let fbound = function.evaluate_bound(&bounds, atol)?;
 
         // Upper side is always considered. Require a finite upper bound.
@@ -452,6 +452,30 @@ mod tests {
                 + Linear::single_term(LinearMonomial::Variable(VariableID::from(10)), coeff!(2.0)),
         );
         assert_abs_diff_eq!(lower.function(), &expected_lower);
+    }
+
+    #[test]
+    fn indicator_bounds_include_the_trigger_when_used_in_the_body() {
+        // y = 1 implies |x| + y <= 2. With x in [-3, 2] the upper bound is
+        // 3 + 1 - 2 = 2, since y is a free binary during interval evaluation.
+        let body = (Function::from(linear!(1)).abs() + Function::from(linear!(10))).unwrap();
+        let body = (body - coeff!(2.0)).unwrap();
+        let mut instance = single_indicator_instance(
+            Bound::new(-3.0, 2.0).unwrap(),
+            Equality::LessThanOrEqualToZero,
+            body,
+        );
+        let atol = ATol::default();
+        let ids = instance
+            .convert_all_indicators_to_constraints(atol)
+            .unwrap();
+        let rows = &ids[&IndicatorConstraintID::from(7)];
+        assert_eq!(rows.len(), 1);
+        let lowered = instance.active_constraints()[&rows[0]].function();
+        for (y, expected) in [(0.0, -1.0), (1.0, 2.0)] {
+            let state = State::from_iter([(1, -3.0), (10, y)]);
+            assert_abs_diff_eq!(lowered.evaluate(&state, atol).unwrap(), expected);
+        }
     }
 
     #[test]
