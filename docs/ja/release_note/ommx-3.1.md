@@ -1,5 +1,29 @@
 # OMMX Python SDK 3.1.x
 
+## Unreleased
+
+## 3.1.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.1)
+
+### ⚡ 大規模モデルに制約を 1 本ずつ追加する処理を高速化 ([#1489](https://github.com/Jij-Inc/ommx/pull/1489))
+
+{meth}`ommx.Instance.add_constraint` と {meth}`ommx.ParametricInstance.add_constraint` は、
+追加する制約が参照する ID だけを検証します。ループで制約を追加するときに、
+宣言済みの ID を毎回すべて集め直す必要がなくなりました。
+
+### ⚡ 疎な不等式への整数スラック変数の導入を高速化 ([#1488](https://github.com/Jij-Inc/ommx/pull/1488))
+
+{meth}`~ommx.Instance.to_qubo` や {meth}`~ommx.Instance.to_hubo` で整数スラック変数を導入するとき、
+各不等式が参照する変数だけを対象に、種類と上下限を調べるようになりました。
+Indicator 制約から生成した不等式にも適用されます。
+
+### ⚡ 疎な Indicator 制約の Big-M 変換を高速化 ([#1487](https://github.com/Jij-Inc/ommx/pull/1487))
+
+{meth}`~ommx.Instance.convert_all_indicators_to_constraints` は、
+各 Indicator 制約の本体に現れる変数の上下限だけを取得します。
+Big-M の値と生成される制約は変わりません。
+
 ## 3.1.0
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.0)

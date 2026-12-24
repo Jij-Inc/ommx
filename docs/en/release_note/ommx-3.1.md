@@ -1,5 +1,30 @@
 # OMMX Python SDK 3.1.x
 
+## Unreleased
+
+## 3.1.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.1)
+
+### ⚡ Faster constraint addition in large models ([#1489](https://github.com/Jij-Inc/ommx/pull/1489))
+
+{meth}`ommx.Instance.add_constraint` and {meth}`ommx.ParametricInstance.add_constraint`
+now check only the IDs each constraint references. Adding a constraint in a
+loop no longer rebuilds the full set of declared IDs on every iteration.
+
+### ⚡ Faster integer slack conversion for sparse inequalities ([#1488](https://github.com/Jij-Inc/ommx/pull/1488))
+
+When introducing integer slack variables, {meth}`~ommx.Instance.to_qubo` and
+{meth}`~ommx.Instance.to_hubo` now look up kinds and bounds only for variables
+in each inequality. This also applies to inequalities generated from Indicator
+constraints.
+
+### ⚡ Faster Big-M conversion for sparse Indicator constraints ([#1487](https://github.com/Jij-Inc/ommx/pull/1487))
+
+{meth}`~ommx.Instance.convert_all_indicators_to_constraints` now collects bounds
+only for variables in each Indicator body. The Big-M values and the resulting
+constraints stay the same.
+
 ## 3.1.0
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.0-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.0)
