@@ -17,40 +17,12 @@ fn validate_sos1_non_empty(constraint: &crate::Sos1Constraint) -> crate::Result<
 }
 
 impl Instance {
-    /// Internal helper to validate required IDs against precomputed sets.
-    ///
-    /// Mirrors the `active / fixed / dependent` disjointness invariant the
-    /// builder enforces (`builder.rs`): a constraint or objective cannot
-    /// reference a variable whose value has been pinned via
-    /// a table-owned fixed value (`fixed`), nor a variable
-    /// used as a substitution-dependency key (`dependent`).
-    fn validate_required_ids_with_sets(
-        required_ids: &VariableIDSet,
-        variable_ids: &VariableIDSet,
-        dependency_keys: &VariableIDSet,
-        fixed_ids: &VariableIDSet,
-    ) -> crate::Result<()> {
-        validate_defined_ids(required_ids, variable_ids)?;
-        validate_active_ids(required_ids, dependency_keys, fixed_ids)
-    }
-
-    /// Validate that all required variable IDs are defined in the instance
-    /// and are not dependent variables (i.e., not used as keys in
-    /// decision_variable_dependency) and are not fixed variables
-    /// (table-owned fixed value set).
     fn validate_required_ids(&self, required_ids: VariableIDSet) -> crate::Result<()> {
-        let variable_ids: VariableIDSet = self.decision_variables.keys().cloned().collect();
-        let dependency_keys: VariableIDSet = self.decision_variable_dependency.keys().collect();
-        let fixed_ids: VariableIDSet = self
-            .fixed_decision_variable_values()
-            .keys()
-            .copied()
-            .collect();
-        Self::validate_required_ids_with_sets(
+        validate_defined_ids(&required_ids, |id| self.decision_variables.contains_key(id))?;
+        validate_active_ids(
             &required_ids,
-            &variable_ids,
-            &dependency_keys,
-            &fixed_ids,
+            &self.decision_variable_dependency,
+            &self.decision_variables,
         )
     }
 
@@ -229,7 +201,7 @@ impl Instance {
         label: crate::DecisionVariableLabel,
     ) -> crate::Result<crate::VariableID> {
         if !self.decision_variables.contains_key(&id)
-            && self.decision_variable_dependency.keys().any(|k| k == id)
+            && self.decision_variable_dependency.get(&id).is_some()
         {
             crate::bail!(
                 { ?id },
@@ -286,10 +258,6 @@ impl Instance {
 
     /// Insert multiple `(id, constraint)` pairs into the instance with a single validation pass.
     ///
-    /// This is more efficient than calling [`Self::insert_constraint`] multiple times
-    /// because it validates all required variable IDs once, rather than
-    /// rebuilding the validation sets for each constraint.
-    ///
     /// The behavior for each constraint follows the same rules as [`Self::insert_constraint`]:
     /// - If the constraint already exists, it will be replaced.
     /// - If the ID is in the inactive constraints, it replaces it.
@@ -307,25 +275,10 @@ impl Instance {
         &mut self,
         constraints: Vec<(ConstraintID, Constraint)>,
     ) -> crate::Result<BTreeMap<ConstraintID, Constraint>> {
-        // Build validation sets once
-        let variable_ids: VariableIDSet = self.decision_variables.keys().cloned().collect();
-        let dependency_keys: VariableIDSet = self.decision_variable_dependency.keys().collect();
-        let fixed_ids: VariableIDSet = self
-            .fixed_decision_variable_values()
-            .keys()
-            .copied()
-            .collect();
-
-        // Validate all constraints first (atomic: fail before any insertion)
+        // Validate the complete batch before modifying any row.
         for (id, constraint) in &constraints {
             self.validate_regular_constraint_number(*id)?;
-            let required_ids = constraint.required_ids();
-            Self::validate_required_ids_with_sets(
-                &required_ids,
-                &variable_ids,
-                &dependency_keys,
-                &fixed_ids,
-            )?;
+            self.validate_required_ids(constraint.required_ids())?;
         }
 
         // Insert all constraints (validation already done)
@@ -364,18 +317,14 @@ impl ParametricInstance {
     /// parameters that will be substituted later via
     /// [`ParametricInstance::with_parameters`].
     fn validate_required_ids(&self, required_ids: VariableIDSet) -> crate::Result<()> {
-        let variable_ids: VariableIDSet = self.decision_variables().keys().cloned().collect();
-        let parameter_ids: VariableIDSet = self.parameters().keys().cloned().collect();
-        let known_ids: VariableIDSet = variable_ids.union(&parameter_ids).cloned().collect();
-        let dependency_keys: VariableIDSet = self.decision_variable_dependency().keys().collect();
-        let fixed_ids: VariableIDSet = self
-            .fixed_decision_variable_values()
-            .keys()
-            .copied()
-            .collect();
-
-        validate_defined_ids(&required_ids, &known_ids)?;
-        validate_active_ids(&required_ids, &dependency_keys, &fixed_ids)
+        validate_defined_ids(&required_ids, |id| {
+            self.decision_variables.contains_key(id) || self.parameters.contains_key(id)
+        })?;
+        validate_active_ids(
+            &required_ids,
+            &self.decision_variable_dependency,
+            &self.decision_variables,
+        )
     }
 
     /// Insert a new constraint with its context, picking an unused id.
@@ -533,7 +482,7 @@ impl ParametricInstance {
         if !has_decision_variable && self.parameters().contains_key(&id) {
             return Err(crate::ParameterIDCollision { id }.into());
         }
-        if !has_decision_variable && self.decision_variable_dependency().keys().any(|k| k == id) {
+        if !has_decision_variable && self.decision_variable_dependency.get(&id).is_some() {
             crate::bail!(
                 { ?id },
                 "Variable id {id:?} is currently used as a substitution-dependency key",

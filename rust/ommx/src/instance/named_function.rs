@@ -1,6 +1,6 @@
 use fnv::FnvHashMap;
 
-use crate::{Evaluate, Function, Instance, NamedFunction, NamedFunctionID, VariableIDSet};
+use crate::{Evaluate, Function, Instance, NamedFunction, NamedFunctionID};
 
 impl Instance {
     /// Get all unique named function names in this instance
@@ -72,9 +72,9 @@ impl Instance {
         parameters: FnvHashMap<String, String>,
         description: Option<String>,
     ) -> crate::Result<NamedFunctionID> {
-        let variable_ids: VariableIDSet = self.decision_variables.keys().cloned().collect();
-
-        super::validate_defined_ids(&function.required_ids(), &variable_ids)?;
+        super::validate_defined_ids(&function.required_ids(), |id| {
+            self.decision_variables.contains_key(id)
+        })?;
         let id = self.next_named_function_id();
 
         let named_function = NamedFunction { function };
