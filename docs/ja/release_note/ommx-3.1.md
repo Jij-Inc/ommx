@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 3.1.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.1)
+
 ### ⚡ 大規模モデルに制約を 1 本ずつ追加する処理を高速化 ([#1489](https://github.com/Jij-Inc/ommx/pull/1489))
 
 {meth}`ommx.Instance.add_constraint` と {meth}`ommx.ParametricInstance.add_constraint` は、

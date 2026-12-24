@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 3.1.1
+
+[![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.1.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.1.1)
+
 ### ⚡ Faster constraint addition in large models ([#1489](https://github.com/Jij-Inc/ommx/pull/1489))
 
 {meth}`ommx.Instance.add_constraint` and {meth}`ommx.ParametricInstance.add_constraint`
