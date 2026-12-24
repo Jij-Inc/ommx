@@ -157,6 +157,7 @@ impl Instance {
         let equality = ic.equality;
         let indicator_variable = ic.indicator_variable;
 
+        let mut bounds = Bounds::new();
         // Semi-continuous / semi-integer variables carry a split domain `{0} ∪ [l, u]`
         // that the rest of the codebase does not yet treat uniformly. `evaluate_bound`
         // would compute `sup/inf f` over the `[l, u]` piece only, silently missing the
@@ -176,13 +177,9 @@ impl Instance {
                     dv.kind()
                 );
             }
+            bounds.insert(var_id, dv.bound());
         }
 
-        let bounds: Bounds = self
-            .decision_variables
-            .iter()
-            .map(|(v, dv)| (*v, dv.bound()))
-            .collect();
         let fbound = function.evaluate_bound(&bounds, atol)?;
 
         // Upper side is always considered. Require a finite upper bound.
@@ -452,6 +449,37 @@ mod tests {
                 + Linear::single_term(LinearMonomial::Variable(VariableID::from(10)), coeff!(2.0)),
         );
         assert_abs_diff_eq!(lower.function(), &expected_lower);
+    }
+
+    #[test]
+    fn bigm_uses_bounds_of_all_body_variables() {
+        // y=1 → (x + y - 2) <= 0, with x in [-3, 2]: the body reads both x and the
+        // trigger y, so its upper bound is 2 + 1 - 2 = 1.
+        // Emit 1 constraint `f + 1 y - 1 <= 0`, i.e. `x + 2 y - 3 <= 0`.
+        let f = Function::from(((linear!(1) + linear!(10)).unwrap() + coeff!(-2.0)).unwrap());
+        let mut instance = single_indicator_instance(
+            Bound::new(-3.0, 2.0).unwrap(),
+            Equality::LessThanOrEqualToZero,
+            f,
+        );
+
+        let new_ids = instance
+            .convert_indicator_to_constraint(IndicatorConstraintID::from(7), ATol::default())
+            .unwrap();
+        assert_eq!(new_ids.len(), 1);
+
+        let c = instance.active_constraints().get(&new_ids[0]).unwrap();
+        let expected = Function::from(
+            ((linear!(1)
+                + Linear::single_term(
+                    LinearMonomial::Variable(VariableID::from(10)),
+                    coeff!(2.0),
+                ))
+            .unwrap()
+                + coeff!(-3.0))
+            .unwrap(),
+        );
+        assert_abs_diff_eq!(c.function(), &expected);
     }
 
     #[test]
