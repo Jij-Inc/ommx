@@ -1,7 +1,7 @@
 use super::Instance;
 use crate::{
-    constraint::Equality, ATol, Bound, Bounds, Coefficient, ConstraintID, Evaluate,
-    InfeasibleDetected, Kind, Linear, LinearMonomial, VariableID,
+    constraint::Equality, ATol, Bound, Bounds, Coefficient, ConstraintID, Evaluate, Function,
+    InfeasibleDetected, Kind, Linear, LinearMonomial,
 };
 use anyhow::{bail, Context, Result};
 use num::traits::Inv;
@@ -80,30 +80,7 @@ impl Instance {
     ) -> Result<()> {
         validate_integer_slack_atol(atol)?;
         let constraint_id = ConstraintID::from(constraint_id);
-        let bounds = self.bounds();
-        let kinds = self.kinds();
-
-        let (function, equality) = {
-            let constraint = self
-                .constraint_collection
-                .active()
-                .get(&constraint_id)
-                .with_context(|| format!("Constraint ID {constraint_id:?} not found"))?;
-            (constraint.function().clone(), constraint.equality)
-        };
-
-        if equality != Equality::LessThanOrEqualToZero {
-            bail!("The constraint is not inequality: ID={constraint_id:?}");
-        }
-
-        for id in function.required_ids() {
-            let kind = kinds
-                .get(&id)
-                .with_context(|| format!("Decision variable ID {id:?} not found"))?;
-            if !matches!(kind, Kind::Binary | Kind::Integer) {
-                bail!("The constraint contains continuous decision variables: ID={id:?}");
-            }
-        }
+        let (function, bounds) = self.integer_slack_input(constraint_id)?;
 
         // Classify the original (unscaled) function with the same inclusive
         // zero boundary as evaluation so coefficient normalization cannot
@@ -204,30 +181,7 @@ impl Instance {
     ) -> Result<Option<f64>> {
         validate_integer_slack_atol(atol)?;
         let constraint_id = ConstraintID::from(constraint_id);
-        let bounds = self.bounds();
-        let kinds = self.kinds();
-
-        let (function, equality) = {
-            let constraint = self
-                .constraint_collection
-                .active()
-                .get(&constraint_id)
-                .with_context(|| format!("Constraint ID {constraint_id:?} not found"))?;
-            (constraint.function().clone(), constraint.equality)
-        };
-
-        if equality != Equality::LessThanOrEqualToZero {
-            bail!("The constraint is not inequality: ID={constraint_id:?}");
-        }
-
-        for id in function.required_ids() {
-            let kind = kinds
-                .get(&id)
-                .with_context(|| format!("Decision variable ID {id:?} not found"))?;
-            if !matches!(kind, Kind::Binary | Kind::Integer) {
-                bail!("The constraint contains continuous decision variables: ID={id:?}");
-            }
-        }
+        let (function, bounds) = self.integer_slack_input(constraint_id)?;
 
         let f_bound = function.evaluate_bound(&bounds, atol)?;
         if !Equality::LessThanOrEqualToZero.is_satisfied(f_bound.lower(), atol) {
@@ -300,20 +254,31 @@ impl Instance {
         Ok(Some(b))
     }
 
-    /// Snapshot of bounds for every decision variable.
-    fn bounds(&self) -> Bounds {
-        self.decision_variables
-            .iter()
-            .map(|(id, dv)| (*id, dv.bound()))
-            .collect()
-    }
+    // Both slack operations need only the domains referenced by this inequality.
+    // Scaling the function for exact conversion cannot introduce new variables.
+    fn integer_slack_input(&self, constraint_id: ConstraintID) -> Result<(Function, Bounds)> {
+        let constraint = self
+            .constraint_collection
+            .active()
+            .get(&constraint_id)
+            .with_context(|| format!("Constraint ID {constraint_id:?} not found"))?;
+        if constraint.equality != Equality::LessThanOrEqualToZero {
+            bail!("The constraint is not inequality: ID={constraint_id:?}");
+        }
 
-    /// Snapshot of kinds for every decision variable.
-    fn kinds(&self) -> fnv::FnvHashMap<VariableID, Kind> {
-        self.decision_variables
-            .iter()
-            .map(|(id, dv)| (*id, dv.kind()))
-            .collect()
+        let function = constraint.function();
+        let mut bounds = Bounds::new();
+        for id in function.required_ids() {
+            let variable = self
+                .decision_variables
+                .get(&id)
+                .with_context(|| format!("Decision variable ID {id:?} not found"))?;
+            if !matches!(variable.kind(), Kind::Binary | Kind::Integer) {
+                bail!("The constraint contains continuous decision variables: ID={id:?}");
+            }
+            bounds.insert(id, variable.bound());
+        }
+        Ok((function.clone(), bounds))
     }
 }
 
@@ -337,6 +302,46 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn both_slack_operations_use_the_bounds_of_the_referenced_variables() {
+        // x + y - 1 ranges from -4 to 2. The unrelated continuous variable
+        // must neither enter the interval nor fail the integer kind check.
+        let atol = ATol::default();
+        let f = Function::from(((linear!(3) + linear!(42)).unwrap() + coeff!(-1.0)).unwrap());
+        let source = Instance::new(
+            Sense::Minimize,
+            Function::Zero,
+            btreemap! {
+                3.into() => DecisionVariable::new(Kind::Integer, Bound::new(-3.0, 2.0).unwrap(), atol).unwrap(),
+                11.into() => DecisionVariable::continuous(),
+                42.into() => DecisionVariable::binary(),
+            },
+            btreemap! { 0.into() => crate::Constraint::less_than_or_equal_to_zero(f) },
+        ).unwrap();
+        let slack = source.next_variable_id().unwrap();
+
+        let mut exact = source.clone();
+        exact
+            .convert_inequality_to_equality_with_integer_slack(0, 4, atol)
+            .unwrap();
+        assert_eq!(
+            exact.decision_variables()[&slack].bound(),
+            Bound::new(0.0, 4.0).unwrap()
+        );
+
+        let mut inequality = source;
+        assert_eq!(
+            inequality
+                .add_integer_slack_to_inequality(0, 2, atol)
+                .unwrap(),
+            Some(2.0)
+        );
+        assert_eq!(
+            inequality.decision_variables()[&slack].bound(),
+            Bound::new(0.0, 2.0).unwrap()
+        );
     }
 
     #[test]
