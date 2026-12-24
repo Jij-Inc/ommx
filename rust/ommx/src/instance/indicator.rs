@@ -164,9 +164,7 @@ impl Instance {
         // with `x ∈ {0} ∪ [2, 5]` gives interval `u = -1.5` but true `sup f = 0.5`),
         // causing the upper Big-M to be wrongly skipped. Reject these kinds explicitly,
         // matching `convert_sos1_to_constraints`.
-        //
-        // Collect the body's bounds during validation to avoid scanning the
-        // entire variable table for each indicator.
+
         let mut bounds = Bounds::new();
         for var_id in function.required_ids() {
             let dv = self.decision_variables.get(&var_id).with_context(|| {
