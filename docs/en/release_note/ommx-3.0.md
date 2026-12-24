@@ -1,5 +1,13 @@
 # OMMX Python SDK 3.0.x
 
+## Unreleased
+
+### 🛠 Keep summary column labels consistent across pandas versions ([#1404](https://github.com/Jij-Inc/ommx/pull/1404))
+
+`SampleSet.summary.columns` now has dtype `object` on both pandas 2 and 3,
+including for empty results. The column names and order, value dtypes, and
+`sample_id` row index are unchanged.
+
 ## 3.0.1
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)

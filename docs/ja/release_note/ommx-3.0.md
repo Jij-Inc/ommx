@@ -1,5 +1,13 @@
 # OMMX Python SDK 3.0.x
 
+## Unreleased
+
+### 🛠 pandas のバージョン間で summary の列ラベルの型を統一 ([#1404](https://github.com/Jij-Inc/ommx/pull/1404))
+
+空の結果を含め、pandas 2・3 のどちらでも `SampleSet.summary.columns` の
+dtype が `object` になります。列名と列順、各列の値の型、行 index の
+`sample_id` は変わりません。
+
 ## 3.0.1
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
