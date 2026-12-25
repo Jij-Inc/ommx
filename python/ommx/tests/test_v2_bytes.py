@@ -3,6 +3,7 @@ from ommx import OneHotConstraintID
 import pytest
 
 from ommx import (
+    ConstraintID,
     DecisionVariable,
     Instance,
     OneHotConstraint,
@@ -33,6 +34,31 @@ def test_instance_v2_bytes_roundtrip_special_constraints():
 
     assert restored.active_constraints[OneHotConstraintID(10)].variables == [0, 1, 2]
     assert restored.to_v2_bytes() == instance.to_v2_bytes()
+
+
+def test_instance_v2_bytes_preserve_regular_rows_and_evaluation():
+    x, y = DecisionVariable.binary(0), DecisionVariable.binary(1)
+    instance = Instance.from_components(
+        sense=Sense.Minimize,
+        objective=x,
+        decision_variables=[x, y],
+        active_constraints={0: x + y <= 1, 7: x - y == 0, 9: x <= y},
+    )
+    instance.active_constraints[ConstraintID(7)].set_name("balance")
+    instance.deactivate_constraint(7, "reporting", group="retained")
+    state = {0: 1, 1: 0}
+    before = instance.evaluate(state).to_v2_bytes()
+    data = instance.to_v2_bytes()
+    restored = Instance.from_v2_bytes(data)
+
+    assert set(restored.active_constraints) == {ConstraintID(0), ConstraintID(9)}
+    retained = restored.inactive_constraints[ConstraintID(7)]
+    assert retained.name == "balance"
+    assert retained.inactive_reason == "reporting"
+    assert retained.inactive_reason_parameters == {"group": "retained"}
+    assert restored.to_v2_bytes() == data
+    assert restored.evaluate(state).to_v2_bytes() == before
+    assert instance.evaluate(state).to_v2_bytes() == before
 
 
 def test_parametric_instance_v2_bytes_roundtrip():

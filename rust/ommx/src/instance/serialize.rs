@@ -65,8 +65,43 @@ impl Instance {
     /// assert_eq!(restored, instance);
     /// ```
     pub fn to_v2_bytes(&self) -> Vec<u8> {
-        let v2_instance = v2::Instance::from(self.clone());
-        v2_instance.encode_to_vec()
+        // Emit fields in prost's tag order. Keep the variable table and
+        // regular rows out of each other's peak working set.
+        let mut bytes = v2::Instance {
+            required_features: self.v2_required_features(),
+            description: self.description.clone(),
+            decision_variables: Some(self.decision_variables.clone().into()),
+            objective: Some(self.objective.clone().into()),
+            ..Default::default()
+        }
+        .encode_to_vec();
+
+        let regular = self.constraint_collection.to_v2_bytes();
+        let tail = v2::Instance {
+            sense: self.sense.into(),
+            parameters: self.parameters.clone(),
+            indicator_constraints: Some(self.indicator_constraint_collection.clone().into()),
+            one_hot_constraints: Some(self.one_hot_constraint_collection.clone().into()),
+            sos1_constraints: Some(self.sos1_constraint_collection.clone().into()),
+            decision_variable_dependency: decision_variable_dependency_to_v2_map(
+                self.decision_variable_dependency.clone(),
+            ),
+            named_functions: Some(self.named_functions.clone().into()),
+            annotations: crate::v2_io::extension_annotations_to_v2_map(self.annotations.clone()),
+            output_objective: self.output_objective.clone().map(Into::into),
+            ..Default::default()
+        };
+
+        // A nested message uses the same length-delimited framing as bytes.
+        // Include field 5 even for an empty collection. Reserve the tail too,
+        // so writing the final fields won't double the output allocation.
+        const REGULAR_CONSTRAINTS: u32 = 5;
+        bytes.reserve_exact(
+            prost::encoding::bytes::encoded_len(REGULAR_CONSTRAINTS, &regular) + tail.encoded_len(),
+        );
+        prost::encoding::bytes::encode(REGULAR_CONSTRAINTS, &regular, &mut bytes);
+        tail.encode_raw(&mut bytes);
+        bytes
     }
 
     /// Deserialize an instance from the v1 wire format.
@@ -167,10 +202,10 @@ impl ParametricInstance {
     }
 }
 
-impl From<Instance> for v2::Instance {
-    fn from(value: Instance) -> Self {
+impl Instance {
+    fn v2_required_features(&self) -> Vec<i32> {
         let mut has_skipped_constraints = false;
-        for_each_constraint_collection!(created, value, |_, collection| {
+        for_each_constraint_collection!(created, self, |_, collection| {
             has_skipped_constraints = has_skipped_constraints
                 || collection
                     .inactive()
@@ -179,23 +214,28 @@ impl From<Instance> for v2::Instance {
                     .any(|metadata| metadata.skip_feasibility_check);
         });
         let mut required_features = crate::v2_io::required_features(
-            created_collection_has_payload(&value.indicator_constraint_collection),
-            value
-                .indicator_constraint_collection
+            created_collection_has_payload(&self.indicator_constraint_collection),
+            self.indicator_constraint_collection
                 .values()
                 .any(|c| c.trigger_value == crate::IndicatorTriggerValue::Zero),
-            created_collection_has_payload(&value.one_hot_constraint_collection),
-            created_collection_has_payload(&value.sos1_constraint_collection),
-            value
-                .decision_variables
+            created_collection_has_payload(&self.one_hot_constraint_collection),
+            created_collection_has_payload(&self.sos1_constraint_collection),
+            self.decision_variables
                 .values()
                 .any(|variable| variable.kind() == crate::Kind::FiniteDomain),
             has_skipped_constraints,
         );
-        if value.output_objective.is_some() {
+        if self.output_objective.is_some() {
             required_features.push(v2::Feature::OutputObjective as i32);
         }
 
+        required_features
+    }
+}
+
+impl From<Instance> for v2::Instance {
+    fn from(value: Instance) -> Self {
+        let required_features = value.v2_required_features();
         let Instance {
             sense,
             objective,
@@ -999,7 +1039,10 @@ mod tests {
         fn v2_instance_round_trip_preserves_full_v3_semantics(
             instance in Instance::arbitrary_with(crate::InstanceParameters::full_v3())
         ) {
-            let restored = Instance::from_v2_bytes(&instance.to_v2_bytes()).unwrap();
+            let expected = v2::Instance::from(instance.clone()).encode_to_vec();
+            let bytes = instance.to_v2_bytes();
+            prop_assert_eq!(&bytes, &expected);
+            let restored = Instance::from_v2_bytes(&bytes).unwrap();
             prop_assert_eq!(restored, instance);
         }
     }
@@ -1132,7 +1175,7 @@ mod role_wire_tests {
                 let solution = instance.evaluate(&state, crate::ATol::default()).unwrap();
                 let samples = instance
                     .evaluate_samples(
-                        &Sampled::from((SampleID::from(7), state)),
+                        &Sampled::from((SampleID::from(7), state.clone())),
                         crate::ATol::default(),
                     )
                     .unwrap();
@@ -1150,6 +1193,17 @@ mod role_wire_tests {
                 );
 
                 let instance_wire = v2::Instance::from(instance.clone());
+                let bytes = instance.to_v2_bytes();
+                assert_eq!(bytes, instance_wire.encode_to_vec());
+                let restored = Instance::from_v2_bytes(&bytes).unwrap();
+                assert_eq!(
+                    instance.evaluate(&state, crate::ATol::default()).unwrap(),
+                    solution
+                );
+                assert_eq!(
+                    restored.evaluate(&state, crate::ATol::default()).unwrap(),
+                    solution
+                );
                 let parametric_wire = v2::ParametricInstance::from(parametric.clone());
                 let solution_wire = v2::Solution::from(solution.clone());
                 let samples_wire = v2::SampleSet::from(samples.clone());
@@ -1164,10 +1218,7 @@ mod role_wire_tests {
                 // Explicit all-state queries above must not alter canonical wire judgments.
                 assert_eq!(solution_wire.feasible, skip);
                 assert_eq!(samples_wire.feasible[&7], skip);
-                assert_eq!(
-                    Instance::from_v2_bytes(&instance.to_v2_bytes()).unwrap(),
-                    instance
-                );
+                assert_eq!(restored, instance);
                 assert_eq!(
                     ParametricInstance::from_v2_bytes(&parametric.to_v2_bytes()).unwrap(),
                     parametric
