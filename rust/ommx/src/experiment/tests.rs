@@ -4330,6 +4330,75 @@ fn experiment_dyn_rename_moves_autosave_checkpoint_ref() {
 }
 
 #[test]
+fn experiment_dyn_rename_keeps_old_checkpoint_when_new_checkpoint_fails() {
+    let registry_handle = LocalRegistryHandle::temp().unwrap();
+    let old_image_name = ImageRef::parse("ghcr.io/jij-inc/ommx/rename-fail:old").unwrap();
+    let new_image_name = ImageRef::parse("ghcr.io/jij-inc/ommx/rename-fail:new").unwrap();
+    let experiment =
+        ExperimentDyn::with_registry_handle(registry_handle.clone(), old_image_name.clone())
+            .unwrap();
+    experiment
+        .set_autosave_policy(AutosavePolicy::EveryRunClose)
+        .unwrap();
+    {
+        let mut run = experiment.run().unwrap();
+        run.log_parameter("capacity", 10i64).unwrap();
+        run.finish().unwrap();
+    }
+    {
+        let mut run = experiment.run().unwrap();
+        run.log_parameter("capacity", "auto").unwrap();
+        // The mixed-type parameter column makes the rolling checkpoint write
+        // fail; Run close keeps the previous checkpoint.
+        run.finish().unwrap();
+    }
+
+    let old_checkpoint_image_name = registry_handle
+        .registry()
+        .experiment_checkpoint_image_name(&old_image_name)
+        .unwrap();
+    let new_checkpoint_image_name = registry_handle
+        .registry()
+        .experiment_checkpoint_image_name(&new_image_name)
+        .unwrap();
+    assert!(registry_handle
+        .registry()
+        .resolve_image_name(&old_checkpoint_image_name)
+        .unwrap()
+        .is_some());
+    assert!(registry_handle
+        .registry()
+        .resolve_image_name(&new_checkpoint_image_name)
+        .unwrap()
+        .is_none());
+
+    let error = experiment.rename(new_image_name.clone()).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("the Experiment keeps its previous name and checkpoint"),
+        "unexpected error: {error:#}"
+    );
+    assert_eq!(experiment.image_name().unwrap(), old_image_name);
+    assert!(registry_handle
+        .registry()
+        .resolve_image_name(&new_checkpoint_image_name)
+        .unwrap()
+        .is_none());
+    assert!(registry_handle
+        .registry()
+        .resolve_image_name(&old_checkpoint_image_name)
+        .unwrap()
+        .is_some());
+
+    let recovered = ExperimentDyn::restore_from_checkpoint_in_registry_handle(
+        registry_handle,
+        old_image_name.clone(),
+    )
+    .unwrap();
+    assert_eq!(recovered.image_name().unwrap(), old_image_name);
+    assert_eq!(recovered.run_parameter_cells().unwrap().len(), 1);
+}
+
+#[test]
 fn experiment_dyn_rename_after_commit_publishes_alias() {
     let registry_handle = LocalRegistryHandle::temp().unwrap();
     let experiment =

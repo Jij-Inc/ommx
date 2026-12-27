@@ -738,35 +738,37 @@ impl ExperimentDyn {
                     .as_mut()
                     .ok_or_else(|| anyhow::anyhow!("Experiment has already been committed"))?;
                 let old_image_name = state.image_name.clone();
-                let old_checkpoint_image_name = registry_handle
-                    .registry()
-                    .experiment_checkpoint_image_name(&old_image_name)?;
-                state.image_name = image_name;
-                match registry_handle
-                    .registry()
-                    .remove_image_ref(&old_checkpoint_image_name)
-                {
-                    Ok(Some(_)) => {
-                        let run_count = state.runs.len();
-                        state
-                            .autosave
-                            .record_forced_attempt(std::time::Instant::now());
-                        match state.autosave_checkpoint(registry_handle.registry()) {
-                            Ok(_) => state.autosave.mark_autosaved(run_count),
-                            Err(error) => {
-                                tracing::warn!(
-                                    error = %error,
-                                    "Failed to publish Experiment autosave checkpoint after rename"
-                                );
-                            }
-                        }
+                if image_name == old_image_name {
+                    return Ok(());
+                }
+                let registry = registry_handle.registry();
+                let old_checkpoint_image_name =
+                    registry.experiment_checkpoint_image_name(&old_image_name)?;
+                let has_checkpoint = registry
+                    .resolve_image_name(&old_checkpoint_image_name)?
+                    .is_some();
+                state.image_name = image_name.clone();
+                if has_checkpoint {
+                    let run_count = state.runs.len();
+                    state
+                        .autosave
+                        .record_forced_attempt(std::time::Instant::now());
+                    // Publish the replacement checkpoint before removing the old
+                    // ref, so a failed publish leaves the previous checkpoint
+                    // restorable under the previous name.
+                    if let Err(error) = state.autosave_checkpoint(registry) {
+                        state.image_name = old_image_name;
+                        return Err(error).context(format!(
+                            "Failed to publish Experiment checkpoint after renaming to \
+                             {image_name}; the Experiment keeps its previous name and checkpoint"
+                        ));
                     }
-                    Ok(None) => {}
-                    Err(error) => {
+                    state.autosave.mark_autosaved(run_count);
+                    if let Err(error) = registry.remove_image_ref(&old_checkpoint_image_name) {
                         tracing::warn!(
                             error = %error,
                             checkpoint_image_name = %old_checkpoint_image_name,
-                            "Failed to remove Experiment checkpoint ref after rename"
+                            "Failed to remove previous Experiment checkpoint ref after rename"
                         );
                     }
                 }
