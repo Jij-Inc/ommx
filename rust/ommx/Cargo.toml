@@ -120,6 +120,10 @@ name = "evaluate"
 harness = false
 
 [[bench]]
+name = "instance_v2"
+harness = false
+
+[[bench]]
 name = "partial_evaluate"
 harness = false
 

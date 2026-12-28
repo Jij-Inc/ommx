@@ -27,6 +27,36 @@ impl_v2_created_collection!(crate::IndicatorConstraint => crate::v2::IndicatorCo
 impl_v2_created_collection!(crate::OneHotConstraint => crate::v2::OneHotConstraintCollection);
 impl_v2_created_collection!(crate::Sos1Constraint => crate::v2::Sos1ConstraintCollection);
 
+impl ConstraintCollection<Constraint> {
+    /// Let Instance serialize regular constraints without holding a second
+    /// model-sized map. Prost writes map entries as consecutive fields in key
+    /// order. Reuse a single map node and emit each column in wire order.
+    pub(crate) fn to_v2_bytes(&self) -> Vec<u8> {
+        use prost::Message;
+        let mut bytes = Vec::new();
+        let mut wire = crate::v2::RegularConstraintCollection::default();
+        for (id, row) in &self.active {
+            wire.active.insert((*id).into(), row.clone().into());
+            wire.encode_raw(&mut bytes);
+            wire.active.pop_first();
+        }
+        for (id, (row, _)) in &self.inactive {
+            wire.inactive.insert((*id).into(), row.clone().into());
+            wire.encode_raw(&mut bytes);
+            wire.inactive.pop_first();
+        }
+        for (id, (_, metadata)) in &self.inactive {
+            wire.inactive_metadata
+                .insert((*id).into(), metadata.clone().into());
+            wire.encode_raw(&mut bytes);
+            wire.inactive_metadata.pop_first();
+        }
+        wire.contexts = constraint_context_store_to_v2_map(&self.context);
+        wire.encode_raw(&mut bytes);
+        bytes
+    }
+}
+
 macro_rules! impl_v2_evaluated_collection {
     ($source:ty => $target:ident) => {
         impl EvaluatedCollection<$source> {
