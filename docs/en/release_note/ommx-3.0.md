@@ -1,5 +1,17 @@
 # OMMX Python SDK 3.0.x
 
+## Unreleased
+
+### 🛠 ⚠ Reject samples without IDs ([#1407](https://github.com/Jij-Inc/ommx/pull/1407))
+
+`Samples.append([], state)` now raises `ValueError` without changing the collection.
+Previously it stored a state without increasing the sample count, which could
+cause unexpected evaluation errors. Protobuf entries without sample IDs are
+also rejected on import. Remove such entries from older data before loading it.
+
+Empty collections remain valid. An empty State under a valid sample ID is
+also accepted. The Instance checks required variable IDs during evaluation.
+
 ## 3.0.1
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)

@@ -1,5 +1,18 @@
 # OMMX Python SDK 3.0.x
 
+## Unreleased
+
+### 🛠 ⚠ ID のないサンプルを拒否 ([#1407](https://github.com/Jij-Inc/ommx/pull/1407))
+
+`Samples.append([], state)` はコレクションを変更せずに `ValueError` を
+送出するようになりました。従来はサンプル数が増えないまま内部に State が保存され、
+評価時に予期しないエラーになる場合がありました。サンプル ID のない protobuf の
+エントリーも読み込み時に拒否します。以前のデータにこうしたエントリーがある場合は、
+読み込む前に取り除いてください。
+
+空のコレクションは引き続き利用できます。有効なサンプル ID に対応する空の State も
+受け入れ、モデルに必要な変数 ID が含まれるかどうかは Instance の評価時に検証します。
+
 ## 3.0.1
 
 [![GitHub Release](https://img.shields.io/badge/GitHub_Release-Python_SDK_3.0.1-blue?logo=github)](https://github.com/Jij-Inc/ommx/releases/tag/python-3.0.1)
