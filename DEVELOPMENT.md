@@ -137,6 +137,53 @@ This command lets `uv` create a venv and install the required packages including
 task python:test
 ```
 
+The binding's internal DataFrame schema tests embed Python in Rust. Run them
+with the project environment (including pandas) available to the interpreter:
+
+```shell
+(
+  export PYO3_PYTHON PYTHONPATH
+  PYO3_PYTHON=$(uv run --no-sync python -c 'import sys; print(sys.executable)')
+  PYTHONPATH=$(uv run --no-sync python -c 'import os, sys; print(os.pathsep.join(path for path in sys.path if path))')
+  if [ "$(uname -s)" = Linux ]; then
+    libdir=$(uv run --no-sync python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')
+    export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  fi
+  cargo test -p _ommx_rust --lib
+)
+```
+
+CI runs these tests once with the pandas version recorded in `uv.lock`, using
+the minimal `binding-test` dependency group. The existing workspace-wide
+`cargo test` step uses the same environment settings: embedded CPython needs
+the project interpreter and module search path, and the Linux loader must
+be able to find the matching `libpython`. To run only the
+schema tests locally, append `pandas::schema::tests` to the Cargo command.
+
+New table builders should declare their ordered columns and index with
+`pandas::schema::DataFrameSchema` in the Python binding crate. Select each
+column's storage through `PandasColumnType`, for example:
+
+```rust
+let columns = [
+    Column::of::<u64>("sample_id"),
+    Column::of::<Option<f64>>("dual_variable"),
+    Column::of::<String>("name"),
+];
+```
+
+The trait maps `u64`, `i64`, `f64`, and `bool` to their NumPy dtypes;
+`Option<T>` selects nullable storage. `String` and `str` use nullable strings,
+and `Py<T>` keeps Python objects in object columns. These mappings describe
+pandas storage independently of Python stub annotations. Row values still come
+from the owning API. Required numeric and boolean columns reject missing
+keys, `None`, and `pd.NA` before pandas can coerce them to another value.
+
+Resolve dynamic column groups before constructing the schema. The builder
+constructs typed columns directly, fixes nullable string storage to Python,
+and preserves the difference between missing and present NaN values in nullable
+floating-point columns. Keep the choice of domain values in the owning API.
+
 ### Versioning
 
 The OMMX Python SDK and adapters are versioned together with [semantic versioning](https://semver.org/).

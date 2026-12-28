@@ -57,6 +57,18 @@ jobs:
       - name: Setup Environment
         uses: ./.github/actions/setup-test-environment
 
+      - name: Configure embedded Python for binding tests
+        run: |
+          uv sync --locked --only-group binding-test --no-install-workspace
+          # The Linux loader needs libpython before CPython can import pandas.
+          uv run --no-sync python - <<'PY' >> "$GITHUB_ENV"
+          import os, sys, sysconfig
+          print("PYO3_PYTHON=" + sys.executable)
+          print("PYTHONPATH=" + os.pathsep.join(filter(None, sys.path)))
+          libs = [sysconfig.get_config_var("LIBDIR"), os.getenv("LD_LIBRARY_PATH")]
+          print("LD_LIBRARY_PATH=" + os.pathsep.join(filter(None, libs)))
+          PY
+
       - name: Run tests
         run: cargo test
 
