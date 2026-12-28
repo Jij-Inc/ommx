@@ -162,3 +162,7 @@ harness = false
 [[bench]]
 name = "integer_slack"
 harness = false
+
+[[bench]]
+name = "instance_class"
+harness = false

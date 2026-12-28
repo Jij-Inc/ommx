@@ -367,6 +367,45 @@ def test_non_polynomial_mismatches_preserve_function_location() -> None:
     assert mismatches[2].constraint_ids == {IndicatorConstraintID(20)}
 
 
+def test_membership_tracks_only_active_kinds_across_v2_roundtrip() -> None:
+    x = DecisionVariable.binary(0)
+    y = DecisionVariable.continuous(1)
+    instance = Instance.from_components(
+        sense=Sense.Minimize,
+        objective=x,
+        decision_variables=[x, y],
+        active_constraints={0: x + y <= 1},
+    )
+    linear = PolynomialRequirement.at_most(1)
+    target = InstanceClass(
+        [
+            clause(
+                "binary",
+                allowed_variable_kinds={Kind.Binary},
+                objective_polynomial_requirement=linear,
+                regular_constraint_polynomial_requirements={
+                    Equality.LessThanOrEqualToZero: linear
+                },
+            )
+        ]
+    )
+    instance.deactivate_constraint(0, "reporting")
+    before = instance.evaluate({0: 1, 1: 1}).to_v2_bytes()
+    restored = Instance.from_v2_bytes(instance.to_v2_bytes())
+    for model in (instance, restored):
+        assert target.contains(model)
+        assert target.check_membership(model).matching_clauses == [(0, "binary")]
+        assert model.evaluate({0: 1, 1: 1}).to_v2_bytes() == before
+
+        model.activate_constraint(0)
+        assert not target.contains(model)
+        report = target.check_membership(model)
+        assert not report.is_member
+        (mismatch,) = report.clause_reports[0].mismatches
+        assert isinstance(mismatch, InstanceClassMismatch.VariableKindNotAllowed)
+        assert mismatch.variable_ids == {1}
+
+
 def test_membership_is_recomputed_after_explicit_lowering() -> None:
     x = DecisionVariable.binary(1)
     instance = Instance.from_components(

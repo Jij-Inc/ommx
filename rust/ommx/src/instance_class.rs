@@ -53,6 +53,12 @@ impl PolynomialRequirement {
         }
     }
 
+    fn accepts(self, function: &crate::Function) -> bool {
+        function
+            .degree()
+            .is_some_and(|degree| self.accepts_degree(degree))
+    }
+
     /// Return the inclusive maximum degree, or `None` for any degree.
     pub fn maximum_degree(self) -> Option<Degree> {
         match self {
@@ -90,6 +96,11 @@ impl RelationPolynomialRequirements {
 
     fn requirement_for(&self, relation: Equality) -> Option<PolynomialRequirement> {
         self.0.get(&relation).copied()
+    }
+
+    fn accepts(&self, relation: Equality, function: &crate::Function) -> bool {
+        self.requirement_for(relation)
+            .is_some_and(|requirement| requirement.accepts(function))
     }
 
     fn relations(&self) -> BTreeSet<Equality> {
@@ -262,6 +273,37 @@ impl InstanceClassClause {
     /// Return the optimization senses admitted by this clause.
     pub fn allowed_senses(&self) -> &BTreeSet<Sense> {
         &self.allowed_senses
+    }
+
+    // Check whole clauses, even for a union. No row IDs are needed to
+    // establish that every active row satisfies its requirement.
+    fn accepts_objective_and_constraints(&self, instance: &Instance) -> bool {
+        self.allowed_senses.contains(&instance.sense())
+            && self
+                .objective_polynomial_requirement
+                .accepts(instance.objective())
+            && (self.allows_one_hot || instance.active_one_hot_constraints().is_empty())
+            && (self.allows_sos1 || instance.active_sos1_constraints().is_empty())
+            && instance.active_indicator_constraints().values().all(|row| {
+                self.allowed_indicator_trigger_values
+                    .contains(&u8::from(row.trigger_value))
+                    && self
+                        .indicator_constraints
+                        .accepts(row.equality, row.function())
+            })
+            && instance.active_constraints().values().all(|row| {
+                self.regular_constraints
+                    .accepts(row.equality, row.function())
+            })
+    }
+
+    // Declared variables are a superset of active variables. This is only
+    // sufficient for acceptance: an unsupported kind may be retained only.
+    fn allows_all_declared_kinds(&self, instance: &Instance) -> bool {
+        instance
+            .decision_variables()
+            .values()
+            .all(|v| self.allowed_variable_kinds.contains(&v.kind()))
     }
 
     fn check(&self, clause_index: usize, facts: &InstanceFacts) -> InstanceClassClauseReport {
@@ -630,7 +672,19 @@ impl InstanceClass {
 
     /// Return whether `instance` belongs to this class.
     pub fn contains(&self, instance: &Instance) -> bool {
-        self.check_membership(instance).is_member()
+        let mut active = None;
+        self.clauses.iter().any(|clause| {
+            clause.accepts_objective_and_constraints(instance)
+                && (clause.allows_all_declared_kinds(instance)
+                    || active
+                        .get_or_insert_with(|| instance.active_decision_variable_ids())
+                        .iter()
+                        .all(|id| {
+                            clause
+                                .allowed_variable_kinds
+                                .contains(&instance.decision_variables()[id].kind())
+                        }))
+        })
     }
 
     /// Evaluate membership without mutating or preparing `instance`.
@@ -638,13 +692,31 @@ impl InstanceClass {
     /// Facts are derived from the exact instance on every call. Callers that
     /// prepare an instance must check membership again on the prepared value.
     pub fn check_membership(&self, instance: &Instance) -> InstanceClassMembershipReport {
-        let facts = InstanceFacts::from(instance);
+        // A report describes even the nonmatching alternatives. Once a clause
+        // needs detailed evidence, reuse that evidence for the remaining ones.
+        let mut facts = None;
         InstanceClassMembershipReport {
             clause_reports: self
                 .clauses
                 .iter()
                 .enumerate()
-                .map(|(index, clause)| clause.check(index, &facts))
+                .map(|(index, clause)| {
+                    if facts.is_none()
+                        && clause.accepts_objective_and_constraints(instance)
+                        && clause.allows_all_declared_kinds(instance)
+                    {
+                        InstanceClassClauseReport {
+                            clause_index: index,
+                            clause_label: clause.label.clone(),
+                            mismatches: Vec::new(),
+                        }
+                    } else {
+                        clause.check(
+                            index,
+                            facts.get_or_insert_with(|| InstanceFacts::from(instance)),
+                        )
+                    }
+                })
                 .collect(),
         }
     }
@@ -1387,6 +1459,42 @@ mod tests {
 
     proptest! {
         #[test]
+        fn membership_matches_detailed_evidence(
+            instance in any_with::<Instance>(polynomial_full_v3_parameters()),
+            restrictions in proptest::collection::vec(0u8..10, 0..5),
+        ) {
+            let facts = InstanceFacts::from(&instance);
+            let covering = covering_clause(&facts).unwrap();
+            // Vary one condition per alternative, keeping duplicate labels.
+            // Include clauses admitting all declarations and others admitting
+            // just active kinds, which need not include retained variables.
+            let class: InstanceClass = restrictions.into_iter().map(|restriction| {
+                let mut clause = covering.clone();
+                if restriction != 0 {
+                    clause.allowed_variable_kinds.extend(instance.decision_variables().values().map(|v| v.kind()));
+                }
+                match restriction {
+                    0 | 1 => (),
+                    2 => clause.allowed_variable_kinds.clear(),
+                    3 => clause.allowed_senses.clear(),
+                    4 => clause.objective_polynomial_requirement = PolynomialRequirement::at_most(0),
+                    5 => clause.regular_constraints = RelationPolynomialRequirements::new(),
+                    6 => clause.indicator_constraints = RelationPolynomialRequirements::new(),
+                    7 => clause.allowed_indicator_trigger_values.clear(),
+                    8 => clause.allows_one_hot = false,
+                    _ => clause.allows_sos1 = false,
+                }
+                clause
+            }).collect();
+            let expected = InstanceClassMembershipReport {
+                clause_reports: class.clauses().iter().enumerate()
+                    .map(|(index, clause)| clause.check(index, &facts)).collect(),
+            };
+            prop_assert_eq!(class.contains(&instance), expected.is_member());
+            prop_assert_eq!(class.check_membership(&instance), expected);
+        }
+
+        #[test]
         fn union_membership_is_disjunction(
             instance in any_with::<crate::Instance>(InstanceParameters::full_v3())
         ) {
@@ -1404,6 +1512,7 @@ mod tests {
             let union = binary.union(continuous);
 
             prop_assert_eq!(union.contains(&instance), expected);
+            prop_assert_eq!(union.contains(&instance), union.check_membership(&instance).is_member());
         }
 
         #[test]
