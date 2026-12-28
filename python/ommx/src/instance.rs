@@ -194,6 +194,8 @@ impl OutputObjective {
     }
 
     /// Whether active-formulation optimality transports to the output objective.
+    /// This can rely on the caller's assumption in {meth}`~ommx.Instance.substitute`
+    /// or {meth}`~ommx.ParametricInstance.substitute`. OMMX does not verify it.
     #[getter]
     pub fn preserves_optimality(&self) -> bool {
         self.inner.preserves_optimality()
@@ -2777,7 +2779,9 @@ impl Instance {
     /// - `assignments`: A dict mapping decision variable IDs to the function
     ///   expressions that should replace them. Register each target and every
     ///   variable in its replacement expression with this Instance first.
-    ///   An unknown ID raises ``ValueError`` and leaves the Instance unchanged.
+    ///   This includes intermediate IDs in chains and unused assignments.
+    /// - `assume_preserves_optimality`: Set to ``True`` only if you can guarantee
+    ///   that reconstruction preserves objective ordering. Defaults to ``False``.
     ///
     /// **Important:**
     /// This method performs an algebraic rewrite. It does not automatically
@@ -2790,6 +2794,20 @@ impl Instance {
     /// linking and bound constraints explicitly. Deliberately non-equivalent
     /// substitutions are also supported; OMMX does not require or establish
     /// preservation of the feasible region or optimal solutions.
+    /// By default, every successful nonempty substitution sets a retained output
+    /// objective's ``preserves_optimality`` to ``False``, including an objective
+    /// captured by this call. Reconstruction may round discrete values and
+    /// change objective ordering. {meth}`~ommx.Instance.map_active_optimality`
+    /// then returns ``Optimality.Unspecified``.
+    ///
+    /// Set ``assume_preserves_optimality=True`` to assert, as the caller, that
+    /// this transformation preserves objective ordering through reconstruction,
+    /// including discrete rounding at the tolerances used for evaluation.
+    /// OMMX does not verify this assertion. The resulting guarantee is
+    /// ``previous_guarantee and assume_preserves_optimality``, so ``True`` cannot
+    /// restore a guarantee lost by an earlier transformation. A newly captured
+    /// output objective starts with ``previous_guarantee=True``. Empty
+    /// assignments are a no-op. Built-in integer encodings have their own contract.
     ///
     /// The substituted variable's definition is retained and its value becomes
     /// dependent on the replacement expression. {meth}`~ommx.Instance.evaluate`
@@ -2798,7 +2816,8 @@ impl Instance {
     /// constraints to the solver input. Being able to reconstruct a value is
     /// therefore not a guarantee of an equivalent optimization problem.
     ///
-    /// Raises ``ValueError`` on cyclic or recursive assignments, or when
+    /// Invalid assignments leave the instance and its optimality guarantee unchanged.
+    /// Raises ``ValueError`` on undefined IDs, cyclic or recursive assignments, or when
     /// substituting the controlling variable of an active Indicator constraint
     /// or a member of an active OneHot or SOS1 constraint. Variables appearing
     /// only in an Indicator's function body can be substituted.
@@ -2858,17 +2877,31 @@ impl Instance {
     /// >>> assert instance.objective.evaluate({1: 1}) == -1.0
     /// >>> solution = instance.evaluate({1: 1})
     /// >>> assert (solution.sense, solution.objective) == (Sense.Maximize, 1.0)
-    #[pyo3(signature = (assignments))]
+    ///
+    /// For an exact binary-variable renaming, the caller can explicitly assert
+    /// ordering preservation:
+    ///
+    /// >>> from ommx import Optimality
+    /// >>> model = Instance.minimize()
+    /// >>> x, y = model.new_binary("x"), model.new_binary("y")
+    /// >>> model.objective = x
+    /// >>> model.substitute({x.id: y}, assume_preserves_optimality=True)
+    /// >>> assert model.map_active_optimality(Optimality.Optimal) == Optimality.Optimal
+    #[pyo3(signature = (assignments, *, assume_preserves_optimality=false))]
     pub fn substitute(
         &mut self,
         py: Python<'_>,
         assignments: HashMap<u64, Function>,
+        assume_preserves_optimality: bool,
     ) -> OmmxPyResult<()> {
         let _guard = crate::TRACING.attach_parent_context(py);
         let iter = assignments
             .into_iter()
             .map(|(id, f)| (VariableID::from(id), f.0));
-        ommx::substitute(&mut self.inner, iter)?;
+        self.inner = self
+            .inner
+            .clone()
+            .substitute_with_optimality_assumption(iter, assume_preserves_optimality)?;
         Ok(())
     }
 
